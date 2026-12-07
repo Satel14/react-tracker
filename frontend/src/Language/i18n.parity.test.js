@@ -93,9 +93,9 @@ test("the knock count is named the same wherever it appears", () => {
   expect(en.pages.weapons.knocks).toBe("Knocks");
   expect(ua.pages.match.colKnocks).toBe(ua.pages.weapons.knocks);
 
-  // The two labels on the player page are hard-coded English, like every other
-  // label in those grids, so the guard has to read the source.
-  expect(pageSrc).toContain('{ key: "dbnos", label: "Knocks"');
-  expect(pageSrc).toContain("<span>Knocks</span>");
+  expect(en.pages.player.stats.dbnos).toBe(en.pages.match.colKnocks);
+  expect(ua.pages.player.stats.dbnos).toBe(ua.pages.match.colKnocks);
+  expect(pageSrc).toContain('{ key: "dbnos", labelKey: "pages.player.stats.dbnos"');
+  expect(pageSrc).toContain('<span>{t("pages.player.stats.dbnos")}</span>');
   expect(pageSrc).not.toMatch(/DBNOs?<|label: "Knockouts"/);
 });
