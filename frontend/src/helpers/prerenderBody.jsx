@@ -15,7 +15,7 @@
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StaticRouter } from "react-router-dom/server.mjs";
+import { StaticRouter } from "react-router-dom";
 import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import Ranks from "../pages/Ranks.jsx";
 import RankPoints from "../pages/RankPoints.jsx";
