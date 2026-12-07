@@ -60,10 +60,10 @@ const ChartFallback = () => (
   </div>
 );
 
-const WeaponTier = ({ tier }) => {
+const WeaponTier = ({ tier, t }) => {
   const tierVal = Math.max(0, Math.min(5, Number(tier) || 0));
   return (
-    <span className="player-weapon-card__tier" title={`Tier ${tierVal}`}>
+    <span className="player-weapon-card__tier" title={t("pages.player.mastery.tier", { tier: tierVal })}>
       {[1, 2, 3, 4, 5].map((tierStep) => (
         <i key={`tier-${tierStep}`} className={tierStep <= tierVal ? "is-on" : ""} />
       ))}
@@ -71,12 +71,12 @@ const WeaponTier = ({ tier }) => {
   );
 };
 
-const ProgressBars = ({ items }) => (
+const ProgressBars = ({ items, t }) => (
   <div className="player-chart-bars">
     {items.map((item) => (
-      <div className="player-chart-bar" key={item.label}>
+      <div className="player-chart-bar" key={item.key}>
         <div className="player-chart-bar__head">
-          <span>{item.label}</span>
+          <span>{t(item.labelKey)}</span>
           <strong>{item.displayValue}</strong>
         </div>
         <div className="player-chart-bar__track">
@@ -88,89 +88,101 @@ const ProgressBars = ({ items }) => (
 );
 
 const OVERVIEW_ITEMS = [
-  { key: "matchesPlayed", label: "Matches", fallback: "0" },
-  { key: "wins", label: "Wins", fallback: "0" },
-  { key: "kd", label: "KD", fallback: "0" },
-  { key: "wlPercentage", label: "Win %", fallback: "0%" },
-  { key: "top10Rate", label: "Top 10 %", fallback: "0%" },
-  { key: "timePlayed", label: "Hours", fallback: "0h" },
-  { key: "avgDamage", label: "Avg Damage", fallback: "0" },
-  { key: "killsPerMatch", label: "Kills / Match", fallback: "0" },
+  { key: "matchesPlayed", labelKey: "pages.player.stats.matchesPlayed", fallback: "0" },
+  { key: "wins", labelKey: "pages.player.stats.wins", fallback: "0" },
+  { key: "kd", labelKey: "pages.player.stats.kd", fallback: "0" },
+  { key: "wlPercentage", labelKey: "pages.player.stats.wlPercentage", fallback: "0%" },
+  { key: "top10Rate", labelKey: "pages.player.stats.top10Rate", fallback: "0%" },
+  { key: "timePlayed", labelKey: "pages.player.stats.timePlayed", fallback: "0h" },
+  { key: "avgDamage", labelKey: "pages.player.stats.avgDamage", fallback: "0" },
+  { key: "killsPerMatch", labelKey: "pages.player.stats.killsPerMatch", fallback: "0" },
 ];
 
 const ADVANCED_ITEMS = [
-  { key: "kills", label: "Kills", fallback: "0" },
-  { key: "deaths", label: "Deaths", fallback: "0" },
-  { key: "top10s", label: "Top 10s", fallback: "0" },
-  { key: "longestKill", label: "Longest Kill", fallback: "0" },
-  { key: "longestSurvival", label: "Longest Survival", fallback: "0h 0m" },
-  { key: "assists", label: "Assists", fallback: "0" },
+  { key: "kills", labelKey: "pages.player.stats.kills", fallback: "0" },
+  { key: "deaths", labelKey: "pages.player.stats.deaths", fallback: "0" },
+  { key: "top10s", labelKey: "pages.player.stats.top10s", fallback: "0" },
+  { key: "longestKill", labelKey: "pages.player.stats.longestKill", fallback: "0" },
+  { key: "longestSurvival", labelKey: "pages.player.stats.longestSurvival", fallback: "0h 0m" },
+  { key: "assists", labelKey: "pages.player.stats.assists", fallback: "0" },
   // "Knocks" is what the game and its players call a DBNO; DBNO is the API's
   // word for it. One name everywhere: this grid, the match card, the lobby
   // scoreboard and the weapons tab.
-  { key: "dbnos", label: "Knocks", fallback: "0" },
-  { key: "headshotRate", label: "Headshot Rate", fallback: "0%" },
-  { key: "mvp", label: "Revives", fallback: "0" },
-  { key: "heals", label: "Heals", fallback: "0" },
-  { key: "boosts", label: "Boosts", fallback: "0" },
-  { key: "roadKills", label: "Road Kills", fallback: "0" },
-  { key: "vehicleDestroys", label: "Vehicle Kills", fallback: "0" },
-  { key: "teamKills", label: "Team Kills", fallback: "0" },
-  { key: "suicides", label: "Suicides", fallback: "0" },
-  { key: "bestGameKills", label: "Best game", fallback: "0" },
-  { key: "bestKillStreak", label: "Best streak", fallback: "0" },
-  { key: "weaponsAcquired", label: "Weapons picked up", fallback: "0" },
-  { key: "distanceOnFoot", label: "On foot", fallback: "0 m" },
-  { key: "distanceByVehicle", label: "By vehicle", fallback: "0 m" },
-  { key: "distanceSwum", label: "Swum", fallback: "0 m" },
+  { key: "dbnos", labelKey: "pages.player.stats.dbnos", fallback: "0" },
+  { key: "headshotRate", labelKey: "pages.player.stats.headshotRate", fallback: "0%" },
+  { key: "mvp", labelKey: "pages.player.stats.revives", fallback: "0" },
+  { key: "heals", labelKey: "pages.player.stats.heals", fallback: "0" },
+  { key: "boosts", labelKey: "pages.player.stats.boosts", fallback: "0" },
+  { key: "roadKills", labelKey: "pages.player.stats.roadKills", fallback: "0" },
+  { key: "vehicleDestroys", labelKey: "pages.player.stats.vehicleDestroys", fallback: "0" },
+  { key: "teamKills", labelKey: "pages.player.stats.teamKills", fallback: "0" },
+  { key: "suicides", labelKey: "pages.player.stats.suicides", fallback: "0" },
+  { key: "bestGameKills", labelKey: "pages.player.stats.bestGameKills", fallback: "0" },
+  { key: "bestKillStreak", labelKey: "pages.player.stats.bestKillStreak", fallback: "0" },
+  { key: "weaponsAcquired", labelKey: "pages.player.stats.weaponsAcquired", fallback: "0" },
+  { key: "distanceOnFoot", labelKey: "pages.player.stats.distanceOnFoot", fallback: "0 m" },
+  { key: "distanceByVehicle", labelKey: "pages.player.stats.distanceByVehicle", fallback: "0 m" },
+  { key: "distanceSwum", labelKey: "pages.player.stats.distanceSwum", fallback: "0 m" },
 ];
 
 const MODE_ITEMS = [
-  { key: "matchesPlayed", label: "Matches", fallback: "0" },
-  { key: "wins", label: "Wins", fallback: "0" },
-  { key: "kd", label: "KD", fallback: "0" },
-  { key: "wlPercentage", label: "Win %", fallback: "0%" },
-  { key: "top10Rate", label: "Top 10 %", fallback: "0%" },
-  { key: "avgDamage", label: "Avg Dmg", fallback: "0" },
+  { key: "matchesPlayed", labelKey: "pages.player.stats.matchesPlayed", fallback: "0" },
+  { key: "wins", labelKey: "pages.player.stats.wins", fallback: "0" },
+  { key: "kd", labelKey: "pages.player.stats.kd", fallback: "0" },
+  { key: "wlPercentage", labelKey: "pages.player.stats.wlPercentage", fallback: "0%" },
+  { key: "top10Rate", labelKey: "pages.player.stats.top10Rate", fallback: "0%" },
+  { key: "avgDamage", labelKey: "pages.player.stats.avgDamageShort", fallback: "0" },
 ];
 
 const MODE_ORDER = ["solo", "duo", "squad"];
 const MODE_LABELS = {
-  solo: "Solo",
-  duo: "Duo",
-  squad: "Squad",
+  solo: "pages.player.modes.solo",
+  duo: "pages.player.modes.duo",
+  squad: "pages.player.modes.squad",
 };
 
 const REPORT_FILTER_OPTIONS = [
-  { value: "all", label: "All" },
-  { value: "kill", label: "Kills" },
-  { value: "death", label: "Deaths" },
+  { value: "all", labelKey: "pages.player.reports.all" },
+  { value: "kill", labelKey: "pages.player.stats.kills" },
+  { value: "death", labelKey: "pages.player.stats.deaths" },
 ];
 
 // One end of a pubg.report encounter. Named text when there is no profile to
 // point at, a link when there is.
-const ReportName = ({ name, platform }) => {
+const ReportName = ({ name, platform, t }) => {
   const to = profilePathByName(platform, name);
-  const label = name || "Unknown";
+  const label = name || t("pages.player.common.unknown");
   return <strong>{to ? <Link className="profile-link" to={to}>{label}</Link> : label}</strong>;
 };
 
 const getDisplay = (stats, key, fallback = "0") => statDisplay(stats, key, fallback);
 
-const getSeasonLabel = (seasonId) => {
-  if (typeof seasonId !== "string" || !seasonId.trim()) return "Unknown Season";
+const getSeasonLabel = (seasonId, t) => {
+  if (typeof seasonId !== "string" || !seasonId.trim()) return t("pages.player.seasons.unknown");
   const match = seasonId.match(/(\d+)\s*$/);
   if (!match) {
     const segments = seasonId.trim().split(".").filter(Boolean);
-    return `Season ${segments[segments.length - 1] || seasonId.trim()}`;
+    return t("pages.player.seasons.named", { season: segments[segments.length - 1] || seasonId.trim() });
   }
-  return `Season #${match[1]}`;
+  return t("pages.player.seasons.named", { season: `#${match[1]}` });
 };
 
-const getReportTypeLabel = (type) => {
-  if (type === "kill") return "Kill";
-  if (type === "death") return "Death";
-  return "Other";
+const translateSeasonLabel = (label, t) => {
+  if (label === "Unknown Season") return t("pages.player.seasons.unknown");
+  return label?.replace(/^Season (.+)$/, (_, season) => t("pages.player.seasons.named", { season }));
+};
+
+const translateModeLabel = (label, t) => label?.replace(/\b(solo|duo|squad)\b/gi, (mode) => {
+  const translated = t(MODE_LABELS[mode.toLowerCase()]);
+  return translated.toLowerCase() === mode.toLowerCase() ? mode : translated;
+});
+
+const translateRankLabel = (label, t) => label === "Unranked" ? t("pages.player.rank.unranked") : label;
+
+const getReportTypeLabel = (type, t) => {
+  if (type === "kill") return t("pages.player.reports.kill");
+  if (type === "death") return t("pages.player.reports.death");
+  return t("pages.player.reports.other");
 };
 
 const getReportTypeClass = (type) => {
@@ -186,10 +198,10 @@ const formatReportDate = (value, fallback = "") => {
   return date.toLocaleString(getCurrentLocale());
 };
 
-const formatRankPoints = (value) => {
-  if (value == null || value === "") return "N/A";
+const formatRankPoints = (value, t) => {
+  if (value == null || value === "") return t("pages.player.common.notAvailable");
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed.toLocaleString(getCurrentLocale()) : "N/A";
+  return Number.isFinite(parsed) ? parsed.toLocaleString(getCurrentLocale()) : t("pages.player.common.notAvailable");
 };
 
 const formatTopPercentage = (value) => {
@@ -200,7 +212,7 @@ const formatTopPercentage = (value) => {
   return fixed || "0";
 };
 
-const formatRankPlacement = (rankedInfo) => {
+const formatRankPlacement = (rankedInfo, t) => {
   if (!rankedInfo || typeof rankedInfo !== "object") return null;
 
   const rank = Number(rankedInfo?.leaderboardRank);
@@ -209,17 +221,18 @@ const formatRankPlacement = (rankedInfo) => {
   const hasTop = typeof top === "string";
 
   if (!hasRank && !hasTop) return null;
-  if (hasRank && hasTop) return `#${rank} (Top ${top}%)`;
+  const topLabel = t("pages.player.rank.top", { percent: top });
+  if (hasRank && hasTop) return `#${rank} (${topLabel})`;
   if (hasRank) return `#${rank}`;
-  return `Top ${top}%`;
+  return topLabel;
 };
 
 // Ranked's own average finishing place. A placement is 1-based, so anything at
 // or below zero is PUBG not reporting one.
-const formatAvgPlacement = (value) => {
+const formatAvgPlacement = (value, t) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return `Avg place #${parsed.toFixed(1)}`;
+  return t("pages.player.rank.avgPlace", { place: parsed.toFixed(1) });
 };
 
 const getStatValue = (stats, key, fallback = 0) => statNumber(stats, key) ?? fallback;
@@ -268,7 +281,7 @@ const rpSummaryLine = (rankPoints, shown, t) => {
       kind,
       text: t(`pages.player.matches.rpSummaryDecay${direction === "Flat" ? "Lost" : direction}`, {
         value: amount,
-        since: formatMatchDate(since),
+        since: formatMatchDate(since, t),
       }),
     };
   }
@@ -293,10 +306,10 @@ const formatSignedRp = (value) => {
   return parsed > 0 ? `+${parsed}` : `${parsed}`;
 };
 
-const formatMatchDate = (value) => {
-  if (!value) return "Unknown time";
+const formatMatchDate = (value, t) => {
+  if (!value) return t("pages.player.common.unknownTime");
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Unknown time";
+  if (Number.isNaN(date.getTime())) return t("pages.player.common.unknownTime");
   return date.toLocaleDateString(getCurrentLocale(), {
     month: "short",
     day: "numeric",
@@ -305,11 +318,11 @@ const formatMatchDate = (value) => {
   });
 };
 
-const getBanLabel = (banType) => {
-  if (!banType) return "Unknown";
-  if (banType === "Innocent") return "Clean";
-  if (banType === "TemporaryBan") return "Temp ban";
-  if (banType === "PermanentBan") return "Perm ban";
+const getBanLabel = (banType, t) => {
+  if (!banType) return t("pages.player.common.unknown");
+  if (banType === "Innocent") return t("pages.player.ban.clean");
+  if (banType === "TemporaryBan") return t("pages.player.ban.temporary");
+  if (banType === "PermanentBan") return t("pages.player.ban.permanent");
   return banType;
 };
 
@@ -320,13 +333,13 @@ const RANK_PROGRESS_STEPS = [
   { key: "platinum", label: "Platinum", min: 2200, next: 2600, nextLabel: "Crystal" },
   { key: "crystal", label: "Crystal", min: 2600, next: 3000, nextLabel: "Diamond" },
   { key: "diamond", label: "Diamond", min: 3000, next: 3400, nextLabel: "Master" },
-  { key: "master", label: "Master", min: 3400, next: null, nextLabel: "Max" },
-  { key: "grandmaster", label: "Grandmaster", min: 3400, next: null, nextLabel: "Max" },
-  { key: "survivor", label: "Survivor", min: 3700, next: null, nextLabel: "Max" },
-  { key: "top500", label: "Top 500", min: 3700, next: null, nextLabel: "Max" },
+  { key: "master", label: "Master", min: 3400, next: null, nextLabelKey: "pages.player.rank.max" },
+  { key: "grandmaster", label: "Grandmaster", min: 3400, next: null, nextLabelKey: "pages.player.rank.max" },
+  { key: "survivor", label: "Survivor", min: 3700, next: null, nextLabelKey: "pages.player.rank.max" },
+  { key: "top500", label: "Top 500", min: 3700, next: null, nextLabelKey: "pages.player.rank.max" },
 ];
 
-const getRankProgressMeta = (rankedInfo) => {
+const getRankProgressMeta = (rankedInfo, t) => {
   const tier = String(rankedInfo?.tier || "").toLowerCase();
   const points = rankedInfo?.currentRankPoint == null || rankedInfo.currentRankPoint === ""
     ? NaN : Number(rankedInfo.currentRankPoint);
@@ -335,11 +348,11 @@ const getRankProgressMeta = (rankedInfo) => {
   if (!step || !Number.isFinite(points)) {
     return {
       progress: 0,
-      leftLabel: rankedInfo?.label || "Unranked",
-      rightLabel: "Ranked",
-      detail: "No ranked RP data",
+      leftLabel: translateRankLabel(rankedInfo?.label, t) || t("pages.player.rank.unranked"),
+      rightLabel: t("pages.player.matches.ranked"),
+      detail: t("pages.player.rank.noData"),
       pointsLabel: null,
-      remainingLabel: "No ranked RP data",
+      remainingLabel: t("pages.player.rank.noData"),
     };
   }
 
@@ -347,26 +360,27 @@ const getRankProgressMeta = (rankedInfo) => {
     return {
       progress: 100,
       leftLabel: step.label,
-      rightLabel: "Max",
-      detail: `${formatRankPoints(points)} RP`,
-      pointsLabel: `${formatRankPoints(points)} RP`,
-      remainingLabel: "Highest rank bracket",
+      rightLabel: t(step.nextLabelKey),
+      detail: `${formatRankPoints(points, t)} RP`,
+      pointsLabel: `${formatRankPoints(points, t)} RP`,
+      remainingLabel: t("pages.player.rank.highestBracket"),
     };
   }
 
   const remaining = Math.max(step.next - points, 0);
   const progress = Math.max(0, Math.min(100, ((points - step.min) / (step.next - step.min)) * 100));
+  const remainingLabel = t("pages.player.rank.remaining", { points: formatRankPoints(remaining, t), tier: step.nextLabel });
   return {
     progress,
     leftLabel: step.label,
     rightLabel: step.nextLabel,
-    detail: `${formatRankPoints(points)} RP - ${formatRankPoints(remaining)} RP to ${step.nextLabel}`,
-    pointsLabel: `${formatRankPoints(points)} RP`,
-    remainingLabel: `${formatRankPoints(remaining)} RP to ${step.nextLabel}`,
+    detail: `${formatRankPoints(points, t)} RP - ${remainingLabel}`,
+    pointsLabel: `${formatRankPoints(points, t)} RP`,
+    remainingLabel,
   };
 };
 
-const getSurvivalMasteryTierMeta = (survivalMastery) => {
+const getSurvivalMasteryTierMeta = (survivalMastery, t) => {
   const parsedTier = Number(survivalMastery?.tier);
   const parsedLevel = Number(survivalMastery?.level);
 
@@ -381,7 +395,7 @@ const getSurvivalMasteryTierMeta = (survivalMastery) => {
   const normalizedTier = Math.max(1, Math.min(5, Math.round(tier)));
   return {
     tier: normalizedTier,
-    label: `Survival Mastery Tier ${normalizedTier}`,
+    label: t("pages.player.mastery.survivalTier", { tier: normalizedTier }),
     iconUrl: `/images/mastery/SM_tier_${normalizedTier}.png`,
   };
 };
@@ -548,7 +562,7 @@ const PlayerPage = ({ t }) => {
       reportsDispatch({ type: "loadResult", data: payload });
     } catch (err) {
       if (reportsRequestKeyRef.current !== requestKey) return;
-      reportsDispatch({ type: "loadError", error: err.message || "Failed to fetch PUBG Report data" });
+      reportsDispatch({ type: "loadError", error: { message: err.message } });
     }
   }, []);
 
@@ -763,21 +777,23 @@ const PlayerPage = ({ t }) => {
   const seasonModes = season?.modes || {};
   const activeSeasonId = season?.id || selectedSeasonId || data?.selectedSeasonId || null;
   const activeSeasonMeta = seasons.find((item) => item.id === activeSeasonId) || null;
-  const seasonLabel = activeSeasonMeta?.label || (season ? getSeasonLabel(season.id) : "Current Season");
-  const seasonSubtitle = season?.includesRanked ? "Normal + Ranked" : null;
+  const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t) || (season ? getSeasonLabel(season.id, t) : t("pages.player.seasons.current"));
+  const seasonSubtitle = season?.includesRanked ? t("pages.player.seasons.normalAndRanked") : null;
   const seasonOptions = seasons.map((item) => ({
     value: item.id,
-    label: item.isCurrentSeason ? `${item.label} (Current)` : item.label,
+    label: item.isCurrentSeason
+      ? t("pages.player.seasons.currentOption", { season: translateSeasonLabel(item.label, t) })
+      : translateSeasonLabel(item.label, t),
   }));
   const headerRankedInfo = season?.rankedInfo || null;
-  const headerRankPlacement = formatRankPlacement(headerRankedInfo);
+  const headerRankPlacement = formatRankPlacement(headerRankedInfo, t);
   const rankBadgeUrl = headerRankedInfo?.iconUrl || headerRankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
-  const rankTitle = headerRankedInfo?.label || "Unranked";
-  const rankProgress = getRankProgressMeta(headerRankedInfo);
+  const rankTitle = translateRankLabel(headerRankedInfo?.label, t) || t("pages.player.rank.unranked");
+  const rankProgress = getRankProgressMeta(headerRankedInfo, t);
   const profile = data?.profile || {};
   const clan = profile?.clan || null;
   const survivalMastery = profile?.survivalMastery || null;
-  const survivalMasteryTier = getSurvivalMasteryTierMeta(survivalMastery);
+  const survivalMasteryTier = getSurvivalMasteryTierMeta(survivalMastery, t);
   const weaponMastery = Array.isArray(profile?.weaponMastery) ? profile.weaponMastery : [];
   const matchSummary = data?.matches?.summary || {};
   const matchItems = Array.isArray(data?.matches?.items) ? data.matches.items : [];
@@ -825,15 +841,15 @@ const PlayerPage = ({ t }) => {
         .filter((mate) => mate.shared > 1 && isAccountIdentifier(mate.accountId))
         .map((mate) => mate.accountId)
   );
-  const banLabel = getBanLabel(profile?.banType);
+  const banLabel = getBanLabel(profile?.banType, t);
   const hasBanWarning = profile?.banType && profile.banType !== "Innocent";
 
   const quickStats = [
-    { label: "Wins", value: getDisplay(stats, "wins", "0") },
-    { label: "KD", value: getDisplay(stats, "kd", "0") },
-    { label: "Matches", value: getDisplay(stats, "matchesPlayed", "0") },
-    { label: "Win %", value: getDisplay(stats, "wlPercentage", "0%") },
-    { label: "Top 10 %", value: getDisplay(stats, "top10Rate", "0%") },
+    { key: "wins", labelKey: "pages.player.stats.wins", value: getDisplay(stats, "wins", "0") },
+    { key: "kd", labelKey: "pages.player.stats.kd", value: getDisplay(stats, "kd", "0") },
+    { key: "matchesPlayed", labelKey: "pages.player.stats.matchesPlayed", value: getDisplay(stats, "matchesPlayed", "0") },
+    { key: "wlPercentage", labelKey: "pages.player.stats.wlPercentage", value: getDisplay(stats, "wlPercentage", "0%") },
+    { key: "top10Rate", labelKey: "pages.player.stats.top10Rate", value: getDisplay(stats, "top10Rate", "0%") },
   ];
 
   const renderStatCard = (title, sourceStats, subtitle = null) => (
@@ -845,8 +861,8 @@ const PlayerPage = ({ t }) => {
 
       <div className="player-stat-grid">
         {OVERVIEW_ITEMS.map((item) => (
-          <div key={`${title}-${item.key}`} className="player-stat-tile">
-            <span className="player-stat-tile__label">{item.label}</span>
+          <div key={item.key} className="player-stat-tile">
+            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
             <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
           </div>
         ))}
@@ -856,8 +872,8 @@ const PlayerPage = ({ t }) => {
 
       <div className="player-stat-grid player-stat-grid--dense">
         {ADVANCED_ITEMS.map((item) => (
-          <div key={`${title}-advanced-${item.key}`} className="player-stat-tile">
-            <span className="player-stat-tile__label">{item.label}</span>
+          <div key={item.key} className="player-stat-tile">
+            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
             <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
           </div>
         ))}
@@ -867,20 +883,20 @@ const PlayerPage = ({ t }) => {
 
   const renderSeasonCard = () => {
     if (!season) {
-      return renderEmptyCard("Current Season", "Season stats are not available for this profile.");
+      return renderEmptyCard(t("pages.player.seasons.current"), t("pages.player.empty.season"));
     }
 
     const unrankedMatches = getDisplay(seasonNormalStats, "matchesPlayed", "0");
     const rankedMatches = getDisplay(seasonRankedStats, "matchesPlayed", "0");
     const totalMatches = getDisplay(seasonStats, "matchesPlayed", "0");
     const rankedInfo = season?.rankedInfo || null;
-    const rankedPlacement = formatRankPlacement(rankedInfo);
-    const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank);
+    const rankedPlacement = formatRankPlacement(rankedInfo, t);
+    const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank, t);
     // Tier, RP and this average all come from the one mode the badge headlines,
     // so the hint names that mode instead of claiming every ranked match.
     const rankedAvgPlacementHint = rankedInfo?.mode
-      ? `Average finishing place in this season's ranked ${rankedInfo.mode} matches`
-      : "Average finishing place across this season's ranked matches";
+      ? t("pages.player.rank.avgPlaceModeHint", { mode: translateModeLabel(rankedInfo.mode, t) })
+      : t("pages.player.rank.avgPlaceHint");
 
     return (
       <section className="player-card">
@@ -909,7 +925,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-rank">
                 <img
                   src={rankedInfo.iconUrl}
-                  alt={rankedInfo.label || "Rank"}
+                  alt={translateRankLabel(rankedInfo.label, t) || t("pages.player.rank.label")}
                   className="player-rank__icon"
                   onError={(e) => {
                     const fallback = rankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
@@ -926,8 +942,8 @@ const PlayerPage = ({ t }) => {
                   }}
                 />
                 <div className="player-rank__text">
-                  <span>{rankedInfo.label || "Ranked"}</span>
-                  <strong>{`${formatRankPoints(rankedInfo.currentRankPoint)} RP`}</strong>
+                  <span>{translateRankLabel(rankedInfo.label, t) || t("pages.player.matches.ranked")}</span>
+                  <strong>{`${formatRankPoints(rankedInfo.currentRankPoint, t)} RP`}</strong>
                   {rankedPlacement ? <small>{rankedPlacement}</small> : null}
                   {rankedAvgPlacement ? (
                     <small title={rankedAvgPlacementHint}>{rankedAvgPlacement}</small>
@@ -938,15 +954,15 @@ const PlayerPage = ({ t }) => {
           ) : null}
 
           <div className="player-meta-badge">
-            <span>Unranked matches</span>
+            <span>{t("pages.player.seasons.unrankedMatches")}</span>
             <strong>{unrankedMatches}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Ranked matches</span>
+            <span>{t("pages.player.seasons.rankedMatches")}</span>
             <strong>{rankedMatches}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Total matches</span>
+            <span>{t("pages.player.seasons.totalMatches")}</span>
             <strong>{totalMatches}</strong>
           </div>
         </div>
@@ -955,8 +971,8 @@ const PlayerPage = ({ t }) => {
 
         <div className="player-stat-grid">
           {OVERVIEW_ITEMS.map((item) => (
-            <div key={`${seasonLabel}-${item.key}`} className="player-stat-tile">
-              <span className="player-stat-tile__label">{item.label}</span>
+            <div key={item.key} className="player-stat-tile">
+              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
               <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
             </div>
           ))}
@@ -966,8 +982,8 @@ const PlayerPage = ({ t }) => {
 
         <div className="player-stat-grid player-stat-grid--dense">
           {ADVANCED_ITEMS.map((item) => (
-            <div key={`${seasonLabel}-advanced-${item.key}`} className="player-stat-tile">
-              <span className="player-stat-tile__label">{item.label}</span>
+            <div key={item.key} className="player-stat-tile">
+              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
               <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
             </div>
           ))}
@@ -993,12 +1009,12 @@ const PlayerPage = ({ t }) => {
           {availableModeKeys.map((modeKey) => {
             const modeStats = modes[modeKey].stats;
             return (
-              <div className="player-mode-card" key={`${title}-${modeKey}`}>
-                <div className="player-mode-card__title">{MODE_LABELS[modeKey]}</div>
+              <div className="player-mode-card" key={modeKey}>
+                <div className="player-mode-card__title">{t(MODE_LABELS[modeKey])}</div>
                 <div className="player-mode-card__stats">
                   {MODE_ITEMS.map((item) => (
                     <div className="player-mode-stat" key={`${modeKey}-${item.key}`}>
-                      <span className="player-mode-stat__label">{item.label}</span>
+                      <span className="player-mode-stat__label">{t(item.labelKey)}</span>
                       <span className="player-mode-stat__value">
                         {getDisplay(modeStats, item.key, item.fallback)}
                       </span>
@@ -1057,9 +1073,9 @@ const PlayerPage = ({ t }) => {
                     />
                     <div className="player-weapon-card__title">
                       <strong>{weapon.name}</strong>
-                      <span>Lv {weapon.level}</span>
+                      <span>{t("pages.player.mastery.level", { level: weapon.level })}</span>
                     </div>
-                    <WeaponTier tier={weapon.tier} />
+                    <WeaponTier tier={weapon.tier} t={t} />
                   </div>
                   <div className="player-weapon-card__bar">
                     <span style={{ width: `${Math.max(6, Math.min(100, (weapon.kills / maxKills) * 100))}%` }} />
@@ -1158,7 +1174,8 @@ const PlayerPage = ({ t }) => {
       const modeStats = chartModes?.[modeKey]?.stats;
       if (!modeStats || Number(modeStats.matchesPlayed?.value || 0) <= 0) return [];
       return [{
-        label: MODE_LABELS[modeKey],
+        key: modeKey,
+        labelKey: MODE_LABELS[modeKey],
         value: getStatValue(modeStats, "avgDamage"),
         displayValue: getDisplay(modeStats, "avgDamage", "0"),
         max: 500,
@@ -1166,21 +1183,24 @@ const PlayerPage = ({ t }) => {
     });
 
     const combatBars = [
-      { label: "K/D", value: getStatValue(chartStats, "kd"), displayValue: getDisplay(chartStats, "kd", "0"), max: 8 },
+      { key: "kd", labelKey: "pages.player.charts.kd", value: getStatValue(chartStats, "kd"), displayValue: getDisplay(chartStats, "kd", "0"), max: 8 },
       {
-        label: "Avg Damage",
+        key: "avgDamage",
+        labelKey: "pages.player.stats.avgDamage",
         value: getStatValue(chartStats, "avgDamage"),
         displayValue: getDisplay(chartStats, "avgDamage", "0"),
         max: 500,
       },
       {
-        label: "Kills / Match",
+        key: "killsPerMatch",
+        labelKey: "pages.player.stats.killsPerMatch",
         value: getStatValue(chartStats, "killsPerMatch"),
         displayValue: getDisplay(chartStats, "killsPerMatch", "0"),
         max: 5,
       },
       {
-        label: "Headshot %",
+        key: "headshotRate",
+        labelKey: "pages.player.charts.headshotRate",
         value: getStatValue(chartStats, "headshotRate"),
         displayValue: getDisplay(chartStats, "headshotRate", "0%"),
         max: 60,
@@ -1189,25 +1209,29 @@ const PlayerPage = ({ t }) => {
 
     const resultBars = [
       {
-        label: "Win Rate",
+        key: "wlPercentage",
+        labelKey: "pages.player.charts.winRate",
         value: getStatValue(chartStats, "wlPercentage"),
         displayValue: getDisplay(chartStats, "wlPercentage", "0%"),
         max: 40,
       },
       {
-        label: "Top 10 Rate",
+        key: "top10Rate",
+        labelKey: "pages.player.charts.top10Rate",
         value: getStatValue(chartStats, "top10Rate"),
         displayValue: getDisplay(chartStats, "top10Rate", "0%"),
         max: 80,
       },
       {
-        label: "Recent Avg Kills",
+        key: "recentAvgKills",
+        labelKey: "pages.player.charts.recentAvgKills",
         value: Number(matchSummary.avgKills || 0),
         displayValue: Number(matchSummary.avgKills || 0).toFixed(2),
         max: 5,
       },
       {
-        label: "Recent Avg Damage",
+        key: "recentAvgDamage",
+        labelKey: "pages.player.charts.recentAvgDamage",
         value: Number(matchSummary.avgDamage || 0),
         displayValue: `${Math.round(Number(matchSummary.avgDamage || 0))}`,
         max: 500,
@@ -1217,40 +1241,40 @@ const PlayerPage = ({ t }) => {
     return (
       <section className="player-card">
         <div className="player-card__head">
-          <h3>Performance Charts</h3>
-          <span>{season ? seasonLabel : "Lifetime"}</span>
+          <h3>{t("pages.player.cards.performanceCharts")}</h3>
+          <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
         </div>
 
         <div className="player-chart-grid">
           <div className="player-chart-panel player-chart-panel--wide">
-            <h4><HistoryOutlined /> Recent Form Trend</h4>
+            <h4><HistoryOutlined /> {t("pages.player.charts.recentForm")}</h4>
             <Suspense fallback={<ChartFallback />}>
-              <PerformanceTrendChart items={matchItems} />
+              <PerformanceTrendChart items={matchItems} t={t} />
             </Suspense>
           </div>
           <div className="player-chart-panel">
-            <h4><TrophyOutlined /> Placement Distribution</h4>
+            <h4><TrophyOutlined /> {t("pages.player.charts.placements")}</h4>
             <Suspense fallback={<ChartFallback />}>
-              <PlacementDistributionChart items={matchItems} />
+              <PlacementDistributionChart items={matchItems} t={t} />
             </Suspense>
           </div>
           <div className="player-chart-panel">
-            <h4><BarChartOutlined /> Map Performance</h4>
+            <h4><BarChartOutlined /> {t("pages.player.charts.maps")}</h4>
             <Suspense fallback={<ChartFallback />}>
-              <MapPerformanceChart items={matchItems} />
+              <MapPerformanceChart items={matchItems} t={t} />
             </Suspense>
           </div>
           <div className="player-chart-panel">
-            <h4><BarChartOutlined /> Combat</h4>
-            <ProgressBars items={combatBars} />
+            <h4><BarChartOutlined /> {t("pages.player.charts.combat")}</h4>
+            <ProgressBars items={combatBars} t={t} />
           </div>
           <div className="player-chart-panel">
-            <h4><TrophyOutlined /> Results</h4>
-            <ProgressBars items={resultBars} />
+            <h4><TrophyOutlined /> {t("pages.player.charts.results")}</h4>
+            <ProgressBars items={resultBars} t={t} />
           </div>
           <div className="player-chart-panel player-chart-panel--wide">
-            <h4><BarChartOutlined /> Avg Damage by Mode</h4>
-            {modeRows.length ? <ProgressBars items={modeRows} /> : <div className="player-chart-empty">No mode data yet.</div>}
+            <h4><BarChartOutlined /> {t("pages.player.charts.damageByMode")}</h4>
+            {modeRows.length ? <ProgressBars items={modeRows} t={t} /> : <div className="player-chart-empty">{t("pages.player.empty.chartModes")}</div>}
           </div>
         </div>
       </section>
@@ -1291,7 +1315,7 @@ const PlayerPage = ({ t }) => {
 
   const renderMatchesCard = () => {
     if (!matchItems.length) {
-      return renderEmptyCard("Recent Matches", "No recent match history returned for this player.");
+      return renderEmptyCard(t("pages.player.cards.recentMatches"), t("pages.player.empty.matches"));
     }
 
     // Written once per card rather than per link: both match links carry the
@@ -1307,25 +1331,25 @@ const PlayerPage = ({ t }) => {
     return (
       <section className="player-card">
         <div className="player-card__head">
-          <h3>Recent Matches</h3>
-          <span>Last {matchItems.length} matches</span>
+          <h3>{t("pages.player.cards.recentMatches")}</h3>
+          <span>{t("pages.player.matches.last", { count: matchItems.length })}</span>
         </div>
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
-            <span>Matches</span>
+            <span>{t("pages.player.stats.matchesPlayed")}</span>
             <strong>{matchSummary.total || matchItems.length}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Wins</span>
+            <span>{t("pages.player.stats.wins")}</span>
             <strong>{matchSummary.wins || 0}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Top 10s</span>
+            <span>{t("pages.player.stats.top10s")}</span>
             <strong>{matchSummary.top10s || 0}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Avg Damage</span>
+            <span>{t("pages.player.stats.avgDamage")}</span>
             <strong>{Math.round(Number(matchSummary.avgDamage || 0))}</strong>
           </div>
         </div>
@@ -1346,15 +1370,15 @@ const PlayerPage = ({ t }) => {
               <div className="player-match-item__main">
                 <div>
                   <span className={`player-place-badge player-place-badge--${placeMeta.tier}`}>
-                    <span className="player-place-badge__label">Place</span>
+                    <span className="player-place-badge__label">{t("pages.player.stats.place")}</span>
                     <span className="player-place-badge__value">{placeMeta.value ?? "—"}</span>
                   </span>
-                  <span>{match.isWin ? "Chicken Dinner" : formatMatchDate(match.createdAt)}</span>
+                  <span>{match.isWin ? t("pages.player.matches.chickenDinner") : formatMatchDate(match.createdAt, t)}</span>
                 </div>
                 <div>
                   <b>{match.mapName}</b>
                   <span>
-                    {match.gameModeLabel}
+                    {translateModeLabel(match.gameModeLabel, t)}
                     {isRanked ? <span className="player-ranked-chip">{t("pages.player.matches.ranked")}</span> : null}
                     {/* The region lives only in the telemetry, so it arrives
                         with the deferred extras rather than with the match. */}
@@ -1372,7 +1396,7 @@ const PlayerPage = ({ t }) => {
 
               <div className={`player-match-stats ${isRanked ? "player-match-stats--ranked" : ""}`}>
                 <div>
-                  <span>Kills</span>
+                  <span>{t("pages.player.stats.kills")}</span>
                   <strong>{match.kills}</strong>
                   {/* Rank by kills inside the lobby. It rides in this cell
                       rather than in one of its own: the grid's column count is
@@ -1383,11 +1407,11 @@ const PlayerPage = ({ t }) => {
                     </small>
                   ) : null}
                 </div>
-                <div><span>Damage</span><strong>{match.damage}</strong></div>
-                <div><span>Assists</span><strong>{match.assists}</strong></div>
-                <div><span>Knocks</span><strong>{match.dbnos}</strong></div>
-                <div><span>Survived</span><strong>{match.survivalTimeLabel}</strong></div>
-                <div><span>Longest</span><strong>{match.longestKill}m</strong></div>
+                <div><span>{t("pages.player.stats.damage")}</span><strong>{match.damage}</strong></div>
+                <div><span>{t("pages.player.stats.assists")}</span><strong>{match.assists}</strong></div>
+                <div><span>{t("pages.player.stats.dbnos")}</span><strong>{match.dbnos}</strong></div>
+                <div><span>{t("pages.player.stats.survived")}</span><strong>{match.survivalTimeLabel}</strong></div>
+                <div><span>{t("pages.player.stats.longest")}</span><strong>{match.longestKill}m</strong></div>
                 {isRanked ? renderRpCell(match) : null}
               </div>
 
@@ -1465,8 +1489,8 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const modeLifetimeSection = renderModeSection("By Mode - Lifetime", lifetimeModes);
-  const modeSeasonSection = season ? renderModeSection(`By Mode - ${seasonLabel}`, seasonModes) : null;
+  const modeLifetimeSection = renderModeSection(t("pages.player.cards.byModePeriod", { period: t("pages.player.seasons.lifetime") }), lifetimeModes);
+  const modeSeasonSection = season ? renderModeSection(t("pages.player.cards.byModePeriod", { period: seasonLabel }), seasonModes) : null;
   const reportSummary = reportsData?.summary || {};
   const reportItems = Array.isArray(reportsData?.encounters) ? reportsData.encounters : [];
   const filteredReportItems =
@@ -1484,23 +1508,23 @@ const PlayerPage = ({ t }) => {
     }
 
     if (reportsError) {
-      return renderEmptyCard("Twitch Reports", reportsError);
+      return renderEmptyCard(t("pages.player.tabs.reports"), reportsError.message || t("pages.player.reports.fetchError"));
     }
 
     if (!reportItems.length) {
-      return renderEmptyCard("Twitch Reports", "No PUBG Report encounters found for this player.");
+      return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.empty.reports"));
     }
 
     return (
       <section className="player-card">
         <div className="player-card__head">
-          <h3>Twitch Reports</h3>
+          <h3>{t("pages.player.tabs.reports")}</h3>
           <div className="player-card__controls">
             <Select
               size="small"
               className="player-season-select"
               value={reportsFilter}
-              options={REPORT_FILTER_OPTIONS}
+              options={REPORT_FILTER_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
               onChange={(value) => reportsDispatch({ type: "setFilter", filter: value })}
             />
           </div>
@@ -1508,15 +1532,15 @@ const PlayerPage = ({ t }) => {
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
-            <span>Total events</span>
+            <span>{t("pages.player.reports.totalEvents")}</span>
             <strong>{reportSummary.total || 0}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Kills</span>
+            <span>{t("pages.player.stats.kills")}</span>
             <strong>{reportSummary.kills || 0}</strong>
           </div>
           <div className="player-meta-badge">
-            <span>Deaths</span>
+            <span>{t("pages.player.stats.deaths")}</span>
             <strong>{reportSummary.deaths || 0}</strong>
           </div>
         </div>
@@ -1528,10 +1552,10 @@ const PlayerPage = ({ t }) => {
             <article className={`player-report-item player-report-item--${item.type || "other"}`} key={item.id}>
               <div className="player-report-item__head">
                 <span className={`player-report-badge ${getReportTypeClass(item.type)}`}>
-                  {getReportTypeLabel(item.type)}
+                  {getReportTypeLabel(item.type, t)}
                 </span>
                 <span className="player-report-date">
-                  {formatReportDate(item.timeEvent, item.dateLabel || "Unknown time")}
+                  {formatReportDate(item.timeEvent, item.dateLabel || t("pages.player.common.unknownTime"))}
                 </span>
               </div>
 
@@ -1540,14 +1564,14 @@ const PlayerPage = ({ t }) => {
                   a "not found" page. Every other list on the site uses the
                   guarded path; this is the one that cannot. */}
               <div className="player-report-item__line">
-                <ReportName name={item.killer} platform={platform} />
-                <span>vs</span>
-                <ReportName name={item.victim} platform={platform} />
+                <ReportName name={item.killer} platform={platform} t={t} />
+                <span>{t("pages.player.reports.vs")}</span>
+                <ReportName name={item.victim} platform={platform} t={t} />
               </div>
 
               <div className="player-report-meta">
-                <span>{item.mode || "Mode n/a"}</span>
-                <span>{item.map || "Map n/a"}</span>
+                <span>{translateModeLabel(item.mode, t) || t("pages.player.reports.noMode")}</span>
+                <span>{item.map || t("pages.player.reports.noMap")}</span>
                 <span>{Number(item.distance || 0)}m</span>
                 <span>{item.timeDiff || "--:--:--"}</span>
               </div>
@@ -1555,7 +1579,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-report-actions">
                 {item?.links?.clip ? (
                   <a href={item.links.clip} target="_blank" rel="noreferrer noopener" className="player-link-button">
-                    Open Clip
+                    {t("pages.player.reports.openClip")}
                   </a>
                 ) : null}
                 {item?.links?.twitch ? (
@@ -1565,7 +1589,7 @@ const PlayerPage = ({ t }) => {
                     rel="noreferrer noopener"
                     className="player-link-button player-link-button--alt"
                   >
-                    Open Twitch VOD
+                    {t("pages.player.reports.openVod")}
                   </a>
                 ) : null}
               </div>
@@ -1579,7 +1603,7 @@ const PlayerPage = ({ t }) => {
   const tabItems = [
     {
       key: "overview",
-      label: "Overview",
+      label: t("pages.player.tabs.overview"),
       children: (
         <>
           <SeasonRecap
@@ -1592,45 +1616,45 @@ const PlayerPage = ({ t }) => {
               fetchData(id);
             }}
           />
-          {renderStatCard("Lifetime Overview", stats)}
+          {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats)}
         </>
       ),
     },
     {
       key: "season",
-      label: "Season",
+      label: t("pages.player.tabs.season"),
       children: renderSeasonCard(),
     },
     {
       key: "modes",
-      label: "Modes",
+      label: t("pages.player.tabs.modes"),
       children:
         modeLifetimeSection || modeSeasonSection ? (
           <>
             <section className="player-card">
               <div className="player-card__head">
-                <h3>Modes Comparison</h3>
-                <span>{season ? seasonLabel : "Lifetime"}</span>
+                <h3>{t("pages.player.cards.modesComparison")}</h3>
+                <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
               </div>
               <Suspense fallback={<ChartFallback />}>
-                <ModesRadarChart modes={season ? seasonModes : lifetimeModes} />
+                <ModesRadarChart modes={season ? seasonModes : lifetimeModes} t={t} />
               </Suspense>
             </section>
             {modeLifetimeSection}
             {modeSeasonSection}
           </>
         ) : (
-          renderEmptyCard("By Mode", "No mode-specific stats available yet.")
+          renderEmptyCard(t("pages.player.cards.byMode"), t("pages.player.empty.modes"))
         ),
     },
     {
       key: "charts",
-      label: "Charts",
+      label: t("pages.player.tabs.charts"),
       children: renderChartsCard(),
     },
     {
       key: "matches",
-      label: "Matches",
+      label: t("pages.player.stats.matchesPlayed"),
       children: renderMatchesCard(),
     },
     {
@@ -1657,7 +1681,7 @@ const PlayerPage = ({ t }) => {
     },
     {
       key: "reports",
-      label: "Twitch Reports",
+      label: t("pages.player.tabs.reports"),
       children: renderReportsCard(),
     },
   ];
@@ -1752,7 +1776,7 @@ const PlayerPage = ({ t }) => {
         <div className="player-hero-main">
           <div className="player-identity player-identity--minimal">
             <div className="player-identity__meta">
-              <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || "Unknown"}</div>
+              <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}</div>
               <div className="player-identity__badges">
                 <span>{(data?.platformInfo?.platformSlug || platform || "steam").toUpperCase()}</span>
                 <span>{rankTitle}</span>
@@ -1773,10 +1797,10 @@ const PlayerPage = ({ t }) => {
                     }}
                   />
                   <div>
-                    <span>Survival Mastery</span>
+                    <span>{t("pages.player.mastery.survival")}</span>
                     <strong>
-                      Tier {survivalMasteryTier.tier}
-                      {survivalMastery?.level ? ` - Lv ${survivalMastery.level}` : ""}
+                      {t("pages.player.mastery.tier", { tier: survivalMasteryTier.tier })}
+                      {survivalMastery?.level ? ` - ${t("pages.player.mastery.level", { level: survivalMastery.level })}` : ""}
                     </strong>
                   </div>
                 </div>
@@ -1786,8 +1810,8 @@ const PlayerPage = ({ t }) => {
 
           <div className="player-quick-grid">
             {quickStats.map((item) => (
-              <div key={item.label} className="player-quick-stat">
-                <span className="player-quick-stat__label">{item.label}</span>
+              <div key={item.key} className="player-quick-stat">
+                <span className="player-quick-stat__label">{t(item.labelKey)}</span>
                 <span className="player-quick-stat__value">{item.value}</span>
               </div>
             ))}

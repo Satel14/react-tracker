@@ -1,6 +1,9 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
+import en from "../Language/en.json";
+import ua from "../Language/ua.json";
 import PlayerPage from "./PlayerPage";
 
 const getPlayerData = vi.fn();
@@ -25,6 +28,8 @@ vi.mock("./MapsTab", () => ({ default: () => <div data-testid="maps-tab" /> }));
 vi.mock("../component/Notification", () => ({ default: () => {} }));
 
 beforeEach(() => {
+  setTranslations({ en, ua });
+  setDefaultLanguage("en");
   getPlayerData.mockReset();
   getPlayerReports.mockReset();
   getPlayerExtras.mockReset();
@@ -274,9 +279,7 @@ test("links a squadmate with a real account and leaves a bot as text", async () 
   getPlayerReports.mockResolvedValue({ data: { summary: {}, encounters: [] } });
 
   const { container } = renderAt();
-  // The tab label is the raw key: this suite renders PlayerPage without a
-  // dictionary behind the translate HOC, so t() is a passthrough.
-  const squadTab = await screen.findByRole("tab", { name: "pages.squad.tab" });
+  const squadTab = await screen.findByRole("tab", { name: en.pages.squad.tab });
   fireEvent.click(squadTab);
 
   const links = [...container.querySelectorAll(".player-squad-item a")];
@@ -435,6 +438,23 @@ test("the lifetime card shows travel, best game and pickups", async () => {
   expect(tiles).toContain("Best game23");
   expect(tiles).toContain("Best streak6");
   expect(tiles).toContain("Weapons picked up9,238");
+
+  const dataCalls = getPlayerData.mock.calls.length;
+  const reportCalls = getPlayerReports.mock.calls.length;
+  act(() => setLanguage("ua"));
+
+  const translatedTiles = [...container.querySelectorAll(".player-stat-tile")].map((tile) => tile.textContent);
+  expect(translatedTiles).toContain("Пішки1,727 km");
+  expect(translatedTiles).toContain("На транспорті2,419 km");
+  expect(translatedTiles).toContain("Уплав4.1 km");
+  expect(translatedTiles).toContain("Рекорд вбивств23");
+  expect(translatedTiles).toContain("Рекордна серія6");
+  expect(translatedTiles).toContain("Підібрано зброї9,238");
+  expect(screen.getByRole("tab", { name: "Огляд" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("heading", { name: "Статистика за весь час" })).toBeInTheDocument();
+  expect(container.querySelector(".player-rank-progress__details")).toHaveTextContent("Немає даних про RP");
+  expect(getPlayerData).toHaveBeenCalledTimes(dataCalls);
+  expect(getPlayerReports).toHaveBeenCalledTimes(reportCalls);
 });
 
 test("a stat the payload does not carry falls back rather than rendering blank", async () => {
