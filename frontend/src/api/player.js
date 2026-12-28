@@ -32,10 +32,20 @@ const loadMatchReplay = (matchId, shard, accountId, playerName, notificationErr)
     expiresAt: now + REPLAY_CACHE_TTL_MS,
     promise: null,
   };
-  entry.promise = get(url, notificationErr).catch((error) => {
+  const forget = () => {
     if (replayRequests.get(url) === entry) replayRequests.delete(url);
-    throw error;
-  });
+  };
+  entry.promise = get(url, notificationErr).then(
+    (response) => {
+      // The API sends most failures as 200 with a message and no data.
+      if (!response?.data) forget();
+      return response;
+    },
+    (error) => {
+      forget();
+      throw error;
+    }
+  );
   replayRequests.set(url, entry);
 
   while (replayRequests.size > REPLAY_CACHE_LIMIT) {
