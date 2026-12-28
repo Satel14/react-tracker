@@ -1,22 +1,29 @@
-const { isAccountIdentifier } = require("../playerIdentity");
 const { isStrictAccountId, encodeSegment } = require("../pubgUrlSafety");
-const { buildRankBadgeData } = require("./ranked");
+const { extractRankedInfo } = require("./ranked");
 const { mapPubgStatsToFrontend } = require("./statsMapper");
 const { normalizeSeasonId } = require("./season");
 const { resolveShard } = require("./platform");
-const { createPubgApiClient } = require("./pubgApi");
-const { createPlayerNameService } = require("./playerName");
+const { createPubgApiClient, isNoAnswer } = require("./pubgApi");
+const { createPlayerNameService, usableName } = require("./playerName");
 const { createSeasonCatalogService } = require("./seasonCatalog");
 const { createEmptyMatches, createPlayerEnrichmentService } = require("./enrichment");
 const { createRankPointHistoryService } = require("../rankPointHistory");
-const { recordRankLookup } = require("../runtimeStats");
+const { recordRankLookup, recordIncompleteLookup } = require("../runtimeStats");
+const { logFailure } = require("../logFailure");
 const {
   CACHE_DURATION,
+  INCOMPLETE_CACHE_DURATION,
   CURRENT_SEASON_CACHE_DURATION,
+  STALE_PLAYER_DATA_CACHE_DURATION,
   clanCache,
   inFlightRankRequests,
   isRateLimited,
-  getStalePlayerData,
+  rateLimitEndsAt,
+  rememberAnswerKey,
+  getUsableAnswer,
+  answerKeyCache,
+  rememberMissingPlayer,
+  isKnownMissing,
   lifetimeStatsCache,
   masteryCache,
   matchSummaryCache,
@@ -28,7 +35,6 @@ const {
   PLAYER_NAME_CACHE_DURATION,
   seasonCatalogCache,
   setRateLimited,
-  setStalePlayerData,
   statsCache,
   extrasCache,
   inFlightExtrasRequests,
@@ -39,8 +45,78 @@ const {
   RANK_POINT_READING_INTERVAL_MS,
 } = require("./state");
 
-function shouldReenrich(profile) {
-  return !profile || (profile.status !== "ok" && profile.status !== "deferred");
+const NAMED_PARTS = ["season", "ranked", "matches"];
+
+const statsKeyOf = (shard, accountId, seasonId) => `${shard}:${accountId}:${seasonId || "no-season"}`;
+const requestKeyOf = (shard, text, seasonId) => `${shard}:${text}:${seasonId || "current"}`;
+const isWarm = (entry) => Boolean(entry) && Date.now() - entry.timestamp < entry.maxAge;
+
+const playerNotFound = () => Object.assign(new Error("Player not found"), { status: 404 });
+const rateLimitReached = () => Object.assign(new Error("Rate Limit Reached"), { status: 429 });
+
+// The last answer to a part PUBG did not send now, while it may still be shown.
+// Not when the key was refused: that has to be seen.
+function carry(previous, error) {
+  const usable = previous && error?.status !== 401 && Date.now() - previous.asOf < STALE_PLAYER_DATA_CACHE_DURATION;
+  return usable ? { ...previous, carried: true } : null;
+}
+
+// A part of the answer with the time PUBG gave it, or null when nobody knows.
+function settle(result, read, previous) {
+  if (result.status === "fulfilled") return { value: read(result.value), asOf: Date.now() };
+  if (isNoAnswer(result.reason)) return carry(previous, result.reason);
+  return { value: null, asOf: Date.now() };
+}
+
+// A season PUBG does not list falls back to the current one.
+function pickSeason(catalog, requestedSeasonId) {
+  const listed = catalog?.seasons || [];
+  const usable = requestedSeasonId && (!listed.length || listed.some((season) => season.id === requestedSeasonId));
+  return usable ? requestedSeasonId : catalog?.currentSeasonId || requestedSeasonId || null;
+}
+
+// The payload of an entry is always made from its parts, so replacing a part
+// also settles what is unanswered, what is old and since when.
+function compose({ shard, accountId, playerName, seasonId, catalog, parts, extras, timestamp, maxAge }) {
+  const season = parts.season?.value && { id: seasonId, attributes: { gameModeStats: parts.season.value } };
+  const ranked = parts.ranked?.value && { id: seasonId, attributes: { rankedGameModeStats: parts.ranked.value } };
+  const { data } = mapPubgStatsToFrontend(
+    parts.lifetime.value,
+    playerName,
+    accountId,
+    season,
+    ranked,
+    catalog,
+    seasonId,
+    shard,
+    parts.matches?.value || extras
+  );
+
+  const known = Object.values(parts).filter(Boolean);
+  const unanswered = NAMED_PARTS.filter((name) => !parts[name]);
+  return {
+    data: {
+      ...data,
+      asOf: Math.min(...known.map((part) => part.asOf)),
+      nextUpdateAt: timestamp + maxAge,
+      ...(known.some((part) => part.carried) && { stale: true }),
+      ...(unanswered.length && { unanswered }),
+    },
+  };
+}
+
+// Replaces parts of a stored answer, keeping its age. An answer that has been
+// fetched anew in the meantime wins over whatever was made from the old one.
+function amend(key, entry, change) {
+  const current = statsCache.get(key);
+  if (current && current.timestamp > entry.timestamp) return current;
+
+  const isStored = current?.timestamp === entry.timestamp;
+  const base = isStored ? current : entry;
+  const next = { ...base, ...change(base) };
+  next.data = compose(next);
+  if (isStored) statsCache.set(key, next);
+  return next;
 }
 
 function createProfileExtrasError(error, fallbackProfile = null) {
@@ -68,11 +144,9 @@ function createParsePlayerRank({
     isPaused: isRateLimited,
   });
 
-  const { ensurePlayerName, getCachedPlayerName, setCachedPlayerName } = createPlayerNameService({
+  const { getCachedPlayerName, setCachedPlayerName } = createPlayerNameService({
     playerNameCache,
     nameCacheDuration: PLAYER_NAME_CACHE_DURATION,
-    isRateLimited,
-    doRequest,
   });
 
   const { getSeasonCatalog } = createSeasonCatalogService({
@@ -82,7 +156,9 @@ function createParsePlayerRank({
     inFlightSeasonCatalogRequests,
   });
 
-  const { getPlayerProfile, rememberProfile, getMatchExtras, getMasteryExtras } = createPlayerEnrichmentService({
+  const {
+    getPlayerProfile, getCachedProfile, rememberProfile, getMatchExtras, getMasteryExtras,
+  } = createPlayerEnrichmentService({
     doRequest,
     clanCache,
     masteryCache,
@@ -92,250 +168,267 @@ function createParsePlayerRank({
     cacheDuration: CACHE_DURATION,
   });
 
-  async function enrichCachedPayload({
-    payload,
-    statsCacheKey,
-    cachedStats,
-    requestKey,
-    shard,
-    accountId,
-    playerName,
-    profile,
-  }) {
-    const cachedData = payload?.data || {};
-    const hasProfileExtras = Object.prototype.hasOwnProperty.call(cachedData, "profile");
-    const hasMatchExtras = Object.prototype.hasOwnProperty.call(cachedData, "matches");
+  const currentName = (shard, accountId) =>
+    getCachedProfile(shard, accountId)?.name || getCachedPlayerName(shard, accountId);
 
-    if (hasProfileExtras && hasMatchExtras && !shouldReenrich(cachedData.profile)) {
-      return payload;
-    }
+  async function findAccount(shard, text) {
+    const known = getCachedAccountId(shard, text) || (isStrictAccountId(text) ? text : null);
+    if (known) return known;
 
+    console.log(`[PUBG] Resolving player: ${text}`);
+    const found = await doRequest(
+      `https://api.pubg.com/shards/${encodeSegment(shard)}/players?filter[playerNames]=${encodeSegment(text)}`
+    );
+    const record = found?.data?.[0];
+    if (!record) throw playerNotFound();
+    rememberProfile(shard, record);
+    setCachedAccountId(shard, text, record.id);
+    setCachedPlayerName(shard, record.id, record.attributes?.name);
+    return record.id;
+  }
+
+  // An id may belong to nobody, and one question settles that before three more
+  // are asked. A failure is handed on, so the same record is not asked for again.
+  async function checkTypedId(shard, accountId) {
     try {
-      const profileExtras = await getMatchExtras({
-        shard,
-        accountId,
-        playerName,
-        profile,
-      });
-
-      const enrichedPayload = {
-        ...payload,
-        data: {
-          ...cachedData,
-          profile: profileExtras?.profile || cachedData.profile || null,
-          matches: profileExtras?.matches || cachedData.matches || { summary: { total: 0 }, items: [] },
-        },
-      };
-
-      statsCache.set(statsCacheKey, {
-        ...cachedStats,
-        data: enrichedPayload,
-      });
-      setStalePlayerData(requestKey, enrichedPayload);
-
-      return enrichedPayload;
-    } catch (profileExtrasError) {
-      console.log(`[PUBG] Cached profile extras unavailable for ${playerName}: ${profileExtrasError.message}`);
-      // Keeping whatever match list the cache already held, the same way the
-      // success branch above does. createProfileExtrasError returns an empty
-      // list, and spreading it unconditionally would let one failed retry blank
-      // the Recent Matches card for the rest of the 30-minute TTL.
-      const failedExtras = createProfileExtrasError(profileExtrasError, cachedData.profile);
-      const enrichedPayload = {
-        ...payload,
-        data: {
-          ...cachedData,
-          ...failedExtras,
-          matches: cachedData.matches || failedExtras.matches,
-        },
-      };
-
-      statsCache.set(statsCacheKey, {
-        ...cachedStats,
-        data: enrichedPayload,
-      });
-      setStalePlayerData(requestKey, enrichedPayload);
-
-      return enrichedPayload;
+      const { name } = await getPlayerProfile(shard, accountId);
+      setCachedPlayerName(shard, accountId, name);
+      return null;
+    } catch (error) {
+      if (error.status === 404) throw error;
+      console.log(`[PUBG] Player profile unavailable for ${accountId}: ${error.message}`);
+      return error;
     }
   }
 
-  function readingKey(shard, accountId, seasonId) {
-    return `${shard}:${accountId}:${seasonId}`;
+  async function seasonsOf(shard) {
+    try {
+      return { catalog: await getSeasonCatalog(shard), missing: false };
+    } catch (error) {
+      console.log(`[PUBG] Season catalog unavailable for ${shard}: ${error.message}`);
+      return { catalog: null, missing: isNoAnswer(error) };
+    }
   }
 
-  function markRankPointReading(shard, accountId, seasonId) {
-    rankPointReadingCache.set(readingKey(shard, accountId, seasonId), Date.now());
-  }
-
-  function rankPointReadingIsRecent(shard, accountId, seasonId) {
-    const last = rankPointReadingCache.get(readingKey(shard, accountId, seasonId));
+  function readingIsRecent(key) {
+    const last = rankPointReadingCache.get(key);
     return typeof last === "number" && Date.now() - last < rankPointReadingIntervalMs;
   }
 
-  // Attribution can only split a session into single matches when readings sit
-  // between them -- and a cache hit used to take none at all, so a player
-  // refreshing their own page between matches recorded one reading per
-  // CACHE_DURATION and every match in between collapsed into one group.
-  //
-  // The fix is to make the READING dense, not the payload: one ranked request,
-  // rate-limited to rankPointReadingIntervalMs, while the match list, lifetime
-  // stats and profile extras all stay cached. The new reading pays off even
-  // before the list refreshes, because it lands in the stored series that the
-  // next fresh lookup is attributed against.
-  async function refreshRankPointReading({
-    payload,
-    statsCacheKey,
-    requestKey,
-    shard,
-    accountId,
-    seasonId,
-    playerName,
-    isCurrentSeason,
-  }) {
-    if (!isCurrentSeason || !seasonId) return payload;
-    // Ranked stats absent when the payload was built means the request would
-    // almost certainly buy nothing. A player's first ranked match of the season
-    // is picked up by the next fresh lookup instead.
-    if (!payload?.data?.season?.rankedInfo) return payload;
-    if (!rankPointHistory.isEnabled || !rankPointHistory.isEnabled()) return payload;
-    // Unpinned by design, and the only guard here that is: a cooldown already
-    // running sends the request back with stale data long before this point, so
-    // the sole way to arrive here rate-limited is a 429 raised by the enrichment
-    // above, within this same request. Worth one line to not answer a back-off
-    // signal with another request.
-    if (isRateLimited()) return payload;
-    if (rankPointReadingIsRecent(shard, accountId, seasonId)) return payload;
+  async function fetchEntry({ key, shard, accountId, text, catalog, catalogMissing, seasonId, previous }) {
+    const profileError = isStrictAccountId(text) ? await checkTypedId(shard, accountId) : null;
+    const playerName = currentName(shard, accountId) || usableName(previous?.playerName) || usableName(text) || accountId;
 
-    // Stamped before the await, so concurrent hits cannot each fire a request,
-    // and a failed read waits out the interval instead of retrying on every view.
-    markRankPointReading(shard, accountId, seasonId);
+    const lifetimeKey = `${shard}:${accountId}:lifetime`;
+    const oldLifetime = lifetimeStatsCache.get(lifetimeKey);
+    const lifetimeIsWarm = Boolean(oldLifetime) && Date.now() - oldLifetime.asOf < CACHE_DURATION;
+    console.log(`[PUBG] Fetching fresh stats for ${playerName}`);
 
+    // Three independent endpoints. One after another they cost the sum of three
+    // round trips, which is most of what a visitor waits for.
+    const statsBase = `https://api.pubg.com/shards/${encodeSegment(shard)}/players/${encodeSegment(accountId)}/seasons`;
+    const seasonUrl = seasonId && `${statsBase}/${encodeSegment(seasonId)}`;
+    const results = await Promise.allSettled([
+      lifetimeIsWarm ? null : doRequest(`${statsBase}/lifetime`),
+      seasonUrl ? doRequest(seasonUrl) : null,
+      seasonUrl ? doRequest(`${seasonUrl}/ranked`) : null,
+    ]);
+    const [lifetimeResult, seasonResult, rankedResult] = results;
+    [["Season", seasonResult], ["Ranked", rankedResult]].forEach(([label, { reason }]) => {
+      if (reason) console.log(`[PUBG] ${label} stats unavailable for ${playerName}: ${reason.message}`);
+    });
+
+    // Without lifetime stats there is no payload to build.
+    const lifetime = lifetimeIsWarm ? oldLifetime : settle(lifetimeResult, (answer) => answer?.data?.attributes, oldLifetime);
+    if (!lifetime?.value) throw lifetimeResult.reason || new Error("No stats found for this player");
+    if (!lifetimeIsWarm && !lifetime.carried) lifetimeStatsCache.set(lifetimeKey, lifetime);
+
+    const parts = { lifetime, season: null, ranked: null, matches: null };
+    if (seasonId) {
+      parts.season = settle(seasonResult, (answer) => answer?.data?.attributes?.gameModeStats || null, previous?.parts.season);
+      parts.ranked = settle(rankedResult, (answer) => answer?.data?.attributes?.rankedGameModeStats || null, previous?.parts.ranked);
+    } else if (!catalogMissing) {
+      parts.season = { value: null, asOf: Date.now() };
+      parts.ranked = parts.season;
+    }
+
+    const extras = await getMatchExtras({ shard, accountId, playerName, profileError }).catch((error) => {
+      logFailure(`matches of ${playerName}`, error);
+      return { ...createProfileExtrasError(error), unanswered: true, incomplete: true, failure: error };
+    });
+    parts.matches = extras.unanswered
+      ? carry(previous?.parts.matches, extras.failure)
+      : { value: extras, asOf: extras.matches.fetchedAt };
+
+    const isCurrentSeason = Boolean(seasonId) && seasonId === catalog?.currentSeasonId;
+    if (isCurrentSeason) {
+      rankPointReadingCache.set(key, Date.now());
+      const rankedNow = parts.ranked && !parts.ranked.carried ? parts.ranked.value : null;
+      if (rankedNow) {
+        const matches = await annotate({ shard, accountId, seasonId, stats: rankedNow, playerName, part: parts.matches });
+        if (parts.matches) parts.matches = { ...parts.matches, value: { ...parts.matches.value, matches } };
+      }
+    }
+
+    const answered = Object.values(parts).filter((part) => part && !part.carried);
+    const complete = answered.length === 4 && !extras.incomplete && !catalogMissing;
+    const entry = {
+      shard,
+      accountId,
+      playerName,
+      seasonId,
+      catalog,
+      parts,
+      // Shown in place of the list nobody sent: how many matches there should be.
+      extras: parts.matches ? null : extras,
+      timestamp: Date.now(),
+      maxAge: complete ? CACHE_DURATION : INCOMPLETE_CACHE_DURATION,
+    };
+    entry.data = compose(entry);
+
+    if (!complete) recordIncompleteLookup();
+    // One visitor's used-up share must not decide what the others see.
+    const cutShort = [...results.map(({ reason }) => reason), extras.failure].some((error) => error?.ownShare);
+    if (!cutShort) statsCache.set(key, entry);
+    return { entry, askedInVain: !answered.length };
+  }
+
+  // The match list with an RP change on every ranked row, and the reading stored
+  // on the way. The list stays as it is when that cannot be done.
+  async function annotate({ shard, accountId, seasonId, stats, playerName, part }) {
+    const matches = part?.value.matches || createEmptyMatches();
     try {
-      const rankedUrl =
-        `https://api.pubg.com/shards/${encodeSegment(shard)}/players/${encodeSegment(accountId)}` +
-        `/seasons/${encodeSegment(seasonId)}/ranked`;
-      const rankedData = await doRequest(rankedUrl);
-      const rankedGameModeStats = rankedData?.data?.attributes?.rankedGameModeStats;
-      if (!rankedGameModeStats) return payload;
-
-      const matches = await rankPointHistory.annotate({
+      return await rankPointHistory.annotate({
         shard,
         accountId,
         seasonId,
-        rankedGameModeStats,
-        rankedInfo: payload.data.season.rankedInfo,
-        matches: payload.data.matches,
+        rankedGameModeStats: stats,
+        rankedInfo: extractRankedInfo(stats),
+        matches,
       });
-      if (matches === payload.data.matches) return payload;
-
-      const nextPayload = { ...payload, data: { ...payload.data, matches } };
-      // The entry keeps its original timestamp on purpose. Bumping it would renew
-      // the cached match list for as long as somebody keeps looking, so the list
-      // -- and every RP delta drawn on it -- would never refresh at all.
-      const currentEntry = statsCache.get(statsCacheKey);
-      if (currentEntry) {
-        statsCache.set(statsCacheKey, { ...currentEntry, data: nextPayload });
-      }
-      setStalePlayerData(requestKey, nextPayload);
-
-      return nextPayload;
-    } catch (readingError) {
-      console.log(`[RP] reading refresh skipped for ${playerName}: ${readingError.message}`);
-      return payload;
+    } catch (error) {
+      console.log(`[RP] annotation skipped for ${playerName}: ${error.message}`);
+      return matches;
     }
   }
 
-  function repairCachedPayload({
-    cachedPayload,
-    requestedPlayerId,
-    playerName,
-  }) {
-    let nextPayload = cachedPayload;
-    let changed = false;
-    let nextPlayerName = playerName;
+  const inFlightFetches = new Map();
 
-    const rawCachedHandle = nextPayload?.data?.platformInfo?.platformUserHandle;
-    const cachedHandle = typeof rawCachedHandle === "string" ? rawCachedHandle.trim() : "";
-    const usableName = (candidate) =>
-      typeof candidate === "string" && candidate.trim() && !isAccountIdentifier(candidate.trim())
-        ? candidate.trim()
-        : "";
-    const repairedName = usableName(playerName) || usableName(cachedHandle) || usableName(requestedPlayerId);
+  // The same player by name, by id and by season is one lookup. During the pause
+  // one that is already on its way can still be joined.
+  async function fetchOnce(key, load) {
+    const pending = inFlightFetches.get(key);
+    if (pending) return { ...(await pending), joined: true };
+    if (isRateLimited()) throw rateLimitReached();
 
-    if (repairedName) {
-      nextPlayerName = repairedName;
-      if (cachedHandle !== repairedName) {
-        nextPayload = {
-          ...nextPayload,
-          data: {
-            ...(nextPayload?.data || {}),
-            platformInfo: {
-              ...(nextPayload?.data?.platformInfo || {}),
-              platformUserHandle: repairedName,
-            },
-          },
-        };
-        changed = true;
-      }
+    const request = Promise.resolve().then(load).finally(() => inFlightFetches.delete(key));
+    inFlightFetches.set(key, request);
+    return request;
+  }
+
+  function withCurrentName(key, entry, text) {
+    const name = currentName(entry.shard, entry.accountId) || usableName(entry.playerName) || usableName(text) || entry.playerName;
+    return name === entry.playerName ? entry : amend(key, entry, () => ({ playerName: name }));
+  }
+
+  // The call for the extras often brings the record a lookup did not get.
+  async function withOwedMatches(key, entry) {
+    const { shard, accountId, playerName, parts } = entry;
+    if (parts.matches && !parts.matches.carried) return entry;
+    const profile = getCachedProfile(shard, accountId);
+    if (!profile || profile.fetchedAt <= entry.timestamp) return entry;
+
+    const extras = await getMatchExtras({ shard, accountId, playerName, profile });
+    if (extras.unanswered) return entry;
+    return amend(key, entry, (base) => ({
+      parts: { ...base.parts, matches: { value: extras, asOf: extras.matches.fetchedAt } },
+    }));
+  }
+
+  // One ranked request a minute at most, while the rest of the answer stays as
+  // it is. The history can only split a session into single matches when
+  // readings sit between them, and the page gets the rank that was paid for.
+  async function withCurrentRank(key, entry, currentSeasonId) {
+    const { shard, accountId, seasonId, playerName, parts } = entry;
+    if (!seasonId || seasonId !== currentSeasonId) return entry;
+    // Without a rank so far the request would almost certainly buy nothing. The
+    // first ranked match of a season is picked up by the next full lookup.
+    if (!entry.data.data.season?.rankedInfo) return entry;
+    if (!rankPointHistory.isEnabled?.()) return entry;
+    if (isRateLimited() || readingIsRecent(key)) return entry;
+
+    // Before the request, so views that arrive together send one, and a failed
+    // one waits out the minute too.
+    rankPointReadingCache.set(key, Date.now());
+    try {
+      const answer = await doRequest(
+        `https://api.pubg.com/shards/${encodeSegment(shard)}/players/${encodeSegment(accountId)}` +
+        `/seasons/${encodeSegment(seasonId)}/ranked`
+      );
+      const stats = answer?.data?.attributes?.rankedGameModeStats;
+      if (!extractRankedInfo(stats)) return entry;
+
+      const ranked = { value: stats, asOf: Date.now() };
+      const matches = await annotate({ shard, accountId, seasonId, stats, playerName, part: parts.matches });
+      return amend(key, entry, (base) => ({
+        parts: {
+          ...base.parts,
+          ranked,
+          ...(base.parts.matches && base.parts.matches === parts.matches && {
+            matches: { ...parts.matches, value: { ...parts.matches.value, matches } },
+          }),
+        },
+      }));
+    } catch (error) {
+      console.log(`[RP] reading refresh skipped for ${playerName}: ${error.message}`);
+      return entry;
+    }
+  }
+
+  async function lookUp({ shard, text, requestedSeasonId, requestKey }) {
+    if (isKnownMissing(shard, text)) throw playerNotFound();
+    const accountId = await findAccount(shard, text);
+    const { catalog, missing } = await seasonsOf(shard);
+    const seasonId = pickSeason(catalog, requestedSeasonId);
+    const key = statsKeyOf(shard, accountId, seasonId);
+
+    const known = statsCache.get(key);
+    let entry = known;
+    if (isWarm(known)) {
+      recordRankLookup("cached");
+      entry = await withOwedMatches(key, withCurrentName(key, known, text));
+      entry = await withCurrentRank(key, entry, catalog?.currentSeasonId);
+    } else {
+      const fetched = await fetchOnce(key, () =>
+        fetchEntry({ key, shard, accountId, text, catalog, catalogMissing: missing, seasonId, previous: known })
+      );
+      recordRankLookup(fetched.joined ? "coalesced" : fetched.askedInVain ? "stale" : "fresh");
+      entry = withCurrentName(key, fetched.entry, text);
     }
 
-    const cachedRankedInfo = nextPayload?.data?.season?.rankedInfo;
-    if (cachedRankedInfo?.tier) {
-      const expectedBadge = buildRankBadgeData(cachedRankedInfo.tier, cachedRankedInfo.subTier);
-      const expectedIconUrl = expectedBadge.iconUrl;
-      const expectedFallbackUrl = expectedBadge.iconFallbackUrl;
-      const currentIconUrl = cachedRankedInfo.iconUrl;
-      const currentFallbackUrl = cachedRankedInfo.iconFallbackUrl;
+    rememberAnswerKey(requestKey, key);
+    rememberAnswerKey(requestKeyOf(shard, entry.playerName, requestedSeasonId), key);
+    return entry.data;
+  }
 
-      if (
-        typeof expectedIconUrl === "string" &&
-        (expectedIconUrl !== currentIconUrl || expectedFallbackUrl !== currentFallbackUrl)
-      ) {
-        const byMode = Array.isArray(cachedRankedInfo.byMode)
-          ? cachedRankedInfo.byMode.map((entry) => {
-            const badge = buildRankBadgeData(entry?.tier, entry?.subTier);
-            return {
-              ...entry,
-              iconUrl: badge.iconUrl,
-              iconFallbackUrl: badge.iconFallbackUrl,
-            };
-          })
-          : cachedRankedInfo.byMode;
-
-        nextPayload = {
-          ...nextPayload,
-          data: {
-            ...(nextPayload?.data || {}),
-            season: {
-              ...(nextPayload?.data?.season || {}),
-              rankedInfo: {
-                ...cachedRankedInfo,
-                iconUrl: expectedIconUrl,
-                iconFallbackUrl: expectedFallbackUrl,
-                byMode,
-              },
-            },
-          },
-        };
-
-        changed = true;
-      }
-    }
-
-    return {
-      changed,
-      payload: nextPayload,
-      playerName: nextPlayerName,
-    };
+  // What is in memory about the player, by whatever he was asked for: a copy
+  // that is still good goes out as it is, an older one says so.
+  function lastGoodCopy({ shard, text, requestedSeasonId, requestKey }) {
+    const accountId = getCachedAccountId(shard, text) || (isStrictAccountId(text) ? text : null);
+    const seasonId = pickSeason(seasonCatalogCache.get(shard)?.data, requestedSeasonId);
+    const entry = getUsableAnswer(statsKeyOf(shard, accountId, seasonId)) || getUsableAnswer(answerKeyCache.get(requestKey));
+    if (!entry) return null;
+    if (isWarm(entry)) return entry.data;
+    const nextUpdateAt = Math.max(Date.now(), rateLimitEndsAt());
+    return { ...entry.data, data: { ...entry.data.data, stale: true, nextUpdateAt } };
   }
 
   const parsePlayerRank = async (platform, gameid, options = {}) => {
     const shard = resolveShard(platform);
+    const text = String(gameid || "").trim();
     const requestedSeasonId = normalizeSeasonId(options?.seasonId);
-    const requestedPlayerId = String(gameid || "").trim();
-    const requestKey = `${shard}:${requestedPlayerId}:${requestedSeasonId || "current"}`;
-    const staleByRequest = getStalePlayerData(requestKey);
+    const requestKey = requestKeyOf(shard, text, requestedSeasonId);
+    const request = { shard, text, requestedSeasonId, requestKey };
 
     const inFlight = inFlightRankRequests.get(requestKey);
     if (inFlight) {
@@ -343,299 +436,19 @@ function createParsePlayerRank({
       return inFlight;
     }
 
-    if (isRateLimited()) {
-      if (staleByRequest) {
-        console.log(`[PUBG] Rate-limit cooldown, serving stale cache for ${requestedPlayerId}`);
-        recordRankLookup("stale");
-        return staleByRequest;
-      }
-      console.log(`[PUBG] Rate-limit cooldown, failing fast for ${requestedPlayerId}`);
-      throw new Error("Rate Limit Reached");
-    }
-
     // Deferred for the same reason as the resolve batch below: the map entry has to
     // exist before anything in the body can throw synchronously.
     const run = Promise.resolve().then(async () => {
       try {
-        let accountId = getCachedAccountId(shard, requestedPlayerId);
-        let playerName = requestedPlayerId;
-        let profile = null;
-
-        if (!accountId) {
-          if (isStrictAccountId(requestedPlayerId)) {
-            accountId = requestedPlayerId;
-            try {
-              profile = await getPlayerProfile(shard, accountId);
-            } catch (profileError) {
-              console.log(`[PUBG] Player profile unavailable for ${accountId}: ${profileError.message}`);
-            }
-            if (profile?.name) {
-              playerName = profile.name;
-              setCachedPlayerName(shard, accountId, playerName);
-            } else {
-              playerName = await ensurePlayerName(shard, accountId, requestedPlayerId);
-            }
-          } else {
-            console.log(`[PUBG] Resolving player: ${requestedPlayerId}`);
-            const searchUrl =
-              `https://api.pubg.com/shards/${encodeSegment(shard)}/players?` +
-              `filter[playerNames]=${encodeSegment(requestedPlayerId)}`;
-            const searchData = await doRequest(searchUrl);
-
-            if (!searchData.data || searchData.data.length === 0) {
-              throw new Error("Player not found");
-            }
-
-            profile = rememberProfile(shard, searchData.data[0]);
-            accountId = profile.id;
-            playerName = profile.name;
-            setCachedAccountId(shard, requestedPlayerId, accountId);
-            setCachedPlayerName(shard, accountId, playerName);
-          }
-        } else {
-          console.log(`[PUBG] Cache hit for player ID: ${requestedPlayerId} -> ${accountId}`);
-          if (isAccountIdentifier(requestedPlayerId) || requestedPlayerId === accountId) {
-            playerName = await ensurePlayerName(
-              shard,
-              accountId,
-              getCachedPlayerName(shard, accountId) || requestedPlayerId
-            );
-          } else {
-            playerName = getCachedPlayerName(shard, accountId) || requestedPlayerId;
-          }
-        }
-
-        if (isAccountIdentifier(playerName) && !isAccountIdentifier(requestedPlayerId)) {
-          playerName = requestedPlayerId;
-        }
-
-        if (isAccountIdentifier(playerName)) {
-          const resolvedName = await ensurePlayerName(shard, accountId, playerName);
-          if (resolvedName && !isAccountIdentifier(resolvedName)) {
-            playerName = resolvedName;
-          }
-        }
-
-        let seasonCatalog = null;
-        try {
-          seasonCatalog = await getSeasonCatalog(shard);
-        } catch (seasonCatalogError) {
-          const cachedCatalog = seasonCatalogCache.get(shard);
-          if (cachedCatalog?.data) {
-            seasonCatalog = cachedCatalog.data;
-            console.log(`[PUBG] Using cached season catalog for ${shard}: ${seasonCatalogError.message}`);
-          } else {
-            console.log(`[PUBG] Season catalog unavailable for ${shard}: ${seasonCatalogError.message}`);
-          }
-        }
-
-        const seasonIds = new Set((seasonCatalog?.seasons || []).map((season) => season.id));
-        const targetSeasonId =
-          requestedSeasonId && (seasonIds.size === 0 || seasonIds.has(requestedSeasonId))
-            ? requestedSeasonId
-            : seasonCatalog?.currentSeasonId || requestedSeasonId || null;
-
-        const statsCacheKey = `${shard}:${accountId}:${targetSeasonId || "no-season"}`;
-        const cachedStats = statsCache.get(statsCacheKey);
-        if (cachedStats && Date.now() - cachedStats.timestamp < CACHE_DURATION) {
-          // Here rather than at statsCache.get(): the entry above may be past
-          // its TTL, and that lookup goes upstream like any other.
-          recordRankLookup("cached");
-          const normalized = repairCachedPayload({
-            cachedPayload: cachedStats.data,
-            requestedPlayerId,
-            playerName,
-          });
-
-          if (normalized.changed) {
-            statsCache.set(statsCacheKey, {
-              ...cachedStats,
-              data: normalized.payload,
-            });
-            setStalePlayerData(requestKey, normalized.payload);
-          }
-
-          console.log(`[PUBG] Serving cached stats for ${normalized.playerName} (${targetSeasonId || "no-season"})`);
-          const enriched = await enrichCachedPayload({
-            payload: normalized.payload,
-            statsCacheKey,
-            cachedStats,
-            requestKey,
-            shard,
-            accountId,
-            playerName: normalized.playerName,
-            profile,
-          });
-
-          // After enrichment, so the reading is attributed against the payload
-          // that is actually being served and cached.
-          return refreshRankPointReading({
-            payload: enriched,
-            statsCacheKey,
-            requestKey,
-            shard,
-            accountId,
-            seasonId: targetSeasonId,
-            playerName: normalized.playerName,
-            isCurrentSeason: Boolean(targetSeasonId && targetSeasonId === seasonCatalog?.currentSeasonId),
-          });
-        }
-
-        const lifetimeCacheKey = `${shard}:${accountId}:lifetime`;
-        const cachedLifetime = lifetimeStatsCache.get(lifetimeCacheKey);
-        const lifetimeIsCached = Boolean(
-          cachedLifetime && Date.now() - cachedLifetime.timestamp < CACHE_DURATION
-        );
-
-        if (!lifetimeIsCached) {
-          console.log(`[PUBG] Fetching fresh stats for ${playerName}`);
-        }
-
-        // Three independent endpoints, and nothing here reads another's answer.
-        // Run serially they cost the sum of three round trips to PUBG -- measured
-        // at ~1.0s against ~0.44s for the same three together, which is most of
-        // what a visitor waits through on a cold lookup. Nothing is skipped when
-        // an earlier leg fails, so a broken season no longer hides ranked.
-        const statsBase = `https://api.pubg.com/shards/${encodeSegment(shard)}/players/${encodeSegment(accountId)}/seasons`;
-        const seasonSegment = targetSeasonId ? encodeSegment(targetSeasonId) : null;
-        const [lifetimeResult, seasonResult, rankedResult] = await Promise.allSettled([
-          lifetimeIsCached ? null : doRequest(`${statsBase}/lifetime`),
-          seasonSegment ? doRequest(`${statsBase}/${seasonSegment}`) : null,
-          seasonSegment ? doRequest(`${statsBase}/${seasonSegment}/ranked`) : null,
-        ]);
-
-        let lifetimeAttributes = null;
-        if (lifetimeIsCached) {
-          lifetimeAttributes = cachedLifetime.data;
-        } else {
-          // The only leg that is allowed to fail the whole lookup: without
-          // lifetime stats there is no payload to build.
-          if (lifetimeResult.status === "rejected") {
-            throw lifetimeResult.reason;
-          }
-
-          const lifetimeData = lifetimeResult.value;
-          if (!lifetimeData || !lifetimeData.data || !lifetimeData.data.attributes) {
-            throw new Error("No stats found for this player");
-          }
-
-          lifetimeAttributes = lifetimeData.data.attributes;
-          lifetimeStatsCache.set(lifetimeCacheKey, {
-            data: lifetimeAttributes,
-            timestamp: Date.now(),
-          });
-        }
-
-        let seasonData = null;
-        if (seasonResult.status === "rejected") {
-          console.log(`[PUBG] Season stats unavailable for ${playerName}: ${seasonResult.reason.message}`);
-        } else if (seasonResult.value && seasonResult.value.data && seasonResult.value.data.attributes) {
-          seasonData = {
-            id: targetSeasonId,
-            attributes: seasonResult.value.data.attributes,
-          };
-        }
-
-        let rankedSeasonData = null;
-        if (rankedResult.status === "rejected") {
-          console.log(`[PUBG] Ranked season stats unavailable for ${playerName}: ${rankedResult.reason.message}`);
-        } else if (
-          rankedResult.value &&
-          rankedResult.value.data &&
-          rankedResult.value.data.attributes &&
-          rankedResult.value.data.attributes.rankedGameModeStats
-        ) {
-          rankedSeasonData = {
-            id: targetSeasonId,
-            attributes: rankedResult.value.data.attributes,
-          };
-        }
-
-        // Only PUBG's own 404 says there is nothing. Anything else is a question
-        // left open, and kept it would read as "unranked" for half an hour.
-        const unanswered = [seasonResult, rankedResult].some(
-          (leg) => leg.status === "rejected" && leg.reason?.status !== 404
-        );
-
-        const selectedSeasonId = seasonData?.id || targetSeasonId || seasonCatalog?.currentSeasonId || null;
-        const displayPlayerName =
-          isAccountIdentifier(playerName) && !isAccountIdentifier(requestedPlayerId)
-            ? requestedPlayerId
-            : playerName;
-
-        setCachedPlayerName(shard, accountId, displayPlayerName);
-        let profileExtras = null;
-        try {
-          profileExtras = await getMatchExtras({
-            shard,
-            accountId,
-            playerName: displayPlayerName,
-            profile,
-          });
-        } catch (profileExtrasError) {
-          console.log(`[PUBG] Profile extras unavailable for ${displayPlayerName}: ${profileExtrasError.message}`);
-          profileExtras = createProfileExtrasError(profileExtrasError);
-        }
-
-        const mappedData = mapPubgStatsToFrontend(
-          lifetimeAttributes,
-          displayPlayerName,
-          accountId,
-          seasonData,
-          rankedSeasonData,
-          seasonCatalog,
-          selectedSeasonId,
-          shard,
-          profileExtras
-        );
-
-        if (
-          rankedSeasonData?.attributes?.rankedGameModeStats &&
-          selectedSeasonId &&
-          selectedSeasonId === seasonCatalog?.currentSeasonId
-        ) {
-          try {
-            mappedData.data.matches = await rankPointHistory.annotate({
-              shard,
-              accountId,
-              seasonId: selectedSeasonId,
-              rankedGameModeStats: rankedSeasonData.attributes.rankedGameModeStats,
-              rankedInfo: mappedData.data.season?.rankedInfo || null,
-              matches: mappedData.data.matches,
-            });
-          } catch (rankPointError) {
-            console.log(`[RP] annotation skipped for ${displayPlayerName}: ${rankPointError.message}`);
-          }
-          // This fetch took a reading of its own, so a cache hit a moment later
-          // has nothing to add.
-          markRankPointReading(shard, accountId, selectedSeasonId);
-        }
-
-        if (!unanswered) {
-          statsCache.set(statsCacheKey, { data: mappedData, timestamp: Date.now() });
-          setStalePlayerData(requestKey, mappedData);
-          if (displayPlayerName && displayPlayerName !== requestedPlayerId && !isAccountIdentifier(displayPlayerName)) {
-            setStalePlayerData(`${shard}:${displayPlayerName}:${requestedSeasonId || "current"}`, mappedData);
-          }
-        }
-
-        recordRankLookup("fresh");
-        return mappedData;
-      } catch (e) {
-        if (String(e.message).includes("Rate Limit")) {
-          const stale =
-            staleByRequest ||
-            getStalePlayerData(requestKey) ||
-            getStalePlayerData(`${shard}:${requestedPlayerId}:current`);
-          if (stale) {
-            console.log(`[PUBG] Rate limited, serving stale cache for ${requestedPlayerId}`);
-            recordRankLookup("stale");
-            return stale;
-          }
-        }
-
-        console.log("PUBG API Error:", e.message);
-        throw Error(e.message);
+        return await lookUp(request);
+      } catch (error) {
+        const copy = lastGoodCopy(request);
+        // Not of a player who was here today: that no may be a hiccup.
+        if (error.status === 404 && !copy && !isKnownMissing(shard, text)) rememberMissingPlayer(shard, text);
+        if (!copy || [401, 404].includes(error.status)) throw error;
+        logFailure(`rank ${requestKey}`, error);
+        recordRankLookup("stale");
+        return copy;
       } finally {
         inFlightRankRequests.delete(requestKey);
       }
@@ -644,24 +457,6 @@ function createParsePlayerRank({
     inFlightRankRequests.set(requestKey, run);
     return run;
   };
-
-  async function resolveAccountId(shard, requestedPlayerId) {
-    const cached = getCachedAccountId(shard, requestedPlayerId);
-    if (cached) return cached;
-    if (isStrictAccountId(requestedPlayerId)) return requestedPlayerId;
-
-    const searchUrl =
-      `https://api.pubg.com/shards/${encodeSegment(shard)}/players?` +
-      `filter[playerNames]=${encodeSegment(requestedPlayerId)}`;
-    const searchData = await doRequest(searchUrl);
-    if (!searchData.data || searchData.data.length === 0) {
-      throw new Error("Player not found");
-    }
-    const record = searchData.data[0];
-    setCachedAccountId(shard, requestedPlayerId, record.id);
-    setCachedPlayerName(shard, record.id, record.attributes.name);
-    return record.id;
-  }
 
   const MAX_BATCH_RESOLVE_NAMES = 10;
 
@@ -730,7 +525,7 @@ function createParsePlayerRank({
         try {
           searchData = await doRequest(searchUrl);
         } catch (e) {
-          if (e.message === "Player not found") return new Map();
+          if (e.status === 404) return new Map();
           throw e;
         }
 
@@ -824,17 +619,8 @@ function createParsePlayerRank({
 
   async function getPlayerExtras(platform, gameid) {
     const shard = resolveShard(platform);
-    const requestedPlayerId = String(gameid || "").trim();
-    if (!requestedPlayerId) throw new Error("Player not found");
-
-    let accountId;
-    if (isRateLimited()) {
-      accountId = getCachedAccountId(shard, requestedPlayerId) ||
-        (isStrictAccountId(requestedPlayerId) ? requestedPlayerId : null);
-      if (!accountId) throw new Error("Rate Limit Reached");
-    } else {
-      accountId = await resolveAccountId(shard, requestedPlayerId);
-    }
+    const text = String(gameid || "").trim();
+    const accountId = await findAccount(shard, text);
 
     const extrasKey = `${shard}:${accountId}`;
     const cached = extrasCache.get(extrasKey);
@@ -846,7 +632,7 @@ function createParsePlayerRank({
 
     if (isRateLimited()) {
       if (cached) return cached.data;
-      throw new Error("Rate Limit Reached");
+      throw rateLimitReached();
     }
 
     const inFlight = inFlightExtrasRequests.get(extrasKey);
@@ -854,7 +640,7 @@ function createParsePlayerRank({
 
     const run = (async () => {
       try {
-        const playerName = getCachedPlayerName(shard, accountId) || requestedPlayerId;
+        const playerName = currentName(shard, accountId) || text;
         const extras = await getMasteryExtras({ shard, accountId, playerName });
         extrasCache.set(extrasKey, { data: extras, timestamp: Date.now() });
         return extras;
@@ -872,6 +658,5 @@ function createParsePlayerRank({
 
 module.exports = {
   createParsePlayerRank,
-  shouldReenrich,
   createProfileExtrasError,
 };

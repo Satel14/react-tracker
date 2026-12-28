@@ -643,6 +643,7 @@ function createPlayerEnrichmentService({
       matches,
       unanswered,
       incomplete: unanswered || failed > 0,
+      failure,
     };
   }
 

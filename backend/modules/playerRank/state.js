@@ -16,7 +16,8 @@ const playerNameCache = new BoundedMap(LOOKUP_LIMIT);
 const statsCache = new BoundedMap(PAYLOAD_LIMIT);
 const lifetimeStatsCache = new BoundedMap(FRAGMENT_LIMIT);
 const seasonCatalogCache = new Map();
-const playerProfileCache = new BoundedMap(FRAGMENT_LIMIT);
+// A profile carries the id of every match of two weeks, 9 KB for a regular.
+const playerProfileCache = new BoundedMap(PAYLOAD_LIMIT);
 const clanCache = new BoundedMap(FRAGMENT_LIMIT);
 const masteryCache = new BoundedMap(FRAGMENT_LIMIT);
 const matchSummaryCache = new BoundedMap(FRAGMENT_LIMIT);
@@ -24,7 +25,10 @@ const matchSummaryCache = new BoundedMap(FRAGMENT_LIMIT);
 // not a TTL cache; enrichment caps its size instead.
 const matchRegionCache = new Map();
 const inFlightRankRequests = new Map();
-const stalePlayerDataCache = new BoundedMap(PAYLOAD_LIMIT);
+// `shard:text:season` as a visitor asked -> the statsCache key of the answer.
+const answerKeyCache = new BoundedMap(FRAGMENT_LIMIT);
+// `shard:name or id` -> when PUBG said there is no such player.
+const missingPlayerCache = new BoundedMap(FRAGMENT_LIMIT);
 const leaderboardCache = new BoundedMap(BOARD_LIMIT);
 const extrasCache = new BoundedMap(PAYLOAD_LIMIT);
 const inFlightExtrasRequests = new Map();
@@ -37,10 +41,14 @@ const rankPointReadingCache = new BoundedMap(LOOKUP_LIMIT);
 // 30 min matches PUBG's guidance: a match lasts 20-30 min and new data takes
 // 5-15 min to reach the API, so a shorter TTL mostly refetches unchanged stats.
 const CACHE_DURATION = 30 * 60 * 1000;
+// An answer with a part missing, or taken from an older one, is asked for again
+// this soon.
+const INCOMPLETE_CACHE_DURATION = 2 * 60 * 1000;
 const CURRENT_SEASON_CACHE_DURATION = 60 * 60 * 1000;
-// Outlives CACHE_DURATION so a rate-limit cooldown still has a fallback after
-// the fresh entry expires.
-const STALE_PLAYER_DATA_CACHE_DURATION = 60 * 60 * 1000;
+// How old numbers may be when PUBG cannot be asked. Not longer than a name is
+// trusted, so they still belong to the player who was asked for.
+const STALE_PLAYER_DATA_CACHE_DURATION = 6 * 60 * 60 * 1000;
+const NOT_FOUND_CACHE_DURATION = 5 * 60 * 1000;
 const LEADERBOARD_CACHE_DURATION = 2 * 60 * 60 * 1000;
 // PUBG frees a renamed handle for anyone else to claim, so name mappings must expire.
 const PLAYER_NAME_CACHE_DURATION = 6 * 60 * 60 * 1000;
@@ -62,6 +70,8 @@ function setRateLimited() {
 function isRateLimited() {
   return Date.now() < rateLimitedUntil;
 }
+
+const rateLimitEndsAt = () => rateLimitedUntil;
 
 // How full each cache is, next to what it is allowed to hold. Read off this
 // module's own exports rather than a hand-kept list: a cache added below is
@@ -90,34 +100,36 @@ function getCachedAccountId(shard, requestedPlayerId) {
 
 function setCachedAccountId(shard, requestedPlayerId, accountId) {
   if (!requestedPlayerId || !accountId) return;
-  playerCache.set(`${shard}:${requestedPlayerId}`, {
-    accountId,
-    timestamp: Date.now(),
-  });
+  const key = `${shard}:${requestedPlayerId}`;
+  playerCache.set(key, { accountId, timestamp: Date.now() });
+  missingPlayerCache.delete(key);
 }
 
-function getStalePlayerData(cacheKey) {
-  const entry = stalePlayerDataCache.get(cacheKey);
-  if (!entry) return null;
-
-  if (Date.now() - entry.timestamp > STALE_PLAYER_DATA_CACHE_DURATION) {
-    stalePlayerDataCache.delete(cacheKey);
-    return null;
-  }
-
-  return entry.data;
+function rememberMissingPlayer(shard, requestedPlayerId) {
+  missingPlayerCache.set(`${shard}:${requestedPlayerId}`, Date.now());
 }
 
-function setStalePlayerData(cacheKey, data) {
-  stalePlayerDataCache.set(cacheKey, {
-    data,
-    timestamp: Date.now(),
-  });
+function isKnownMissing(shard, requestedPlayerId) {
+  const since = missingPlayerCache.get(`${shard}:${requestedPlayerId}`);
+  return since !== undefined && Date.now() - since < NOT_FOUND_CACHE_DURATION;
 }
+
+const rememberAnswerKey = (requestKey, statsKey) => answerKeyCache.set(requestKey, statsKey);
+
+// The entry behind a statsCache key while its oldest number may still be shown.
+function getUsableAnswer(statsKey) {
+  const entry = statsCache.get(statsKey);
+  return entry && Date.now() - entry.data.data.asOf < STALE_PLAYER_DATA_CACHE_DURATION ? entry : null;
+}
+
+// The last answer to a request text such as "steam:Neo:current", without asking PUBG.
+const getStalePlayerData = (requestKey) => getUsableAnswer(answerKeyCache.get(requestKey))?.data || null;
 
 module.exports = {
   CACHE_DURATION,
+  INCOMPLETE_CACHE_DURATION,
   CURRENT_SEASON_CACHE_DURATION,
+  STALE_PLAYER_DATA_CACHE_DURATION,
   lifetimeStatsCache,
   clanCache,
   masteryCache,
@@ -134,9 +146,14 @@ module.exports = {
   statsCache,
   inFlightRankRequests,
   isRateLimited,
+  rateLimitEndsAt,
+  answerKeyCache,
+  rememberAnswerKey,
+  getUsableAnswer,
   getStalePlayerData,
-  setStalePlayerData,
-  stalePlayerDataCache,
+  missingPlayerCache,
+  rememberMissingPlayer,
+  isKnownMissing,
   leaderboardCache,
   LEADERBOARD_CACHE_DURATION,
   extrasCache,

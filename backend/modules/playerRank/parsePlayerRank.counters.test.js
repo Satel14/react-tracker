@@ -8,7 +8,7 @@
 const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { createParsePlayerRank } = require("./parsePlayerRank");
-const { setRateLimited, setStalePlayerData } = require("./state");
+const { setRateLimited, statsCache, rememberAnswerKey } = require("./state");
 const { getRuntimeStats, __resetRuntimeStats } = require("../runtimeStats");
 
 const realFetch = global.fetch;
@@ -122,8 +122,15 @@ test("a lookup that joins one already in flight is counted as coalesced", async 
 // a 20-second cooldown on module state behind them -- so whichever ran second
 // would have its own setup refused, and the pair would pass or fail on
 // declaration order rather than on the code.
+function seedOldAnswer(name, idChar) {
+  const key = `steam:account.${idChar.repeat(32)}:${SEASON_ID}`;
+  const timestamp = Date.now() - 40 * 60 * 1000;
+  statsCache.set(key, { data: { data: { seeded: true, asOf: timestamp } }, timestamp, maxAge: 30 * 60 * 1000 });
+  rememberAnswerKey(`steam:${name}:current`, key);
+}
+
 test("stale data served after a 429 mid-flight is counted as stale", async () => {
-  setStalePlayerData("steam:CounterMidflightNeo:current", { data: { seeded: true } });
+  seedOldAnswer("CounterMidflightNeo", "4");
   global.fetch = async () => ({
     ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}),
   });
@@ -140,7 +147,7 @@ test("stale data served after a 429 mid-flight is counted as stale", async () =>
 // Last in the file on purpose: setRateLimited opens a 20-second cooldown on
 // module state that every later test in this process would inherit.
 test("a lookup answered from stale data during a cooldown is counted as stale", async () => {
-  setStalePlayerData("steam:CounterStaleNeo:current", { data: { seeded: true } });
+  seedOldAnswer("CounterStaleNeo", "5");
   const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   setRateLimited();

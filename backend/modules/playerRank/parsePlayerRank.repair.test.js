@@ -25,6 +25,10 @@ function notFound() {
   return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
 }
 
+function unavailable() {
+  return { ok: false, status: 503, statusText: "Service Unavailable", json: async () => ({}) };
+}
+
 function router(currentRecord) {
   const calls = [];
   global.fetch = async (url) => {
@@ -40,6 +44,7 @@ function router(currentRecord) {
     if (url.includes("/seasons/lifetime")) {
       return ok({ data: { attributes: { gameModeStats: {} } } });
     }
+    if (/\/players\/account\.[0-9a-f]+$/.test(url)) return unavailable();
     return notFound();
   };
   return calls;

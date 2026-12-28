@@ -9,7 +9,8 @@ const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   statsCache,
-  stalePlayerDataCache,
+  answerKeyCache,
+  missingPlayerCache,
   extrasCache,
   lifetimeStatsCache,
   matchSummaryCache,
@@ -29,7 +30,8 @@ const { getRuntimeStats, __resetRuntimeStats } = require("../runtimeStats");
 
 const BOUNDED = [
   ["statsCache", statsCache],
-  ["stalePlayerDataCache", stalePlayerDataCache],
+  ["answerKeyCache", answerKeyCache],
+  ["missingPlayerCache", missingPlayerCache],
   ["extrasCache", extrasCache],
   ["lifetimeStatsCache", lifetimeStatsCache],
   ["matchSummaryCache", matchSummaryCache],
@@ -56,6 +58,12 @@ test("no cache grows without a ceiling", () => {
 test("whole leaderboards get a tighter ceiling than small fragments", () => {
   assert.ok(leaderboardCache.limit <= 100, `${leaderboardCache.limit} boards`);
   assert.ok(leaderboardCache.limit >= 36, "every current board has to fit");
+});
+
+// With the match ids of two weeks in it a profile is as heavy as an answer, and
+// it is only good for half an hour.
+test("player profiles get the ceiling of whole answers", () => {
+  assert.ok(playerProfileCache.limit <= statsCache.limit, `${playerProfileCache.limit} profiles`);
 });
 
 test("the entry dropped is the oldest one in", () => {

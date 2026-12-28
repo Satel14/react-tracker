@@ -1,6 +1,6 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { shouldReenrich, createProfileExtrasError, createParsePlayerRank } = require("./parsePlayerRank");
+const { createProfileExtrasError, createParsePlayerRank } = require("./parsePlayerRank");
 
 const realFetch = global.fetch;
 afterEach(() => { global.fetch = realFetch; });
@@ -28,21 +28,8 @@ test("a strict account.<32hex> id still takes the account-id branch (profile loo
   const calls = stub404();
   const strictId = "account." + "a".repeat(32);
   await assert.rejects(parse("steam", strictId, {}));
-  assert.equal(calls[0], `https://api.pubg.com/shards/steam/players/${strictId}`);
-});
-
-test("shouldReenrich short-circuits for 'ok' and 'deferred' profiles only", () => {
-  assert.equal(shouldReenrich({ status: "ok" }), false);
-  assert.equal(shouldReenrich({ status: "deferred" }), false);
-  assert.equal(shouldReenrich({ status: "partial" }), true);
-  assert.equal(shouldReenrich({ status: "error" }), true);
-  assert.equal(shouldReenrich({ status: "not_loaded" }), true);
-});
-
-test("shouldReenrich re-enriches when the profile is null or has no status", () => {
-  assert.equal(shouldReenrich(null), true);
-  assert.equal(shouldReenrich(undefined), true);
-  assert.equal(shouldReenrich({}), true);
+  const aboutPlayers = calls.filter((url) => !url.endsWith("/seasons"));
+  assert.deepEqual(aboutPlayers, [`https://api.pubg.com/shards/steam/players/${strictId}`]);
 });
 
 test("createProfileExtrasError returns a stable error profile including weaponMastery", () => {
