@@ -6,6 +6,7 @@ import { translate } from "react-switch-lang";
 import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
 import { getCurrentLocale } from "../helpers/locale";
+import { RANK_LADDER } from "../helpers/rankLadder";
 import { LeaderboardHeading, LeaderboardIntro } from "../component/leaderboard/LeaderboardIntro";
 import LeaderboardSkeleton from "../component/skeletons/LeaderboardSkeleton";
 import { PAGE_SIZE } from "../component/leaderboard/leaderboardLayout";
@@ -24,15 +25,17 @@ const DEFAULT_MODE = "squad-fpp";
 const MAX_COMPARE = 3;
 // PUBG has regional boards from Season 7 on; an older season can only fail.
 const FIRST_REGIONAL_SEASON = 7;
+// PUBG sends a division for every tier, also for the two that have none.
+const SINGLE_RANK_TIERS = new Set(RANK_LADDER.filter(({ divisions }) => divisions === 1).map(({ key }) => key));
 // Re-exported, not defined here: the reserved box and the Suspense fallback
 // need the same number and cannot import this file, which carries antd's Table.
 // Leaderboard.test.jsx pins the table's page size and the skeleton's row count
 // to it from this side.
 export { PAGE_SIZE };
 
-const pct = (ratio) => `${(Number(ratio || 0) * 100).toFixed(1)}%`;
+const pct = (ratio) => (ratio == null ? "—" : `${(Number(ratio) * 100).toFixed(1)}%`);
 const round = (n) => Math.round(Number(n || 0));
-const dec1 = (n) => Number(n || 0).toFixed(1);
+const dec1 = (n) => (n == null ? "—" : Number(n).toFixed(1));
 
 const NO_ENTRIES = [];
 
@@ -161,7 +164,7 @@ const Leaderboard = ({ t }) => {
         responsive: ["md"],
         render: (tier, row) => {
           if (!tier) return <span className="leaderboard-page__tier-empty">—</span>;
-          const label = `${tier}${row.subTier ? ` ${row.subTier}` : ""}`;
+          const label = row.subTier && !SINGLE_RANK_TIERS.has(tier.toLowerCase()) ? `${tier} ${row.subTier}` : tier;
           return (
             <span className="leaderboard-page__tier">
               <img

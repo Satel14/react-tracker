@@ -339,6 +339,48 @@ test("a late answer for the previous region does not replace the standings on sc
   expect(screen.queryByText("EuropeRow")).not.toBeInTheDocument();
 });
 
+describe("table cells", () => {
+  // jsdom answers false to every media query; the tier and ratio columns need a wide screen.
+  const original = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = (query) => ({
+      matches: true, media: query, onchange: null,
+      addListener: () => {}, removeListener: () => {},
+      addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+    });
+  });
+  afterEach(() => { window.matchMedia = original; });
+
+  const rowText = async (row) => {
+    getLeaderboard.mockResolvedValue(boardAnswer({ entries: [{ ...sampleEntries[0], ...row }] }));
+    const { container } = renderPage();
+    await screen.findByText("Alpha");
+    const headers = [...container.querySelectorAll(".ant-table-thead th")].map((th) => th.textContent);
+    const cells = [...container.querySelectorAll(".ant-table-tbody tr.ant-table-row td")].map((td) => td.textContent);
+    return (key) => cells[headers.indexOf(`pages.leaderboards.${key}`)];
+  };
+
+  test.each([
+    ["Survivor", "1", "Survivor"],
+    ["Master", "1", "Master"],
+    ["Master", "0", "Master"],
+    ["Diamond", "2", "Diamond 2"],
+  ])("%s %s reads as %s", async (tier, subTier, expected) => {
+    const cell = await rowText({ tier, subTier });
+    expect(cell("tier")).toBe(expected);
+  });
+
+  test("an unknown ratio is a dash", async () => {
+    const unknown = await rowText({ games: 0, winRatio: null, avgKills: null });
+    expect([unknown("winRate"), unknown("avgKills")]).toEqual(["—", "—"]);
+  });
+
+  test("a real zero stays a number", async () => {
+    const zero = await rowText({ games: 5, winRatio: 0, avgKills: 0 });
+    expect([zero("winRate"), zero("avgKills")]).toEqual(["0.0%", "0.0"]);
+  });
+});
+
 test("follows season changes in the URL and returns to the current season", async () => {
   getLeaderboard.mockImplementation((_platform, _mode, requestedSeason) => Promise.resolve({
     status: 200,
