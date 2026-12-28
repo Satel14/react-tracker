@@ -30,7 +30,7 @@
         "lookup": {
           "heading": "Three ways to find a player",
           "p1": "The quickest is the in-game nickname. It is case-sensitive and it is the name as it is written today, so a player who renamed since you last saw them will not come up under the old one — PUBG keeps no alias history and neither can we.",
-          "p2": "You can also paste a Steam profile URL, in either the vanity form or the numeric one, and we resolve it to the PUBG account behind it. And if you already have an account ID, the kind that starts with account. and a long string of hex, that works too and skips the lookup entirely."
+          "p2": "A Steam link such as steamcommunity.com/id/Name works only when that last word is also the player's nickname in the game: PUBG does not say which Steam account a player uses. And if you already have an account ID, the kind that starts with account. and a long string of hex, that works too and skips the lookup entirely."
         },
         "platforms": {
           "heading": "Steam, Xbox, PlayStation, Kakao and Stadia",
@@ -54,6 +54,22 @@
         },
         "ranksLink": "How PUBG ranks work: tiers, RP and Survivor",
         "leaderboardsLink": "Leaderboards for every region"
+      }
+    },
+    "search": {
+      "title": "Find a PUBG player",
+      "subtitle": "Pick the platform and type the nickname exactly as it appears in the game.",
+      "platform": "Platform",
+      "steam": "Enter PUBG nickname",
+      "xbox": "Enter Xbox Gamertag",
+      "psn": "Enter PlayStation Network ID",
+      "stadia": "Enter Stadia nickname",
+      "kakao": "Enter Kakao nickname",
+      "steamLink": {
+        "searched": "Searched for {name}",
+        "guess": "That is the name in the Steam link. If this is a different player, type the nickname from the game.",
+        "notFound": "There is no Steam profile at this address. Type the nickname exactly as it appears in the game.",
+        "failed": "We could not check this Steam link right now. Try again in a minute, or type the nickname from the game."
       }
     },
     "player": {
@@ -647,7 +663,7 @@
       "faq": {
         "search": {
           "q": "How do I look up a PUBG player?",
-          "a": "Pick the platform first, then type the in-game nickname into the box on the home page. The name is case-sensitive and it has to be the name the player uses today: PUBG keeps no record of previous nicknames, so an account that was renamed will not come up under the old one. A Steam profile URL works too, in either the vanity or the numeric form, and so does an account ID beginning with “account.”, which skips the lookup entirely."
+          "a": "Pick the platform first, then type the in-game nickname into the box on the home page. The name is case-sensitive and it has to be the name the player uses today: PUBG keeps no record of previous nicknames, so an account that was renamed will not come up under the old one. A Steam link such as steamcommunity.com/id/Name works only when that last word is also the nickname in the game, because PUBG does not say which Steam account a player uses. An account ID beginning with “account.” works too, and skips the lookup entirely."
         },
         "platforms": {
           "q": "Which platforms can I search?",

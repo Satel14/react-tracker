@@ -1,64 +1,22 @@
-import React, { useState } from "react";
-import { Row, Col, Input, Radio, Typography } from "antd";
-import { useNavigate } from "react-router-dom";
+import React from "react";
+import { Row, Col } from "antd";
+import { translate } from "react-switch-lang";
+import PlayerSearch from "../component/PlayerSearch";
 
-const { Title } = Typography;
+const Player = ({ t }) => (
+  <div className="mainpage">
+    <Row className="mainpage__hero" style={{ justifyContent: "center" }}>
+      <Col xs={24} sm={22} md={18} lg={15}>
+        <div className="mainpage_left">
+          <header className="home-heading">
+            <h1>{t("pages.search.title")}</h1>
+            <p>{t("pages.search.subtitle")}</p>
+          </header>
+          <PlayerSearch />
+        </div>
+      </Col>
+    </Row>
+  </div>
+);
 
-const Player = () => {
-  const [platform, setPlatform] = useState("steam");
-  const [query, setQuery] = useState("");
-  const navigate = useNavigate();
-
-  const handleSearch = (value) => {
-    const searchValue = typeof value === 'string' ? value : query;
-    if (searchValue && searchValue.trim()) {
-      navigate(`/player/${platform}/${encodeURIComponent(searchValue.trim())}`);
-    }
-  };
-
-  return (
-    <div className="homepage">
-      <Row>
-        <Col span={12}>
-          <div className="homepage_left">
-            <div className="homepage_left__text">
-              <Title level={1} style={{ color: '#fff', marginBottom: 0 }}>PUBG STATS</Title>
-              <span>Check detailed PUBG stats and leaderboards</span>
-            </div>
-            <Radio.Group
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-              buttonStyle="solid"
-              className="radiostyle"
-            >
-              <Radio.Button value="steam">Steam</Radio.Button>
-              <Radio.Button value="xbox">Xbox</Radio.Button>
-              <Radio.Button value="psn">PSN</Radio.Button>
-              <Radio.Button value="stadia">Stadia</Radio.Button>
-              <Radio.Button value="kakao">Kakao</Radio.Button>
-            </Radio.Group>
-
-            {/* Same search semantics as the homepage box -- see the note there. */}
-            <Input.Search
-              size="large"
-              type="search"
-              name="q"
-              autoComplete="off"
-              aria-label="Enter name, id or url"
-              placeholder="Enter name, id or url"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onSearch={handleSearch}
-              enterButton
-            />
-          </div>
-        </Col>
-        <Col span={12}>
-          <div className="homepage_right"></div>
-        </Col>
-      </Row>
-    </div>
-  );
-};
-
-export default Player;
+export default translate(Player);

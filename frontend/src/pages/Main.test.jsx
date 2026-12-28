@@ -5,7 +5,6 @@ import Main from "./Main";
 
 const getPlayerSteamName = vi.fn();
 const getLiveSnapshot = vi.fn();
-const openNotification = vi.fn();
 const navigate = vi.fn();
 
 vi.mock("../api/player", () => ({
@@ -13,9 +12,7 @@ vi.mock("../api/player", () => ({
   getLiveSnapshot: (...args) => getLiveSnapshot(...args),
 }));
 
-vi.mock("../component/Notification", () => ({
-  default: (...args) => openNotification(...args),
-}));
+vi.mock("../component/Notification", () => ({ default: () => {} }));
 
 vi.mock("../component/HistoryChecking", () => ({
   default: () => <div data-testid="history" />,
@@ -39,7 +36,6 @@ const t = (k) => k;
 beforeEach(() => {
   getPlayerSteamName.mockReset();
   getLiveSnapshot.mockReset();
-  openNotification.mockReset();
   navigate.mockReset();
   getLiveSnapshot.mockResolvedValue({ data: null });
   window.matchMedia = window.matchMedia || ((query) => ({
@@ -80,24 +76,18 @@ test("renders the same body component the static shell carries", () => {
   expect(links.compareDocumentPosition(container.querySelector(".mainpage_left__stats")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test("shows a notification and does not navigate when Steam resolution returns no account", async () => {
-  getPlayerSteamName.mockResolvedValue({ status: 200, message: "not found" });
+test("says so and does not navigate when Steam resolution returns no account", async () => {
+  getPlayerSteamName.mockResolvedValue({ status: 200, data: null });
   renderPage();
 
-  const input = screen.getByPlaceholderText("Enter PUBG nickname or Steam url");
+  const input = screen.getByPlaceholderText("pages.search.steam");
   fireEvent.change(input, {
     target: { value: "https://steamcommunity.com/id/ghost" },
   });
 
   fireEvent.click(screen.getByRole("button", { name: "other.words.viewStats" }));
 
-  await waitFor(() => {
-    expect(openNotification).toHaveBeenCalledWith(
-      "error",
-      "Steam Error",
-      "Account not found"
-    );
-  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("pages.search.steamLink.notFound");
   expect(navigate).not.toHaveBeenCalled();
 });
 
@@ -105,20 +95,14 @@ test("stays on the page when the Steam resolver throws", async () => {
   getPlayerSteamName.mockRejectedValue(new Error("network down"));
   renderPage();
 
-  const input = screen.getByPlaceholderText("Enter PUBG nickname or Steam url");
+  const input = screen.getByPlaceholderText("pages.search.steam");
   fireEvent.change(input, {
     target: { value: "https://steamcommunity.com/id/ghost" },
   });
 
   fireEvent.click(screen.getByRole("button", { name: "other.words.viewStats" }));
 
-  await waitFor(() => {
-    expect(openNotification).toHaveBeenCalledWith(
-      "error",
-      "Steam Error",
-      "Account not found"
-    );
-  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("pages.search.steamLink.failed");
   expect(navigate).not.toHaveBeenCalled();
 });
 
@@ -141,7 +125,7 @@ test("counts the players online once the live snapshot arrives", async () => {
 test("encodes reserved characters in a searched gamertag", () => {
   renderPage();
   fireEvent.click(screen.getByRole("radio", { name: "Xbox" }));
-  fireEvent.change(screen.getByPlaceholderText("Enter Xbox Gamertag"), { target: { value: "Player#1234" } });
+  fireEvent.change(screen.getByPlaceholderText("pages.search.xbox"), { target: { value: "Player#1234" } });
   fireEvent.click(screen.getByRole("button", { name: "other.words.viewStats" }));
   expect(navigate).toHaveBeenCalledWith("/player/xbox/Player%231234");
 });

@@ -5382,34 +5382,6 @@ body {
   }
 }
 
-.radiostyle {
-  .ant-radio-button-wrapper {
-    background: transparent;
-    color: var(--text-strong);
-    border-radius: 10px;
-    border-bottom: 0;
-    border-color: var(--accent);
-
-    &-checked {
-      color: #222222;
-    }
-
-    .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disable)::before {
-      background-color: transparent;
-    }
-
-    .ant-radio-button-checked {
-      background: var(--accent);
-      border-color: var(--accent);
-
-      span {
-        border-color: var(--accent);
-        color: #222;
-      }
-    }
-  }
-}
-
 .mainpage {
   display: flex;
   align-items: center;
@@ -5896,6 +5868,15 @@ body {
       height: 45px;
     }
   }
+}
+
+.search-problem {
+  max-width: 460px;
+  margin: 12px auto 4px;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .errorpage {
