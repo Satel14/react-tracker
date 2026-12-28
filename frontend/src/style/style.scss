@@ -6948,6 +6948,8 @@ body {
 }
 
 .kill-feed {
+  container-type: inline-size;
+
   &__list {
     list-style: none;
     margin: 0;
@@ -6990,8 +6992,17 @@ body {
   &__killer { font-weight: 600; color: var(--text-strong); }
   &__arrow { color: var(--text-muted); }
   &__victim { color: var(--text); }
-  &__weapon {
+  // The weapon, the distance and the place, at the right edge whichever of them
+  // are known.
+  &__how {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
     margin-left: auto;
+  }
+  &__weapon {
+    flex-shrink: 0;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
     color: #b9f5d0;
@@ -7001,6 +7012,7 @@ body {
     white-space: nowrap;
   }
   &__distance {
+    flex-shrink: 0;
     opacity: 0.55;
     min-width: 46px;
     text-align: right;
@@ -7017,6 +7029,17 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // The names are what the list is for, and on one line they are what gives way:
+  // on a phone, and beside the map on a small laptop.
+  @container (max-width: 480px) {
+    &__row { flex-wrap: wrap; gap: 4px 10px; }
+    &__killer,
+    &__victim { flex: 1 1 30%; }
+    // Under the killer's name: the time and the gap after it.
+    &__how { flex: 1 1 100%; margin-left: 56px; }
+    &__distance { min-width: 0; }
   }
 }
 
