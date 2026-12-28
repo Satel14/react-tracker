@@ -277,3 +277,14 @@ test("returns an empty, well-shaped result for junk", () => {
     assert.equal(out.totalDamage, 0);
   });
 });
+
+test("damage a player did to himself is not credited to his grenade", () => {
+  const own = { ...dmgEv(21, 1, "Me", 100000, 100000, 55), victim: thrower("Me", 100000, 100000) };
+  const out = throwCountsFor([
+    throwEv(20, 1, "Item_Weapon_Grenade_C", 100000, 100000),
+    own,
+    dmgEv(21, 1, "Foe", 104200, 100000, 40),
+  ], opts);
+  assert.equal(out.totalDamage, 40);
+  assert.equal(out.used[0].damage, 40);
+});
