@@ -721,44 +721,22 @@ test("callers arriving together share one read", async () => {
   responses.forEach((res) => assert.equal(res.statusCode, 200));
 });
 
-test("each window width is cached on its own", async () => {
+// Every other width would be its own read of all the rows in it, on a database
+// whose monthly transfer is metered.
+test("one window is published, whatever the query string says", async () => {
   const asked = [];
   const controller = build({
     readWindow: async ({ days }) => { asked.push(days); return []; },
   });
 
-  await controller.getDistribution({ query: { days: 7 } }, makeRes());
-  await controller.getDistribution({ query: { days: 14 } }, makeRes());
-  await controller.getDistribution({ query: { days: 7 } }, makeRes());
+  for (const days of [undefined, "7", 7, "14", "90", "1.5", "; DROP TABLE", ["3", "9"], { toString: "1" }]) {
+    const res = makeRes();
+    await controller.getDistribution({ query: { days } }, res);
+    assert.equal(res.statusCode, 200);
+  }
+  await controller.getDistribution({}, makeRes());
 
-  assert.deepEqual(asked, [7, 14], "the repeat of 7 is the only one served from cache");
-});
-
-// All three census queries bind days to $3::int. A fraction reaches Postgres as
-// "1.5", fails the cast, and is recorded as a database failure -- so an
-// unauthenticated query string could make /healthz report the database down and
-// drop recent searches to the committed JSON.
-test("a fractional day count is rounded rather than handed to Postgres", async () => {
-  const asked = [];
-  const controller = build({
-    readWindow: async ({ days }) => { asked.push(days); return []; },
-  });
-
-  await controller.getDistribution({ query: { days: "1.5" } }, makeRes());
-
-  assert.deepEqual(asked, [2], "the window has to be a whole number of days");
-});
-
-test("a day count that is not a number falls back to the default", async () => {
-  const asked = [];
-  const controller = build({
-    readWindow: async ({ days }) => { asked.push(days); return []; },
-  });
-
-  await controller.getDistribution({ query: { days: "; DROP TABLE" } }, makeRes());
-  await controller.getDistribution({ query: { days: ["3", "9"] } }, makeRes());
-
-  assert.ok(asked.every(Number.isInteger), `got ${asked.join(", ")}`);
+  assert.deepEqual(asked, [7], "one read, and the rest from memory");
 });
 
 // Zeroes assembled while Postgres was unreachable are not the published result,
