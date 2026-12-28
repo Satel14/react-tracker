@@ -13,13 +13,10 @@ import { SITE_ORIGIN } from "./routeMeta.js";
 
 const PLATFORMS = new Set(["steam", "xbox", "psn", "kakao", "stadia"]);
 
-// What the backend itself accepts for a nickname. Deliberately not an ASCII
-// whitelist: Kakao names are Korean and Xbox gamertags carry spaces, so a
-// tighter rule would strand real players on the generic head. Safety comes from
-// escaping at the rewriter, not from narrowing the charset.
-const MAX_NAME = 64;
+// Longer than any real name, and exactly the room a 60-character title has left.
+// Not an ASCII whitelist: Kakao names are Korean and Xbox gamertags carry spaces.
+const MAX_NAME = 18;
 
-const TITLE_LIMIT = 60;
 const PLAYER_SUFFIX = " - PUBG stats, ranked RP and match history";
 
 const GENERIC = {
@@ -68,13 +65,6 @@ const readName = (segment) => {
   return name;
 };
 
-// Long names lose their tail rather than the sentence that explains the page.
-const fitTitle = (name) => {
-  const room = TITLE_LIMIT - PLAYER_SUFFIX.length;
-  const shown = name.length > room ? `${name.slice(0, room - 1)}…` : name;
-  return `${shown}${PLAYER_SUFFIX}`;
-};
-
 export const playerHeadMeta = (pathname) => {
   const path = String(pathname || "").split("?")[0];
   const segments = path.split("/").filter(Boolean);
@@ -120,7 +110,7 @@ export const playerHeadMeta = (pathname) => {
   if (!name) return GENERIC;
 
   return {
-    title: fitTitle(name),
+    title: `${name}${PLAYER_SUFFIX}`,
     description: `Season stats, ranked RP, K/D, win rate and recent matches for ${name} on PUBG, with a replay of every match.`,
     // Indexing an unbounded, user-generated URL space is how a small site earns
     // a thin-content problem, and nothing here can tell a real player from a
