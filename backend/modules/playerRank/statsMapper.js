@@ -227,23 +227,19 @@ function aggregateByModePrefix(gameModeStats = {}, prefix) {
   return aggregateModeStats(filteredStats);
 }
 
-function mapModeGroupsToFrontend(...modeStatSources) {
-  const sources = modeStatSources.filter(Boolean);
+function mapModeGroupsToFrontend(normalModeStats, rankedModeStats = null) {
   const modePrefixes = ["solo", "duo", "squad"];
   const modes = {};
 
   modePrefixes.forEach((prefix) => {
-    const aggregated = sources
-      .map((source) => aggregateByModePrefix(source, prefix))
-      .reduce((acc, next) => (acc ? combineAggregatedStats(acc, next) : next), null);
-    if (!aggregated) return;
+    const normal = aggregateByModePrefix(normalModeStats, prefix);
+    const ranked = rankedModeStats ? aggregateByModePrefix(rankedModeStats, prefix) : null;
+    const aggregated = ranked ? combineAggregatedStats(normal, ranked) : normal;
 
     const hasData = aggregated.totalMatches > 0 || aggregated.totalKills > 0 || aggregated.totalTime > 0;
     if (!hasData) return;
 
-    modes[prefix] = {
-      stats: mapAggregatedStatsToFrontend(aggregated),
-    };
+    modes[prefix] = { stats: mapCombinedStatsToFrontend(aggregated, ranked) };
   });
 
   return modes;
@@ -299,6 +295,19 @@ function mapAggregatedStatsToFrontend(aggregated) {
     bestKillStreak: statOrUnknown(aggregated.bestKillStreak, asCount),
     bestGameKills: statOrUnknown(aggregated.bestGameKills, asCount),
   };
+}
+
+// Ranked leaves many fields unreported, so the combined number for them is the
+// one from normal matches alone, beside a match count that includes ranked.
+function mapCombinedStatsToFrontend(combined, ranked) {
+  const stats = mapAggregatedStatsToFrontend(combined);
+  if (!ranked) return stats;
+
+  const rankedStats = mapAggregatedStatsToFrontend(ranked);
+  Object.keys(stats).forEach((key) => {
+    if (stats[key].value !== null && rankedStats[key].value === null) stats[key].scope = "normal";
+  });
+  return stats;
 }
 
 function mapPubgStatsToFrontend(
@@ -375,7 +384,7 @@ function mapPubgStatsToFrontend(
       isCurrentSeason: seasonId === currentSeasonId,
       includesRanked: hasRanked,
       rankedInfo,
-      stats: mapAggregatedStatsToFrontend(combinedAggregated),
+      stats: mapCombinedStatsToFrontend(combinedAggregated, rankedAggregated),
       modes: mapModeGroupsToFrontend(normalModeStats, hasRanked ? normalizedRankedModeStats : null),
       breakdown: {
         normal: mapAggregatedStatsToFrontend(normalAggregated),
