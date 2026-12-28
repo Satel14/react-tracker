@@ -36,7 +36,9 @@ const groupDigits = (value) =>
 // from the ladder rather than translated twice.
 const tierName = (key) => key.charAt(0).toUpperCase() + key.slice(1);
 
-const percent = (share) => `${(share * 100).toFixed(1)}%`;
+// A published share that rounds to nothing was still seen, so it must not read
+// as nobody.
+const percent = (share) => (share < 0.0005 ? "<0.1%" : `${(share * 100).toFixed(1)}%`);
 
 // Half the interval's width, in percentage points -- the "give or take" a
 // reader expects, rather than two bounds they have to subtract themselves.
@@ -206,7 +208,9 @@ const TierDistribution = ({
               {known ? (
                 <>
                   <b className="ranks-page__share-value">{percent(row.share)}</b>
-                  <span className="ranks-page__share-margin">±{margin(row)}</span>
+                  {margin(row) !== "0.0" && (
+                    <span className="ranks-page__share-margin">±{margin(row)}</span>
+                  )}
                 </>
               ) : (
                 <span className="ranks-page__share-thin">

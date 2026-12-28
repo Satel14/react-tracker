@@ -16,14 +16,17 @@ const platformLabel = (t, shard) =>
 // 0.4% rounds to "0" at zero decimals, which reads as absent rather than
 // rare; a tier at 99.6% rounds to "100" at zero decimals, which claims a
 // tier fills the entire lobby. Both ends of the scale need the decimal for
-// the same reason -- the middle does not, so it stays uncluttered.
+// the same reason -- the middle does not, so it stays uncluttered. Below what
+// one decimal can hold the cell says so: the tier was met, a dash means it was
+// not, and 0.0 would be neither.
 const percent = (share) => {
   const value = (Number(share) || 0) * 100;
   const keepDecimal = value < 10 || value > 90;
-  return new Intl.NumberFormat(getLanguage() === "ua" ? "uk-UA" : "en-US", {
+  const { format } = new Intl.NumberFormat(getLanguage() === "ua" ? "uk-UA" : "en-US", {
     minimumFractionDigits: keepDecimal ? 1 : 0,
     maximumFractionDigits: keepDecimal ? 1 : 0,
-  }).format(value);
+  });
+  return value < 0.05 ? `<${format(0.1)}` : format(value);
 };
 
 // The tiers a fresh reading gated out, named with the lobby count each rests

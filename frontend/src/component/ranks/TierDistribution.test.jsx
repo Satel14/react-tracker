@@ -100,6 +100,33 @@ test("a tier with too few observations says so instead of showing a number", asy
   expect(survivor.querySelector(".ranks-page__share-fill")).toBeNull();
 });
 
+// Five sightings in fourteen thousand are published, and to one decimal they
+// used to read "0.0% ±0.0": nobody is a Survivor, and we are certain of it.
+test("a published share too small for one decimal does not read as nobody", async () => {
+  const { container } = show({
+    ...SAMPLE,
+    tiers: SAMPLE.tiers.map((row) =>
+      row.tier === "survivor" ? { ...tier("survivor", 0.000345, 0.000147, 0.000808), count: 5 } : row),
+  });
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+
+  const survivor = rows(container).find((row) => row.getAttribute("data-tier") === "survivor");
+  expect(survivor.textContent).toContain("<0.1%");
+  expect(survivor.textContent).not.toContain("0.0");
+  expect(survivor.textContent).not.toContain("±");
+});
+
+test("a small share that one decimal can hold keeps its number and its margin", async () => {
+  const { container } = show({
+    ...SAMPLE,
+    tiers: SAMPLE.tiers.map((row) => (row.tier === "survivor" ? tier("survivor", 0.0005, 0.0001, 0.0021) : row)),
+  });
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+
+  const survivor = rows(container).find((row) => row.getAttribute("data-tier") === "survivor");
+  expect(survivor.textContent).toContain("0.1%±0.1");
+});
+
 // Off the widest interval, not off the widest share and not off 100%. At
 // absolute scale two thirds of the track is permanently empty; scaled off the
 // share instead, the top tier's bar fills the whole track and its upper bound
