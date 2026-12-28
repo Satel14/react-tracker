@@ -268,8 +268,8 @@ function ensureTable() {
           }),
       )
       // Asked whatever the ALTER did, because the ALTER's outcome is not the
-      // question -- what the table has is. Its own catch too: a catalog we
-      // cannot read means we assume the columns are absent and keep working.
+      // question -- what the table has is. No answer is not "no columns": this
+      // call goes on without them and the next one asks again.
       .then(() =>
         getPool()
           .query(COLUMNS_PRESENT_SQL, [MATCH_STAT_COLUMNS])
@@ -279,7 +279,9 @@ function ensureTable() {
           })
           .catch((error) => {
             hasMatchStats = false;
+            ensureTablePromise = null;
             console.log(`[census] could not read the column catalog: ${error.message}`);
+            recordDbError("census", error.message);
           }),
       )
       .catch((error) => {

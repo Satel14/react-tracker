@@ -1,7 +1,7 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { __setPool } = require("../db/pool");
-const { isDbFailing, recordDbError, __resetDbHealth } = require("../db/health");
+const { isDbFailing, getDbErrorSequence, recordDbError, __resetDbHealth } = require("../db/health");
 const {
   recordObservations,
   readWindow,
@@ -522,6 +522,37 @@ test("with the columns missing it falls back rather than losing the night", asyn
   assert.deepEqual(rows, []);
   const select = pool.calls.find((c) => c.text.includes("dense_rank()"));
   assert.ok(!select.text.includes("damage_dealt"), "fell back to the narrow window read");
+});
+
+// "Could not ask" is not "the columns are absent". One blip at the first call
+// used to switch the match stats off until the next restart, and a day stored
+// without them cannot be collected again.
+test("a column probe that failed is asked again by the next call", async () => {
+  __resetDbHealth();
+  let blips = 1;
+  const pool = fakePool((text) => {
+    if (text.includes("information_schema.columns") && blips > 0) {
+      blips -= 1;
+      throw new Error("Connection terminated unexpectedly");
+    }
+    return catalogSays(MATCH_STAT_COLUMNS.length)(text);
+  });
+  __setPool(pool);
+
+  await readCoverage({ shard: "steam", seasonId: "s", days: 7 });
+  assert.equal(getDbErrorSequence("census"), 1, "the failed probe was not reported");
+
+  await recordObservations([observation({ damageDealt: 217 })]);
+  const insert = pool.calls.find((c) => c.text.includes("INSERT INTO tier_census_observations"));
+  assert.ok(insert.text.includes("damage_dealt"), "still writing without the match stats");
+});
+
+test("an answered probe is not repeated on every call", async () => {
+  const pool = wholeSchema();
+  __setPool(pool);
+  await recordObservations([observation()]);
+  await recordObservations([observation()]);
+  assert.equal(pool.calls.filter((c) => c.text.includes("information_schema.columns")).length, 1);
 });
 
 // information_schema.columns is instance-wide: without a schema filter, a
