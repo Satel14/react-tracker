@@ -3,7 +3,7 @@ const { collectNext } = require("../modules/tierCensus/collector");
 const { createRunner } = require("../modules/tierCensus/runner");
 const {
   recordObservations, readWindow, readCoverage, readLatestSeason, readRankPoints,
-  readLobbyIds, readClosedDays, closeDay,
+  readLobbyIds, readLobbyTiers, readClosedDays, closeDay,
 } = require("../modules/tierCensus/pgStore");
 const { getCurrentSeasonId, getSeasonCatalog } = require("../modules/getSeasonCatalog");
 const {
@@ -96,6 +96,7 @@ const createCensusController = ({
   readRankPoints: doReadRankPoints = readRankPoints,
   benchmarks: buildBenchmarks = benchmarks,
   readLobbyIds: doReadLobbyIds = readLobbyIds,
+  readLobbyTiers: doReadLobbyTiers = readLobbyTiers,
   readClosedDays: doReadClosedDays = readClosedDays,
   closeDay: doCloseDay = closeDay,
   currentSeason = () => getCurrentSeasonId(SHARD),
@@ -152,7 +153,7 @@ const createCensusController = ({
 
   let inFlight = Promise.resolve();
 
-  // 404 rather than 401, on both guarded routes: an unauthorised caller learns
+  // 404 rather than 401, on every guarded route: an unauthorised caller learns
   // nothing about whether they exist.
   const notFound = (res) => res.status(404).json({ status: 404, message: "Not found" });
 
@@ -220,6 +221,24 @@ const createCensusController = ({
         message: status.message,
         result: status.result ? summarise(status.result) : undefined,
       },
+    });
+  };
+
+  // GET /api/census/lobbies?day=&season= -- one day as tier counts per lobby. The
+  // job keeps it as a file, because PUBG will not serve the day a second time.
+  const getLobbies = async (req, res) => {
+    if (!isAuthorised(req.headers, token())) return notFound(res);
+
+    const { day, season } = req.query ?? {};
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        typeof season !== "string" || !/^division\.bro\.official\.[a-z0-9.-]{1,48}$/i.test(season)) {
+      return res.status(422).json({ status: 422, message: "A day and a season id are needed" });
+    }
+
+    const lobbies = await doReadLobbyTiers({ shard: SHARD, seasonId: season, windowDate: day });
+    return res.status(200).json({
+      status: 200,
+      data: { shard: SHARD, seasonId: season, windowDate: day, perMatch: PER_MATCH, lobbies },
     });
   };
 
@@ -430,7 +449,7 @@ const createCensusController = ({
   // instead of racing it on a timer.
   const __idle = () => inFlight;
 
-  return { runCensus, getStatus, getDistribution, __idle, __clearDistributionCache: () => distributionCache.clear() };
+  return { runCensus, getStatus, getLobbies, getDistribution, __idle, __clearDistributionCache: () => distributionCache.clear() };
 };
 
 const defaultController = createCensusController();
@@ -439,5 +458,6 @@ module.exports = {
   createCensusController,
   runCensus: defaultController.runCensus,
   getStatus: defaultController.getStatus,
+  getLobbies: defaultController.getLobbies,
   getDistribution: defaultController.getDistribution,
 };

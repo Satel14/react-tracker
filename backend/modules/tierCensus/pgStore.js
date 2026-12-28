@@ -140,6 +140,19 @@ const SELECT_LOBBIES_SQL = `
   WHERE shard = $1 AND season_id = $2 AND window_date = $3
 `;
 
+// One row of counts per lobby. The result ends up in a public file, so no
+// player and no match is named in it.
+const SELECT_LOBBY_TIERS_SQL = `
+  SELECT jsonb_object_agg(tier_key, players) AS tiers
+  FROM (
+    SELECT match_id, COALESCE(tier, 'unranked') AS tier_key, COUNT(*)::int AS players
+    FROM tier_census_observations
+    WHERE shard = $1 AND season_id = $2 AND window_date = $3
+    GROUP BY match_id, COALESCE(tier, 'unranked')
+  ) seats
+  GROUP BY match_id
+`;
+
 // The days the collector is done with. The observations cannot say it: a run
 // cut short leaves rows too. A refused day is one whose sample did not fit the
 // season it was filed under, so it is closed for that season only.
@@ -383,7 +396,7 @@ async function readWindow({ shard, seasonId, days }) {
   }
 }
 
-// The three below fail towards collecting. Reading a lobby twice costs quota;
+// The reads below fail towards collecting. Reading a lobby twice costs quota;
 // skipping a day we do not have loses it for good.
 async function readLobbyIds({ shard, seasonId, windowDate }) {
   if (!isConfigured() || !windowDate) return [];
@@ -394,6 +407,20 @@ async function readLobbyIds({ shard, seasonId, windowDate }) {
     return (result?.rows ?? []).map((row) => row.match_id);
   } catch (error) {
     console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function readLobbyTiers({ shard, seasonId, windowDate }) {
+  if (!isConfigured()) return [];
+  try {
+    await ensureTable();
+    const result = await getPool().query(SELECT_LOBBY_TIERS_SQL, [shard, seasonId, windowDate]);
+    recordDbOk("census");
+    return (result?.rows ?? []).map((row) => row.tiers);
+  } catch (error) {
+    console.log(`[census] could not read the lobbies of ${windowDate}: ${error.message}`);
     recordDbError("census", error.message);
     return [];
   }
@@ -497,6 +524,7 @@ module.exports = {
   readWindow,
   readCoverage,
   readLobbyIds,
+  readLobbyTiers,
   readClosedDays,
   closeDay,
   readLatestSeason,

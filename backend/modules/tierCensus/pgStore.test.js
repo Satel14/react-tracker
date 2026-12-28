@@ -7,6 +7,7 @@ const {
   readWindow,
   readCoverage,
   readLobbyIds,
+  readLobbyTiers,
   readClosedDays,
   closeDay,
   readLatestSeason,
@@ -300,6 +301,26 @@ test("a ledger that failed to be created once is tried again", async () => {
 test("knows of no closed day without a database", async () => {
   assert.deepEqual(await readClosedDays({ shard: "steam", days: ["2026-08-30"] }), []);
   assert.equal(await closeDay({ ...DAY, lobbies: 126 }), false);
+});
+
+// The day as it leaves the database for a public file: how many players of each
+// tier every lobby gave us, and nothing that says who they were.
+test("counts a day's tiers per lobby, without naming a player or a match", async () => {
+  const pool = fakePool((text) =>
+    /AS tiers/.test(text) ? { rows: [{ tiers: { gold: 9, silver: 6 } }, { tiers: { gold: 14, unranked: 1 } }] } : { rows: [] });
+  __setPool(pool);
+
+  assert.deepEqual(await readLobbyTiers(DAY), [{ gold: 9, silver: 6 }, { gold: 14, unranked: 1 }]);
+  const asked = pool.calls.find((c) => /AS tiers/.test(c.text));
+  assert.deepEqual(asked.params, ["steam", "s", "2026-08-30"]);
+  assert.match(asked.text.trim(), /^SELECT jsonb_object_agg\([^)]*\) AS tiers\s+FROM/, "a lobby is one row of counts");
+  assert.doesNotMatch(asked.text, /account_id/);
+});
+
+test("has no lobbies to export without a database or an answer", async () => {
+  assert.deepEqual(await readLobbyTiers(DAY), []);
+  __setPool(fakePool(() => { throw new Error("connection terminated unexpectedly"); }));
+  assert.deepEqual(await readLobbyTiers(DAY), []);
 });
 
 // --- which season the table actually holds ---

@@ -48,6 +48,7 @@ const build = (over = {}) => createCensusController({
   readLatestSeason: async () => null,
   readRankPoints: async () => [],
   readLobbyIds: async () => [],
+  readLobbyTiers: async () => [],
   readClosedDays: async () => [],
   closeDay: async () => true,
   currentSeason: async () => SEASON,
@@ -432,6 +433,53 @@ test("an ordinary run is not reported as skipped", async () => {
   const res = makeRes();
   await controller.getStatus(authed, res);
   assert.equal(res.body.data.result.skipped, false);
+});
+
+// --- one day as a file ---
+
+const ONE_DAY = { day: "2026-12-27", season: "division.bro.official.pc-2018-44" };
+
+test("hands the job one day as tier counts per lobby", async () => {
+  const asked = [];
+  const controller = build({ readLobbyTiers: async (q) => { asked.push(q); return [{ gold: 9, silver: 6 }]; } });
+  const res = makeRes();
+
+  await controller.getLobbies({ ...authed, query: ONE_DAY }, res);
+
+  assert.deepEqual(asked, [{ shard: "steam", seasonId: ONE_DAY.season, windowDate: ONE_DAY.day }]);
+  assert.deepEqual(res.body, {
+    status: 200,
+    data: {
+      shard: "steam", seasonId: ONE_DAY.season, windowDate: ONE_DAY.day, perMatch: 15,
+      lobbies: [{ gold: 9, silver: 6 }],
+    },
+  });
+});
+
+// It reads a day of rows on every call, so it is not for the public.
+test("one day's lobbies are not public, and a malformed question never reaches the database", async () => {
+  let asked = 0;
+  const controller = build({ readLobbyTiers: async () => { asked += 1; return []; } });
+
+  const stranger = makeRes();
+  await controller.getLobbies({ headers: {}, query: ONE_DAY }, stranger);
+  assert.equal(stranger.statusCode, 404);
+
+  for (const query of [{}, { ...ONE_DAY, day: "yesterday" }, { ...ONE_DAY, season: "44" }, { ...ONE_DAY, day: ["2026-12-27"] }]) {
+    const res = makeRes();
+    await controller.getLobbies({ ...authed, query }, res);
+    assert.equal(res.statusCode, 422);
+  }
+  assert.equal(asked, 0);
+});
+
+test("the routes the nightly job calls exist", () => {
+  const routes = [];
+  const add = (method) => (route, handler) => { assert.equal(typeof handler, "function", route); routes.push(`${method} ${route}`); };
+  require("../routes/census")({ get: add("GET"), post: add("POST") });
+  assert.deepEqual(routes.sort(), [
+    "GET /api/census/distribution", "GET /api/census/lobbies", "GET /api/census/status", "POST /api/census/run",
+  ]);
 });
 
 // --- which season the census is about ---
