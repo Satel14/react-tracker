@@ -101,6 +101,9 @@ const daysInReach = (at) => [4, 3, 2].map((days) => daysBack(at, days));
 // last lobby would hold up the days behind this one.
 const MAX_MISSING = 0.1;
 
+// Fewer readings than this cannot say whether a day fits its season.
+const MIN_TO_JUDGE = 20;
+
 const collect = async ({
   shard,
   seasonId,
@@ -130,6 +133,8 @@ const collect = async ({
   let playersFailed = 0;
   let rankedMatches = 0;
   let aborted = false;
+  let judged = false;
+  let refused = false;
   let stored = 0;
   let held = new Set();
   const observations = [];
@@ -137,7 +142,7 @@ const collect = async ({
 
   const outcome = (over) => ({
     windowDate, seasonId: season, matchesSeen, rankedMatches, lobbies: 0, matchesFailed, playersFailed,
-    observations, stored, aborted, skipped: false, finished: false, ...over, ...pacer.stats(),
+    observations, stored, aborted, skipped: false, refused, finished: false, ...over, ...pacer.stats(),
   });
 
   const msLeft = () => deadlineMs - (now() - startedAt);
@@ -151,6 +156,13 @@ const collect = async ({
   // with it would cost the hour of quota that produced the rest.
   const flush = async () => {
     if (!onObservations || !pending.length) return;
+    // Asked once, before anything is written: a wrong season date shows as a
+    // sample in which hardly anybody has a tier.
+    if (!judged && pending.length >= MIN_TO_JUDGE) {
+      judged = true;
+      refused = pending.filter(({ tier }) => !tier).length > pending.length / 2;
+    }
+    if (refused) return;
     const batch = pending.splice(0, pending.length);
     try {
       const kept = Number(await onObservations(batch)) || 0;
@@ -336,12 +348,16 @@ const collect = async ({
     });
     pending.push(observations[observations.length - 1]);
     if (pending.length >= FLUSH_EVERY) await flush();
+    if (refused) break;
     report();
   }
 
   await flush();
   report();
 
+  if (refused) {
+    return outcome({ skipped: true, skipReason: "most of its players have no tier in the season it was filed under" });
+  }
   return outcome({ lobbies: lobbiesRead(), finished: isFinished() });
 };
 
@@ -356,19 +372,19 @@ const collectNext = async ({ closedDays, closeDay, now = Date.now, deadlineMs = 
   let calls = 0;
   let result = {
     windowDate: days[days.length - 1], matchesSeen: 0, rankedMatches: 0, lobbies: 0, matchesFailed: 0,
-    playersFailed: 0, observations: [], stored: 0, aborted: false, finished: false, rateLimited: 0,
-    skipped: true, skipReason: "nothing in reach is left to collect",
+    playersFailed: 0, observations: [], stored: 0, aborted: false, refused: false, finished: false,
+    rateLimited: 0, skipped: true, skipReason: "nothing in reach is left to collect",
   };
   for (const day of open) {
     result = await collect({ ...options, now, day, deadlineMs: deadlineMs - (now() - startedAt) });
     calls += result.calls;
-    if (result.finished && closeDay) {
-      const { windowDate, seasonId, lobbies } = result;
-      await tryCall(() => closeDay({ windowDate, seasonId, lobbies }));
+    if ((result.finished || result.refused) && closeDay) {
+      const { windowDate, seasonId, lobbies, refused } = result;
+      await tryCall(() => closeDay({ windowDate, seasonId, lobbies, refused }));
     }
     // A day that turned out complete, or that PUBG would not serve, leaves the
-    // whole run to the next one.
-    if (result.windowDate && !result.skipped) break;
+    // whole run to the next one. A refused day ends it: the date needs a person.
+    if (result.windowDate && (!result.skipped || result.refused)) break;
   }
   return { ...result, calls };
 };

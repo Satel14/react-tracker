@@ -322,6 +322,38 @@ test("a finished day is closed whichever season it was filed under", async () =>
   assert.deepEqual(await options.closedDays(["2026-09-12"]), ["2026-09-12"]);
 });
 
+// Once the owner corrects the date, the rule names another season for the same
+// day, and then it has to be collected after all.
+test("a refused day is closed only for the season it was refused under", async () => {
+  const closedUnder = async (refusedSeason) => {
+    let options = null;
+    const controller = acrossTheReset({
+      collect: async (o) => { options = o; return collected(); },
+      readClosedDays: async () => [{ windowDate: "2026-09-08", seasonId: refusedSeason, refused: true }],
+    });
+    await controller.runCensus(authed, makeRes());
+    await controller.__idle();
+    return options.closedDays(["2026-09-08"]);
+  };
+
+  // The rule files 8 September under Season 42.
+  assert.deepEqual(await closedUnder("division.bro.official.pc-2018-42"), ["2026-09-08"]);
+  assert.deepEqual(await closedUnder("division.bro.official.pc-2018-43"), []);
+});
+
+test("status says when a day was refused", async () => {
+  const controller = build({
+    collect: async () => collected({ stored: 0, skipped: true, refused: true, skipReason: "most players have no tier" }),
+  });
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.refused, true);
+  assert.equal(res.body.data.result.skipReason, "most players have no tier");
+});
+
 test("status says how far the day got", async () => {
   const controller = build({
     collect: async () => collected({ seasonId: SEASON, lobbies: 67, finished: false }),

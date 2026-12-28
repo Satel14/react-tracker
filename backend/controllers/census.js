@@ -84,6 +84,7 @@ const summarise = (result) => ({
   rateLimited: result.rateLimited,
   aborted: result.aborted,
   skipped: Boolean(result.skipped),
+  refused: Boolean(result.refused),
   skipReason: result.skipReason,
 });
 
@@ -163,10 +164,11 @@ const createCensusController = ({
     if (!isAuthorised(req.headers, token())) return notFound(res);
 
     const season = await seasonId();
+    const seasonFor = await windowSeason(season);
     const started = runner.start({
       shard: SHARD,
       seasonId: season,
-      seasonFor: await windowSeason(season),
+      seasonFor,
       apiKey: process.env.PUBG_API_KEY,
       fetch: globalThis.fetch,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -174,8 +176,12 @@ const createCensusController = ({
       onObservations: store,
       lobbiesHeld: (windowDate, forSeason) =>
         doReadLobbyIds({ shard: SHARD, seasonId: forSeason, windowDate }),
+      // A day refused under one season is open under another, which is what
+      // correcting the season dates turns it into.
       closedDays: async (days) =>
-        (await doReadClosedDays({ shard: SHARD, days })).map(({ windowDate }) => windowDate),
+        (await doReadClosedDays({ shard: SHARD, days }))
+          .filter((day) => !day.refused || day.seasonId === seasonFor(day.windowDate))
+          .map((day) => day.windowDate),
       closeDay: (day) => doCloseDay({ shard: SHARD, ...day }),
     });
 

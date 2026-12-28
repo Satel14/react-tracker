@@ -540,6 +540,74 @@ test("a day with more lobbies than the time allows is read in part, not given up
   assert.ok(last >= 264, "took the head of the list instead of a random part");
 });
 
+// --- a sample that does not fit its season ---
+//
+// The season of a sample day comes from a date typed by hand. When that date was
+// wrong, both times, nobody in the sample had a tier; on a real day at least
+// nineteen in twenty do.
+
+const unplaced = (share) => (url) => (Number(url.match(/account\.0*(\d+)\//)?.[1] ?? 0) % 100 < share * 100 ? null : "gold");
+
+test("a day where most players have no tier is not stored", async () => {
+  const api = fakeApi({ matchTypes: competitive(20), ranked: () => null });
+  const batches = [];
+  const result = await run(api, { onObservations: async (rows) => { batches.push(rows); return rows.length; } });
+
+  assert.deepEqual(batches, [], "rows went into the table before the check");
+  assert.equal(result.refused, true);
+  assert.equal(result.skipped, true);
+  assert.equal(result.finished, false);
+  assert.equal(result.stored, 0);
+  assert.match(result.skipReason, /no tier/);
+  assert.equal(api.asked.filter((u) => u.includes("/ranked")).length, FLUSH_EVERY, "and the rest of the day costs no quota");
+});
+
+test("a small day is checked too, at its only write", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), ranked: () => null });
+  const batches = [];
+  const result = await run(api, { onObservations: async (rows) => { batches.push(rows); return rows.length; } });
+
+  assert.deepEqual(batches, []);
+  assert.equal(result.refused, true);
+});
+
+test("a real opening day, with a few players still unplaced, is stored", async () => {
+  const api = fakeApi({ matchTypes: competitive(20), ranked: unplaced(0.1) });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 300);
+});
+
+// Only the first batch is judged: by then the day is known to fit its season.
+test("a late run of unplaced players does not undo a day already under way", async () => {
+  let reads = 0;
+  const api = fakeApi({ matchTypes: competitive(20), ranked: () => { reads += 1; return reads > 100 ? null : "gold"; } });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 300);
+});
+
+// A handful of answers from a run PUBG mostly refused says nothing either way.
+test("a few unplaced readings are too little to refuse a day", async () => {
+  let reads = 0;
+  const api = fakeApi({
+    matchTypes: competitive(7),
+    ranked: () => null,
+    fail: (url) => {
+      if (!url.includes("/ranked")) return null;
+      reads += 1;
+      return reads > 5 ? { status: 503, headers: new Map() } : null;
+    },
+  });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 5);
+  assert.equal(result.finished, false);
+});
+
 // --- which day a run reads ---
 //
 // PUBG still serves buckets four days old. A run used to ask for the day two
@@ -609,7 +677,7 @@ test("a complete day the ledger does not know costs one metered call and is writ
   assert.equal(result.stored, 45);
   assert.equal(result.calls, 3 + 45, "every sample asked for is counted");
   assert.deepEqual(closed.map((day) => day.windowDate), [D4, D3, D2]);
-  assert.deepEqual(closed[0], { windowDate: D4, seasonId: SEASON, lobbies: 3 });
+  assert.deepEqual(closed[0], { windowDate: D4, seasonId: SEASON, lobbies: 3, refused: false });
 });
 
 test("a day that is not finished is not written down", async () => {
@@ -650,6 +718,20 @@ test("a ledger that cannot be read opens every day, and one that cannot be writt
 
   assert.equal(result.windowDate, D4);
   assert.equal(result.stored, 15);
+});
+
+// Read again two days later, more of these players would have placed in the new
+// season and the wrong day would slip through. So it is written down at once,
+// and the run stops there: the job has to fail and name the date.
+test("a refused day is written down as refused and ends the run", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), servesAskedDay: true, ranked: () => null });
+  const closed = [];
+  const result = await runNext(api, { closeDay: async (day) => closed.push(day) });
+
+  assert.equal(result.windowDate, D4);
+  assert.equal(result.refused, true);
+  assert.deepEqual(daysAsked(api), [D4]);
+  assert.deepEqual(closed, [{ windowDate: D4, seasonId: SEASON, lobbies: 0, refused: true }]);
 });
 
 test("a run that is out of time stops classifying matches", async () => {
