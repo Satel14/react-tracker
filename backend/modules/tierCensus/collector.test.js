@@ -519,6 +519,27 @@ test("a sample with no ranked lobby in it finishes nothing", async () => {
   assert.equal(result.finished, false);
 });
 
+// The busiest days come right after a reset. One lobby too many used to end the
+// run before its first player read, and the next run did the same.
+test("a day with more lobbies than the time allows is read in part, not given up", async () => {
+  let clock = 0;
+  const api = fakeApi({ matchTypes: competitive(320) });
+  const result = await run(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    deadlineMs: 80 * 60_000,
+    onObservations: keepAll,
+  });
+
+  assert.equal(result.aborted, false);
+  assert.equal(result.rankedMatches, 320);
+  assert.equal(result.lobbies, 264, "nine tenths of what 80 minutes hold");
+  assert.equal(result.stored, 264 * 15, "whole lobbies, not a cut through all of them");
+  assert.equal(result.finished, true, "the part it set out to read is all there");
+  const last = Math.max(...lobbiesRead(api).map((id) => Number(id.slice("match-".length))));
+  assert.ok(last >= 264, "took the head of the list instead of a random part");
+});
+
 // --- which day a run reads ---
 //
 // PUBG still serves buckets four days old. A run used to ask for the day two

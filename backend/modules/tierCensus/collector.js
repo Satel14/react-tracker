@@ -16,7 +16,7 @@
 // fifteen players per ranked lobby get measured.
 
 const { createPacer } = require("./pacer");
-const { participantsFromMatch, rosterCount, pickParticipants } = require("./sampling");
+const { participantsFromMatch, rosterCount, pickParticipants, PER_MATCH } = require("./sampling");
 
 const BASE = "https://api.pubg.com/shards";
 const RANKED_MATCH_TYPE = "competitive";
@@ -247,17 +247,27 @@ const collect = async ({
       console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
     }
   }
+  let planned = ranked.length;
   const lobbiesRead = () => ranked.filter(({ id }) => held.has(id)).length;
   const isFinished = () =>
     !aborted &&
     ranked.length > 0 &&
     matchesFailed <= matchesSeen * MAX_MISSING &&
-    lobbiesRead() >= ranked.length * (1 - MAX_MISSING);
+    lobbiesRead() >= planned * (1 - MAX_MISSING);
 
   if (isFinished()) return outcome({ lobbies: lobbiesRead(), skipped: true, finished: true });
 
+  // More lobbies than the time left can hold: read a random part of them. Whole
+  // lobbies left out at random do not bend the shares.
+  let unread = ranked.filter(({ id }) => !held.has(id));
+  const room = Math.max(1, Math.floor((pacer.callsWithin(msLeft()) * 0.9) / (perMatch || PER_MATCH)));
+  if (unread.length > room) {
+    planned -= unread.length - room;
+    unread = pickParticipants(unread, Math.random, room);
+  }
+
   // 4. Read a tier for each drawn player. Metered, one call each.
-  const queue = ranked.filter(({ id }) => !held.has(id)).flatMap((match) =>
+  const queue = unread.flatMap((match) =>
     match.players.map((player) => ({
       matchId: match.id,
       gameMode: match.gameMode,
