@@ -262,3 +262,53 @@ test("returns an empty, well-shaped result for junk", () => {
     assert.equal(out.picked, 0);
   });
 });
+
+// A recalled player: killed at 100, his body goes on reporting, back at 400.
+const place = (character, x, y, health) => ({ ...character, health, location: { x: x * 100, y: y * 100, z: 0 } });
+const seen = (s, x, y, health = 100) => position(s, place(me, x, y, health));
+const pickup = (s, type = "LogItemPickup") =>
+  ({ _T: type, _D: at(s), character: me, item: item("Item_Ammo_556mm_C", "Ammunition", "None") });
+const firstLife = [
+  equip(10, "Item_Weapon_HK416_C", "Main"),
+  equip(11, "Item_Armor_C_01_Lv3_C", "Vest", me, "Equipment"),
+  pickup(12),
+  seen(90, 3000, 3000),
+  died(100, place(me, 3000, 3000, 0)),
+  ...[106, 116, 126, 136, 146, 156].map((s) => seen(s, 3000, 3000, 0)),
+  pickup(101, "LogItemDrop"),
+];
+
+test("a recalled player's gear is the gear of his last life", () => {
+  const out = buildLoadout([
+    ...firstLife,
+    seen(400, 6000, 6000),
+    equip(450, "Item_Weapon_Kar98k_C", "Main"),
+    pickup(451),
+    seen(900, 6100, 6100),
+  ], { accountId: "account.me" });
+
+  assert.equal(out.cutoff, "survived");
+  assert.deepEqual(out.weapons.map((w) => w.name), ["Kar98k"]);
+  assert.deepEqual(out.armour, [], "the vest stayed on the body");
+  assert.equal(out.picked, 2, "both lives count");
+  assert.equal(out.dropped, 0, "what fell from the body does not");
+});
+
+test("a recalled player who dies again is read at the second death", () => {
+  const out = buildLoadout([
+    ...firstLife,
+    seen(400, 6000, 6000),
+    equip(450, "Item_Weapon_Kar98k_C", "Main"),
+    died(900, place(me, 6100, 6100, 0)),
+    unequip(901, "Item_Weapon_Kar98k_C", "Main"),
+  ], { accountId: "account.me" });
+
+  assert.equal(out.cutoff, "death");
+  assert.deepEqual(out.weapons.map((w) => w.name), ["Kar98k"]);
+});
+
+test("a body reporting its position is not a second life", () => {
+  const out = buildLoadout(firstLife, { accountId: "account.me" });
+  assert.equal(out.cutoff, "death");
+  assert.deepEqual(out.weapons.map((w) => w.name), ["M416"]);
+});

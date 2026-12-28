@@ -169,11 +169,11 @@ test("assigns a phase index that changes only when the warning circle jumps", ()
   assert.deepEqual(r.zones.map((z) => z.phase), [0, 1, 1, 2, 2]);
 });
 
-// --- format 7 payload wiring ---------------------------------------------
+// --- payload wiring --------------------------------------------------------
 
 test("stamps the wire format so a stale cached payload is detectable", () => {
   const r = parseReplayTelemetry(telemetry, { matchAttributes, accountId: "account.me" });
-  assert.equal(r.format, 7);
+  assert.equal(r.format, 8);
 });
 
 test("carries the region and weather that live only in the telemetry", () => {
@@ -475,9 +475,6 @@ test("the replay payload carries thrown items and their kinds", () => {
 
   const payload = parseReplayTelemetry(thrownTelemetry, { matchAttributes });
 
-  // Bumped because the wire shape changed: a payload cached under 6 has no
-  // throws at all, and must be refetched rather than decoded as empty.
-  assert.equal(payload.format, 7);
   assert.deepEqual(payload.throws.t, [30]);
   assert.deepEqual(payload.throws.ax, [1000]);
   assert.deepEqual(payload.throws.vx, [1042]);

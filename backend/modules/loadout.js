@@ -1,6 +1,7 @@
-const { isFocalActor } = require("./telemetryUtils");
+const { isFocalActor, readXY } = require("./telemetryUtils");
 const { telemetryWeaponName } = require("./weaponMeta");
 const { armourLevel } = require("./itemNames");
+const { hasHealth, isReturn, followLives } = require("./replay/lives");
 
 // What the focal player was carrying, reconstructed from the item log.
 //
@@ -10,8 +11,8 @@ const { armourLevel } = require("./itemNames");
 //
 // 1. The state at the END of the log is useless: death strips everything, and
 //    all 8 sampled matches ended holding only an ascender, a blue chip and a
-//    parachute. So the replay stops at a CUTOFF -- the player's death, or for a
-//    survivor their last position sample, since the end of a match may strip
+//    parachute. So the replay stops at a CUTOFF -- the player's last death, or for
+//    a survivor their last position sample, since the end of a match may strip
 //    the inventory the same way.
 // 2. Telemetry is NOT ordered. Roughly 600 events a match arrive out of order,
 //    with steps back of up to 78 seconds. So the cutoff is a timestamp
@@ -46,9 +47,17 @@ const SIGHTS = [
   [/DualOptic_4x1x/, "Hybrid Scope"],
 ];
 
+// What changes the gear in hand, as opposed to what is only counted.
+const CARRIED = new Set(["LogItemEquip", "LogItemUnequip", "LogItemAttach", "LogItemDetach"]);
+
 const timeOf = (ev) => {
   const t = Date.parse(ev?._D);
-  return Number.isFinite(t) ? t : null;
+  return Number.isFinite(t) ? t / 1000 : null;
+};
+
+const placed = (ev, character) => {
+  const xy = readXY(character.location);
+  return { t: timeOf(ev), x: xy?.x ?? null, y: xy?.y ?? null };
 };
 
 function attachmentSlot(itemId) {
@@ -85,24 +94,29 @@ function buildLoadout(telemetry, { accountId = null, playerName = null } = {}) {
   const lowerName = typeof playerName === "string" && playerName.trim() ? playerName.trim().toLowerCase() : null;
   const mine = (actor) => isFocalActor(actor, accountKey, lowerName);
 
-  // Pass 1: find the cutoff. Death if there is one, otherwise the last position
-  // sample -- and null when the player is not in this match at all.
-  let deathAt = null;
+  // Pass 1: the lives. The last one ends with a death, or for a survivor with the
+  // last position sample -- and there is none when the player is not in this match.
+  const deaths = [];
+  const signs = [];
   let lastSeen = null;
   for (const ev of events) {
-    if (!ev || typeof ev !== "object") continue;
-    const t = timeOf(ev);
-    if (t === null) continue;
-    if (ev._T === "LogPlayerKillV2" && mine(ev.victim)) {
-      if (deathAt === null || t < deathAt) deathAt = t;
-    }
-    if (ev._T === "LogPlayerPosition" && mine(ev.character)) {
-      if (lastSeen === null || t > lastSeen) lastSeen = t;
-    }
+    if (ev?._T === "LogPlayerKillV2" && mine(ev.victim)) deaths.push(placed(ev, ev.victim));
+    else if (ev?._T === "LogPlayerPosition" && mine(ev.character)) {
+      const seen = placed(ev, ev.character);
+      if (seen.t === null) continue;
+      if (lastSeen === null || seen.t > lastSeen) lastSeen = seen.t;
+      if (hasHealth(ev.character.health)) signs.push({ ...seen, sampled: true });
+    } else if (isReturn(ev || {}) && mine(ev.character)) signs.push(placed(ev, ev.character));
   }
-  if (deathAt === null && lastSeen === null) return EMPTY();
-  const cutoffAt = deathAt !== null ? deathAt : lastSeen;
-  const cutoff = deathAt !== null ? "death" : "survived";
+  const timed = (moment) => moment.t !== null;
+  const { absences, death } = followLives(deaths.filter(timed), signs.filter(timed));
+  if (!death && lastSeen === null) return EMPTY();
+  const cutoffAt = death ? death.t : lastSeen;
+  const cutoff = death ? "death" : "survived";
+  // Death empties the pockets, so what was carried is read from the last life. The
+  // counters are about the whole match, less the time spent out of it.
+  const lastLifeFrom = absences.length ? absences.at(-1).back.t : -Infinity;
+  const wasOut = (t) => absences.some(({ death: from, back }) => t > from.t && t < back.t);
 
   // Pass 2: replay up to the cutoff.
   const equipped = new Map(); // itemId -> { slot }
@@ -113,11 +127,13 @@ function buildLoadout(telemetry, { accountId = null, playerName = null } = {}) {
   let fromCarePackage = 0;
 
   const inventoryEvents = events
+    .filter((ev) => mine(ev?.character))
     .map((ev) => ({ ev, t: timeOf(ev) }))
-    .filter(({ ev, t }) => t !== null && t <= cutoffAt && mine(ev?.character))
+    .filter(({ t }) => t !== null && t <= cutoffAt && !wasOut(t))
     .sort((a, b) => a.t - b.t);
 
-  for (const { ev } of inventoryEvents) {
+  for (const { ev, t } of inventoryEvents) {
+    if (t < lastLifeFrom && CARRIED.has(ev._T)) continue;
 
     switch (ev._T) {
       case "LogItemEquip": {

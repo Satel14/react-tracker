@@ -6,6 +6,7 @@ const { encodePositions } = require("./replay/positions");
 const { extractFlight } = require("./replay/flight");
 const { extractLandings } = require("./replay/landings");
 const { extractKnocks } = require("./replay/knocks");
+const { hasHealth, isReturn, followLives } = require("./replay/lives");
 const { readKill } = require("./killEvent");
 const { telemetryWeaponName } = require("./weaponMeta");
 const { weaponIcon, weaponIconKey } = require("./replay/weaponIcon");
@@ -18,8 +19,8 @@ const { readMatchContext } = require("./matchContext");
 
 // Bumped whenever the wire shape changes, so a stale cached payload is detected
 // rather than silently mis-decoded. 2 = delta-coded position columns.
-// 6 = region and weather. 7 = thrown items.
-const REPLAY_FORMAT = 7;
+// 6 = region and weather. 7 = thrown items. 8 = players who came back (`out`).
+const REPLAY_FORMAT = 8;
 
 const replayCache = new Map();
 const REPLAY_CACHE_LIMIT = 30;
@@ -54,6 +55,30 @@ function vehicleKind(vehicle) {
   return BY_TYPE[vehicle?.vehicleType] ?? KIND.CAR;
 }
 
+const addTo = (map, key, value) => {
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(value);
+};
+
+// The track of a player who died: nothing of his body, and an exact sample at
+// both ends of every absence.
+function trackOf(samples, { absences, death }) {
+  const spans = absences.map(({ death: from, back }) => [from.t, back.t]);
+  if (death) spans.push([death.t, Infinity]);
+  const track = samples.filter((s) => !spans.some(([from, to]) => s.t >= from && s.t < to));
+
+  for (const { back } of absences) {
+    if (track.some((s) => s.t === back.t)) continue;
+    const place = back.x === null ? track.find((s) => s.t > back.t) : back;
+    if (place) track.push({ t: back.t, x: place.x, y: place.y, health: 100 });
+  }
+  for (const fall of [...absences.map((a) => a.death), ...(death ? [death] : [])]) {
+    const place = fall.x === null ? track.findLast((s) => s.t < fall.t) : fall;
+    if (place) track.push({ t: fall.t, x: place.x, y: place.y, health: 0 });
+  }
+  return track;
+}
+
 function lower(s) {
   return typeof s === "string" ? s.trim().toLowerCase() : null;
 }
@@ -66,7 +91,8 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
 
   const roster = new Map();
   const positions = new Map();
-  const deathTime = new Map();
+  const deaths = new Map(); // accountId -> [{ t, x, y }]
+  const returns = new Map(); // accountId -> [{ t, x, y }]
   const dropTime = new Map();
   const kills = [];
   const zones = [];
@@ -112,6 +138,17 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
       continue;
     }
 
+    if (isReturn(ev || {})) {
+      const id = ev.character?.accountId;
+      const t = clock.timeOf(ev);
+      if (!id || t === null) continue;
+      // 0,0 is the log's way of not knowing a place.
+      const xy = readXY(ev.character.location);
+      const known = Boolean(xy && (xy.x || xy.y));
+      addTo(returns, id, { t, x: known ? xy.x : null, y: known ? xy.y : null });
+      continue;
+    }
+
     if (type === "LogVehicleLeave") {
       if (ev?.vehicle?.vehicleId !== "DummyTransportAircraft_C") continue;
       const id = ev?.character?.accountId;
@@ -127,8 +164,8 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
       const { killer, victim, causer, damageType, reason, distance } = readKill(ev);
       const t = clock.timeOf(ev);
       if (t === null) continue;
-      if (victim?.accountId) deathTime.set(victim.accountId, t);
       const vxy = readXY(victim?.location);
+      if (victim?.accountId) addTo(deaths, victim.accountId, { t, x: vxy?.x ?? null, y: vxy?.y ?? null });
       if (!vxy) continue;
       const kxy = readXY(killer?.location);
       kills.push({
@@ -192,8 +229,15 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   }
 
   const players = [];
+  const firstDeath = new Map();
   for (const [id, info] of roster) {
-    const posArr = positions.get(id) || [];
+    const samples = (positions.get(id) || []).sort((a, b) => a.t - b.t);
+    const lives = followLives(deaths.get(id) || [], [
+      ...samples.filter((s) => hasHealth(s.health)).map((s) => ({ ...s, sampled: true })),
+      ...(returns.get(id) || []),
+    ]);
+    const died = lives.absences[0]?.death ?? lives.death;
+    if (died) firstDeath.set(id, died.t);
     const isFocal =
       (focalAccountId !== null && id === focalAccountId) ||
       (focalTeamId !== null && info.teamId === focalTeamId);
@@ -203,10 +247,11 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
       teamId: info.teamId ?? null,
       isFocal: !!isFocal,
       // encodePositions sorts by t and drops duplicate timestamps itself.
-      positions: encodePositions(posArr),
+      positions: encodePositions(trackOf(samples, lives)),
       dropTime: dropTime.has(id) ? dropTime.get(id) : null,
       landTime: null,
-      deathTime: deathTime.has(id) ? deathTime.get(id) : null,
+      deathTime: lives.death ? lives.death.t : null,
+      out: lives.absences.length ? lives.absences.map(({ death, back }) => [death.t, back.t]) : undefined,
     });
   }
   kills.sort((a, b) => a.t - b.t);
@@ -228,10 +273,11 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   }
 
   const { knocks, revives } = extractKnocks(telemetry, clock);
-  const landings = extractLandings(telemetry, clock);
+  // One landing per player, the drop. A landing after a death is a recall, and no
+  // substitute when the first one is missing from the log.
+  const landings = extractLandings(telemetry, clock).filter((l) => !(l.t > firstDeath.get(l.a)));
   // Between leaving the plane and touching down a player is under canopy, and
-  // the map draws them differently. extractLandings already keeps only the
-  // first landing per player, which is the one that ends the descent.
+  // the map draws them differently.
   const landTime = new Map();
   for (const l of landings) if (!landTime.has(l.a)) landTime.set(l.a, l.t);
   const shots = extractShots(telemetry, clock);
