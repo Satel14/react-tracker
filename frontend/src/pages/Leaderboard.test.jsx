@@ -33,7 +33,7 @@ beforeEach(() => {
   getLeaderboard.mockReset();
   getSeasons.mockReset();
   navigate.mockReset();
-  getSeasons.mockResolvedValue({ status: 200, data: { seasons: [{ id: "s-current", label: "Season 30" }], currentSeasonId: "s-current" } });
+  getSeasons.mockResolvedValue({ status: 200, data: { seasons: [{ id: "s-current", label: "Season #30", seasonNumber: 30 }], currentSeasonId: "s-current" } });
   getLeaderboard.mockResolvedValue({ status: 200, data: { platform: "pc-eu", gameMode: "squad-fpp", seasonId: "s-current", entries: sampleEntries } });
   window.matchMedia = window.matchMedia || ((query) => ({
     matches: false, media: query, onchange: null,
@@ -174,6 +174,52 @@ describe("the time beside the standings", () => {
   });
 });
 
+describe("the season selector", () => {
+  const season = (number) => ({
+    id: `division.bro.official.pc-2018-${String(number).padStart(2, "0")}`,
+    label: `Season #${number}`,
+    seasonNumber: number,
+  });
+  const beta = { id: "division.bro.official.2017-beta", label: "Season 2017-beta", seasonNumber: null };
+  const selector = (container) => container.querySelector(".leaderboard-page__season");
+  const open = (container) => fireEvent.mouseDown(selector(container).querySelector(".ant-select-selector"));
+  const options = () => [...document.querySelectorAll(".ant-select-item-option")].map((node) => node.textContent);
+
+  beforeEach(() => {
+    getSeasons.mockResolvedValue({
+      status: 200,
+      data: { seasons: [season(44), season(8), season(7), season(6), season(1), beta], currentSeasonId: season(44).id },
+    });
+  });
+
+  test.each([
+    ["en", ["Season #44", "Season #8", "Season #7"]],
+    ["ua", ["Сезон #44", "Сезон #8", "Сезон #7"]],
+  ])("offers only the seasons that have regional boards (%s)", async (lang, expected) => {
+    await renderIn(lang, async ({ container }) => {
+      await screen.findByText("Alpha");
+      await waitFor(() => expect(selector(container)).toHaveTextContent(expected[0]));
+      open(container);
+      expect(options()).toEqual(expected);
+    });
+  });
+
+  test("names the page's own word, not an id, for a season it does not offer", async () => {
+    setTranslations({ en });
+    try {
+      const { container } = render(
+        <MemoryRouter initialEntries={[`/leaderboards?season=${season(6).id}`]}>
+          <Leaderboard />
+        </MemoryRouter>,
+      );
+      await screen.findByText("Alpha");
+      expect(selector(container)).toHaveTextContent(/^Season$/);
+    } finally {
+      setTranslations({});
+    }
+  });
+});
+
 describe("a board that did not load", () => {
   test("shows the error and nothing that reads like an empty board", async () => {
     getLeaderboard.mockResolvedValue({ status: 200, message: "Rate Limit Reached", code: "rate_limited" });
@@ -244,7 +290,7 @@ test("asks for a board once, even when the season list arrives after it", async 
   fireEvent.click(checkboxes[1]);
 
   await act(async () => {
-    seasons.resolve({ status: 200, data: { seasons: [{ id: "s-current", label: "Season 30" }], currentSeasonId: "s-current" } });
+    seasons.resolve({ status: 200, data: { seasons: [{ id: "s-current", label: "Season #30", seasonNumber: 30 }], currentSeasonId: "s-current" } });
   });
 
   expect(screen.getByText("Alpha")).toBeInTheDocument();

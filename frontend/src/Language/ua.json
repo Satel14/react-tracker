@@ -290,6 +290,7 @@
             "platform": "Платформа",
             "mode": "Режим",
             "season": "Сезон",
+            "seasonOption": "Сезон #{number}",
             "search": "Пошук гравця",
             "rank": "#",
             "player": "Гравець",

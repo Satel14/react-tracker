@@ -290,6 +290,7 @@
       "platform": "Platform",
       "mode": "Mode",
       "season": "Season",
+      "seasonOption": "Season #{number}",
       "search": "Search player",
       "rank": "#",
       "player": "Player",

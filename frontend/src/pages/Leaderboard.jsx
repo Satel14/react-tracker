@@ -22,6 +22,8 @@ const GAME_MODES = ["solo", "solo-fpp", "duo", "duo-fpp", "squad", "squad-fpp"];
 const DEFAULT_PLATFORM = "pc-eu";
 const DEFAULT_MODE = "squad-fpp";
 const MAX_COMPARE = 3;
+// PUBG has regional boards from Season 7 on; an older season can only fail.
+const FIRST_REGIONAL_SEASON = 7;
 // Re-exported, not defined here: the reserved box and the Suspense fallback
 // need the same number and cannot import this file, which carries antd's Table.
 // Leaderboard.test.jsx pins the table's page size and the skeleton's row count
@@ -232,6 +234,10 @@ const Leaderboard = ({ t }) => {
     navigate(`/compare?${params.toString()}`);
   };
 
+  const seasonOptions = seasons
+    .filter((s) => s.seasonNumber >= FIRST_REGIONAL_SEASON)
+    .map((s) => ({ value: s.id, label: t("pages.leaderboards.seasonOption", { number: s.seasonNumber }) }));
+
   return (
     <div className="content leaderboard-page">
       {/* Shared with the static shell rather than written twice: the build
@@ -256,9 +262,10 @@ const Leaderboard = ({ t }) => {
         <Select
           className="leaderboard-page__season"
           popupClassName="leaderboard-page__dropdown"
-          value={season || undefined}
+          placeholder={t("pages.leaderboards.season")}
+          value={seasonOptions.some((s) => s.value === season) ? season : undefined}
           onChange={(value) => patchParams({ season: value })}
-          options={seasons.map((s) => ({ value: s.id, label: s.label || s.id }))}
+          options={seasonOptions}
         />
         <Input
           className="leaderboard-page__search"
