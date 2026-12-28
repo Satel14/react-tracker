@@ -88,3 +88,7 @@ test("findTelemetryUrl returns the asset URL from the included list", () => {
 test("findTelemetryUrl returns null when no asset", () => {
   assert.equal(findTelemetryUrl({ included: [] }), null);
 });
+
+test("xbl is the console shard for matches too", () => {
+  assert.equal(shardForMatch("xbl"), "console");
+});

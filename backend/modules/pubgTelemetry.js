@@ -21,7 +21,7 @@ const readWithin = async (timeoutMs, url, headers, read) => {
 
 function shardForMatch(shard) {
   const normalized = assertShard(shard);
-  if (normalized === "psn" || normalized === "xbox") return "console";
+  if (["psn", "xbox", "xbl"].includes(normalized)) return "console";
   return normalized;
 }
 
