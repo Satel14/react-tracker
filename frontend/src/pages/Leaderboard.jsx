@@ -48,7 +48,7 @@ const Leaderboard = ({ t }) => {
   // explainer below it jumped from 602px to 3,500px. That single frame was the
   // whole of this page's remaining 0.23 CLS.
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(null);
   const [searchInput, setSearchInput] = useState("");
   const [nameFilter, setNameFilter] = useState("");
@@ -74,7 +74,7 @@ const Leaderboard = ({ t }) => {
     [searchParams, setSearchParams]
   );
 
-  // Load the season catalog whenever the platform changes.
+  // The season list, for the selector.
   useEffect(() => {
     let cancelled = false;
     getSeasons(platform)
@@ -90,14 +90,15 @@ const Leaderboard = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [platform, seasonParam]);
+  }, [platform]);
 
-  // Load the leaderboard whenever platform / mode / season / manual reload changes.
+  // No season in the address means the current one, and the server knows which
+  // that is. Waiting for the season list here would ask for the same board twice.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setError(null);
-    getLeaderboard(platform, gameMode, season)
+    setError(false);
+    getLeaderboard(platform, gameMode, seasonParam)
       .then((res) => {
         if (cancelled) return;
         if (res?.data?.entries) {
@@ -105,13 +106,13 @@ const Leaderboard = ({ t }) => {
           setUpdatedAt(new Date());
         } else {
           setEntries([]);
-          if (res?.message) setError(t("pages.leaderboards.error"));
+          if (res?.message) setError(true);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setEntries([]);
-          setError(t("pages.leaderboards.error"));
+          setError(true);
         }
       })
       .finally(() => {
@@ -120,12 +121,12 @@ const Leaderboard = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [platform, gameMode, season, reloadToken, t]);
+  }, [platform, gameMode, seasonParam, reloadToken]);
 
   // Clear selection when the dataset changes.
   useEffect(() => {
     setSelected([]);
-  }, [platform, gameMode, season]);
+  }, [platform, gameMode, seasonParam]);
 
   const filtered = useMemo(() => {
     const q = nameFilter.trim().toLowerCase();
@@ -288,7 +289,7 @@ const Leaderboard = ({ t }) => {
         ) : null}
       </div>
 
-      {error ? <Alert type="error" message={error} showIcon /> : null}
+      {error ? <Alert type="error" message={t("pages.leaderboards.error")} showIcon /> : null}
 
       {loading ? (
         <LeaderboardSkeleton label={t("pages.leaderboards.loading")} columns={columns} rows={PAGE_SIZE} />

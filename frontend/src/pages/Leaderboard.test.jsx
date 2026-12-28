@@ -1,11 +1,12 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Link, MemoryRouter } from "react-router-dom";
 import Leaderboard, { PAGE_SIZE } from "./Leaderboard";
 import { ROUTE_META } from "../helpers/routeMeta";
 import en from "../Language/en.json";
-import { setTranslations, setDefaultLanguage } from "react-switch-lang";
+import ua from "../Language/ua.json";
+import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 
 const getLeaderboard = vi.fn();
 const getSeasons = vi.fn();
@@ -104,6 +105,75 @@ test("renders leaderboard rows from the API", async () => {
   expect(screen.getByText("Bravo")).toBeInTheDocument();
 });
 
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
+test("asks for a board once, even when the season list arrives after it", async () => {
+  const seasons = deferred();
+  getSeasons.mockReturnValue(seasons.promise);
+  const board = await getLeaderboard();
+  getLeaderboard.mockReset();
+  // A second request would never be answered, so it would leave the skeleton up.
+  getLeaderboard.mockResolvedValueOnce(board).mockReturnValue(new Promise(() => {}));
+  const { container } = renderPage();
+  await screen.findByText("Alpha");
+  const checkboxes = screen.getAllByRole("checkbox");
+  fireEvent.click(checkboxes[0]);
+  fireEvent.click(checkboxes[1]);
+
+  await act(async () => {
+    seasons.resolve({ status: 200, data: { seasons: [{ id: "s-current", label: "Season 30" }], currentSeasonId: "s-current" } });
+  });
+
+  expect(screen.getByText("Alpha")).toBeInTheDocument();
+  expect(container.querySelector(".skeleton--cell")).toBeNull();
+  expect(screen.getByRole("button", { name: /pages.leaderboards.compare/ })).toBeInTheDocument();
+  expect(getLeaderboard.mock.calls).toEqual([["pc-eu", "squad-fpp", null]]);
+});
+
+test("a language switch translates the page without asking for the board again", async () => {
+  setTranslations({ en, ua });
+  setDefaultLanguage("en");
+  try {
+    renderPage();
+    await screen.findByText("Alpha");
+    await act(async () => setLanguage("ua"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(ua.pages.leaderboards.title);
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(getLeaderboard).toHaveBeenCalledTimes(1);
+  } finally {
+    setTranslations({});
+    setDefaultLanguage("en");
+  }
+});
+
+test("a late answer for the previous region does not replace the standings on screen", async () => {
+  const europe = deferred();
+  getLeaderboard.mockImplementation((region) => (
+    region === "pc-eu"
+      ? europe.promise
+      : Promise.resolve({ status: 200, data: { entries: [{ ...sampleEntries[0], name: "KakaoRow" }] } })
+  ));
+  render(
+    <MemoryRouter initialEntries={["/leaderboards"]}>
+      <Link to="/leaderboards?platform=pc-kakao">Open Kakao</Link>
+      <Leaderboard t={t} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("link", { name: "Open Kakao" }));
+  await screen.findByText("KakaoRow");
+
+  await act(async () => {
+    europe.resolve({ status: 200, data: { entries: [{ ...sampleEntries[0], name: "EuropeRow" }] } });
+  });
+
+  expect(screen.getByText("KakaoRow")).toBeInTheDocument();
+  expect(screen.queryByText("EuropeRow")).not.toBeInTheDocument();
+});
+
 test("follows season changes in the URL and returns to the current season", async () => {
   getLeaderboard.mockImplementation((_platform, _mode, requestedSeason) => Promise.resolve({
     status: 200,
@@ -122,7 +192,7 @@ test("follows season changes in the URL and returns to the current season", asyn
   expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "squad-fpp", "s-old");
   fireEvent.click(screen.getByRole("link", { name: "Open current season" }));
   await screen.findByText("Current season row");
-  expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "squad-fpp", "s-current");
+  expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "squad-fpp", null);
 });
 
 test("filters rows by the debounced player search box", async () => {
@@ -141,7 +211,7 @@ test("refetches when the game mode changes", async () => {
   const soloRadio = screen.getByText("solo", { selector: "*" });
   fireEvent.click(soloRadio);
   await waitFor(() => {
-    expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "solo", "s-current");
+    expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "solo", null);
   });
 });
 
@@ -224,7 +294,7 @@ test("re-links rows when the region dropdown switches to KAKAO", async () => {
   fireEvent.click(await screen.findByText("PC · KAKAO"));
 
   await waitFor(() => {
-    expect(getLeaderboard).toHaveBeenLastCalledWith("pc-kakao", "squad-fpp", "s-current");
+    expect(getLeaderboard).toHaveBeenLastCalledWith("pc-kakao", "squad-fpp", null);
   });
   await waitFor(async () => {
     expect(await screen.findByRole("link", { name: "Alpha" })).toHaveAttribute("href", "/player/kakao/Alpha");
