@@ -89,3 +89,31 @@ test("calls PUBG does not count are not charged to the visitor", async () => {
   });
   assert.equal(calls, CALLS_PER_CLIENT * 2 + 6);
 });
+
+// After a 429 every further metered call prolongs the refusals for everybody.
+test("during the pause after a rate limit nothing metered is sent", async () => {
+  let paused = true;
+  const { doRequest, seen } = client({ isPaused: () => paused });
+  for (const url of [PLAYER, SEASONS]) {
+    await assert.rejects(doRequest(url), (e) => e.status === 429 && /Rate Limit/.test(e.message));
+  }
+  assert.equal(calls, 0);
+  assert.equal(seen.rateLimits, 0, "a call that was not sent does not extend the pause");
+
+  await doRequest(MATCH);
+  assert.equal(calls, 1, "match files are not metered");
+
+  paused = false;
+  await doRequest(PLAYER);
+  assert.equal(calls, 2);
+});
+
+test("a refusal caused by the visitor's own share can be told from PUBG's", async () => {
+  const { doRequest } = client();
+  await withClient("a", async () => {
+    for (let i = 0; i < CALLS_PER_CLIENT; i += 1) await doRequest(PLAYER);
+    await assert.rejects(doRequest(PLAYER), (e) => e.ownShare === true);
+  });
+  refuse(429);
+  await assert.rejects(doRequest(PLAYER), (e) => e.ownShare === undefined);
+});

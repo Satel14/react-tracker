@@ -69,6 +69,7 @@ function createParsePlayerRank({
   const { doRequest } = createPubgApiClient({
     apiKey: pubgApiKey,
     onRateLimit: setRateLimited,
+    isPaused: isRateLimited,
   });
 
   const { ensurePlayerName, getCachedPlayerName, setCachedPlayerName } = createPlayerNameService({

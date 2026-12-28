@@ -2,29 +2,32 @@ const { spendCall } = require("./clientBudget");
 
 const REQUEST_TIMEOUT_MS = 10 * 1000;
 
-// PUBG does not count /matches against the key, and the season list is one
-// hourly request made on everybody's behalf.
-const isCharged = (url) => !/\/matches\/|\/seasons$/.test(url);
+// PUBG does not count /matches against the key. It does count the season list,
+// but that is one hourly request made on everybody's behalf.
+const isMetered = (url) => !/\/matches\//.test(url);
+const isCharged = (url) => isMetered(url) && !/\/seasons$/.test(url);
 
 const failure = (message, details) => Object.assign(new Error(message), details);
 
 const unreachable = (cause) =>
   failure("PUBG did not answer. Please try again in a minute.", { unreachable: true, cause });
+const tooMany = (details) => failure("Rate Limit Reached", { status: 429, ...details });
 
 function refusal(response) {
   const { status } = response;
   if (status === 404) return failure("Player not found", { status });
   if (status === 401) return failure("API Key Invalid", { status });
-  if (status === 429) return failure("Rate Limit Reached", { status });
+  if (status === 429) return tooMany();
   return failure(`PUBG API Error: ${response.statusText || status}`, { status });
 }
 
-function createPubgApiClient({ apiKey, onRateLimit, timeoutMs = REQUEST_TIMEOUT_MS }) {
+function createPubgApiClient({ apiKey, onRateLimit, isPaused = () => false, timeoutMs = REQUEST_TIMEOUT_MS }) {
   return {
-    // Rejects with `status` when PUBG refused and `unreachable` when it never
-    // answered.
+    // Rejects with `status` when PUBG refused, `unreachable` when it never
+    // answered and `ownShare` when this visitor has used up theirs.
     async doRequest(url) {
-      if (isCharged(url) && !spendCall()) throw failure("Rate Limit Reached", { status: 429 });
+      if (isMetered(url) && isPaused()) throw tooMany();
+      if (isCharged(url) && !spendCall()) throw tooMany({ ownShare: true });
 
       let response;
       try {
