@@ -4,12 +4,8 @@ const http = require("node:http");
 const express = require("express");
 const bodyParser = require("body-parser");
 
-// express 4.22.2 declares `qs: ~6.15.1`, so it has never been released against
-// the 6.16.0 that closes GHSA-4mjr-xmp4-gh2g and GHSA-x5fp-wj9c-mxmx. An
-// `overrides` entry in package.json hands it that version anyway. This is the
-// guard that makes the override safe: qs is what parses every query string and
-// every urlencoded body this API receives, so a parsing change would land on
-// the request path of every endpoint rather than somewhere we would notice.
+// qs reads every query string this API receives. It arrives through express, so
+// an update there can change parsing on every endpoint at once.
 const request = (app, { path, body }) =>
   new Promise((resolve, reject) => {
     const server = app.listen(0, () => {
@@ -61,8 +57,7 @@ test("urlencoded bodies still parse, nesting included", async () => {
 });
 
 test("query parsing does not pollute Object.prototype", async () => {
-  // qs has shipped prototype-pollution fixes more than once, and an override
-  // that silently reverted one would be worse than the advisory it closed.
+  // qs has shipped prototype-pollution fixes more than once.
   const got = await request(echoApp(), { path: "/echo?__proto__[polluted]=yes" });
   assert.equal({}.polluted, undefined);
   assert.equal(Object.prototype.polluted, undefined);
