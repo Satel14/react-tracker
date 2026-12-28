@@ -431,16 +431,14 @@ test("names the blue zone the same whichever of its two names the game used", ()
 
 test("refuses to invent a name out of an asset it does not recognise", () => {
   // The catch-all that stops the next one of these reaching the feed rather
-  // than waiting for someone to report it. Every real weapon and vehicle
-  // prettifies to three words or fewer -- "Coupe RB", "Motorbike 04", "Uaz C
-  // 01", "Frag Grenade" -- and every game-system object to four or more.
+  // than waiting for someone to report it.
   const { telemetryWeaponName } = require("./weaponMeta");
   assert.equal(telemetryWeaponName("SomeFuture_Internal_Object_Name_Thing_C"), null);
   assert.equal(telemetryWeaponName("None"), null);
   // Not at the cost of the things that do read: guns and vehicles survive.
   assert.equal(telemetryWeaponName("WeapAK47_C"), "AKM");
   assert.equal(telemetryWeaponName("BP_CoupeRB_C"), "Coupe RB");
-  assert.equal(telemetryWeaponName("Uaz_C_01_C"), "Uaz C 01");
+  assert.equal(telemetryWeaponName("Uaz_C_01_C"), "UAZ");
 });
 
 test("a kill whose only named cause is the engine's empty name credits none", () => {
@@ -486,4 +484,18 @@ test("the replay payload carries thrown items and their kinds", () => {
   assert.equal(payload.throwKinds[0].name, "Frag Grenade");
   assert.equal(payload.throwKinds[0].thrown, 1);
   assert.equal(payload.throwKinds[0].damage, 55);
+});
+
+test("a kill at an unknown range says so, and a fall is not a punch", () => {
+  const at = (accountId, name, teamId) => ({ accountId, name, teamId, location: { x: 450000, y: 450000, z: 0 } });
+  const deaths = [
+    telemetry[0],
+    { _T: "LogPlayerKillV2", elapsedTime: 20, killer: null, victim: at("account.foe", "Foe", 2),
+      killerDamageInfo: { damageCauserName: "BlueZone", damageTypeCategory: "Damage_BlueZone", distance: -1 } },
+    { _T: "LogPlayerKillV2", elapsedTime: 30, killer: null, victim: at("account.mate", "Mate", 1),
+      killerDamageInfo: { damageCauserName: "PlayerMale_A_C", damageTypeCategory: "Damage_Instant_Fall", distance: 0 } },
+  ];
+  const [zone, fall] = parseReplayTelemetry(deaths, { matchAttributes, accountId: "account.me" }).kills;
+  assert.equal(zone.dist, null);
+  assert.deepEqual([fall.w, fall.wi, fall.dist], ["Falling", null, null]);
 });

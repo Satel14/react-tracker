@@ -2,6 +2,7 @@ const { getMapMeta } = require("./mapMeta");
 const { aggregateKey, addMatchPoints } = require("./heatmapAggregate");
 const { shardForMatch } = require("./pubgTelemetry");
 const { loadMatchBundle } = require("./matchLoader");
+const { readKill } = require("./killEvent");
 const { readXY, eventTime, isFocalActor } = require("./telemetryUtils");
 const { isRateLimited } = require("./playerRank/state");
 
@@ -59,20 +60,7 @@ function extractHeatmapEvents(telemetry, { matchStartMs = 0, accountId = null, p
 
       if (!meIsKiller && !meIsVictim) continue;
 
-      // The first block that NAMES a weapon, not the first that exists: a
-      // bleed-out ships a present-but-blank killerDamageInfo -- damageCauserName
-      // "None", distance 0 -- and taking it records the kill as an unnamed shot
-      // from zero metres. Same rule as getMatchAnalysis and getMatchReplay.
-      const named = (info) => info?.damageCauserName && !/^none$/i.test(info.damageCauserName);
-      const dmgInfo =
-        [event.killerDamageInfo, event.dBNODamageInfo, event.finishDamageInfo].find(named) || null;
-
-      const weapon = dmgInfo?.damageCauserName || (named(event) ? event.damageCauserName : null);
-
-      const distance =
-        dmgInfo?.distance !== undefined && dmgInfo?.distance !== null
-          ? Math.round(Number(dmgInfo.distance) / 100)
-          : null;
+      const { causer: weapon, distance } = readKill(event);
 
       if (meIsKiller) {
         const loc = readXY(victim?.location);

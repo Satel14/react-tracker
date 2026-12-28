@@ -21,8 +21,7 @@ const DAMAGE_CAPABLE = new Set([
   "Item_Weapon_BluezoneGrenade_C",
 ]);
 
-// What an unnamed throwable is called. weaponMeta names 8 of the 9 kinds seen
-// live; Item_Weapon_CoverStructDropHandFlare_C is the one it does not.
+// What a throwable without a name of its own is called.
 const GENERIC_NAME = "Throwable";
 
 // A dead-centre origin is telemetry's "unknown", not a real map position. Same

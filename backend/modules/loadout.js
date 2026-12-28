@@ -34,9 +34,7 @@ const ARMOUR_SLOTS = ["Headgear", "Vest", "Backpack"];
 const ATTACHMENT_SLOTS = ["Upper", "Muzzle", "Magazine", "Lower", "Stock"];
 
 // Magnification is the one attachment identity that changes how a loadout
-// reads, so sights are named and everything else is its slot. Seven of the
-// eight measured Upper ids are here; DualOptic_4x1x is left out on purpose --
-// its in-game name is unconfirmed, and a generic label beats a guess.
+// reads, so sights are named and everything else is its slot.
 const SIGHTS = [
   [/DotSight_01/, "Red Dot Sight"],
   [/Holosight/, "Holographic Sight"],
@@ -45,6 +43,7 @@ const SIGHTS = [
   [/ACOG_01/, "4x ACOG Scope"],
   [/Scope6x/, "6x Scope"],
   [/CQBSS/, "8x CQBSS Scope"],
+  [/DualOptic_4x1x/, "Hybrid Scope"],
 ];
 
 const timeOf = (ev) => {

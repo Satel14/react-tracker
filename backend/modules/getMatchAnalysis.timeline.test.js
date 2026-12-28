@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { parseTimeline, parseKillFeed } = require("./getMatchAnalysis");
-const { canonicalWeaponKey, readableWeaponName, telemetryWeaponName, weaponCategory } = require("./weaponMeta");
+const { canonicalWeaponKey, readableWeaponName, weaponCategory } = require("./weaponMeta");
 
 // LogPlayerAttack names a gun "Item_Weapon_FooBar_C"; LogPlayerTakeDamage names the
 // SAME gun "WeapFooBar_C". For an unmapped weapon the two prettifiers diverge
@@ -153,8 +153,7 @@ test("parseTimeline drops vehicle and fire-debuff causers from accuracy rows but
   assert.equal(tl.accuracy[0].shots, 1);
   assert.equal(tl.accuracy[0].hits, 1);
   const dealtWeapons = tl.events.filter((e) => e.kind === "dealt").map((e) => e.weapon);
-  assert.ok(dealtWeapons.includes(telemetryWeaponName("Dacia_A_03_v2_Esports_C")));
-  assert.ok(dealtWeapons.includes(telemetryWeaponName("BP_MolotovFireDebuff_C")));
+  assert.deepEqual(dealtWeapons, ["M416", "Dacia", "Molotov"]);
 });
 
 // A thrown grenade fires under its item id but damages under ProjGrenade_C.

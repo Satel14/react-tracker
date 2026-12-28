@@ -131,19 +131,20 @@ test("orders weapons Main, Handgun, Melee", () => {
   assert.deepEqual(out.weapons.map((w) => w.slot), ["Main", "Handgun", "Melee"]);
 });
 
-test("names a curated sight and falls back for an unconfirmed one", () => {
+test("names a known sight and falls back for one it has not heard of", () => {
   const out = buildLoadout([
     equip(10, "Item_Weapon_HK416_C", "Main"),
     attach(11, "Item_Weapon_HK416_C", "Item_Attach_Weapon_Upper_Scope6x_C"),
     equip(12, "Item_Weapon_Kar98k_C", "Main"),
-    // DualOptic_4x1x is a real measured id whose in-game name is unconfirmed,
-    // so it must render generically rather than as a guess.
-    attach(13, "Item_Weapon_Kar98k_C", "Item_Attach_Weapon_Upper_DualOptic_4x1x_C"),
+    attach(13, "Item_Weapon_Kar98k_C", "Item_Attach_Weapon_Upper_NextPatchScope_C"),
+    equip(14, "Item_Weapon_Mini14_C", "Main"),
+    attach(15, "Item_Weapon_Mini14_C", "Item_Attach_Weapon_Upper_DualOptic_4x1x_C"),
     died(20),
   ], { accountId: "account.me" });
 
   assert.deepEqual(out.weapons[0].attachments, [{ slot: "Upper", name: "6x Scope" }]);
   assert.deepEqual(out.weapons[1].attachments, [{ slot: "Upper", name: null }]);
+  assert.deepEqual(out.weapons[2].attachments, [{ slot: "Upper", name: "Hybrid Scope" }]);
 });
 
 test("derives every attachment slot from the id and orders them for reading", () => {

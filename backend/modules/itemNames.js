@@ -21,6 +21,7 @@ const ITEM_NAMES = Object.freeze({
   Item_Bluechip_C: "Blue Chip",
   Item_EmergencyPickup_C: "Emergency Pickup",
   Item_JerryCan_C: "Jerrycan",
+  Item_Tiger_SelfRevive_C: "Self AED",
 });
 
 // The type segments an id may carry between "Item_" and the name itself. Dropped

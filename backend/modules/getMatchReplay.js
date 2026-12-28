@@ -6,6 +6,7 @@ const { encodePositions } = require("./replay/positions");
 const { extractFlight } = require("./replay/flight");
 const { extractLandings } = require("./replay/landings");
 const { extractKnocks } = require("./replay/knocks");
+const { readKill } = require("./killEvent");
 const { telemetryWeaponName } = require("./weaponMeta");
 const { weaponIcon, weaponIconKey } = require("./replay/weaponIcon");
 const { extractShots } = require("./replay/shots");
@@ -123,49 +124,27 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
     }
 
     if (type === "LogPlayerKillV2") {
-      const victim = ev.victim;
-      const killer = ev.killer || ev.finisher || ev.dBNOMaker || null;
+      const { killer, victim, causer, damageType, reason, distance } = readKill(ev);
       const t = clock.timeOf(ev);
       if (t === null) continue;
       if (victim?.accountId) deathTime.set(victim.accountId, t);
       const vxy = readXY(victim?.location);
       if (!vxy) continue;
       const kxy = readXY(killer?.location);
-      // Resolved the way getMatchAnalysis resolves it, and prettified here
-      // rather than on the client: the frontend has no copy of the weapon
-      // table, and "WeapAUG_C" is not a thing to show a reader. A death the
-      // zone or a fall caused has no killer, and then this names what did it --
-      // the same field, because that is the line the game writes too.
-      // The first block that NAMES a cause, not the first that exists: a
-      // bleed-out ships a present-but-blank killerDamageInfo, and taking
-      // it leaves the kill with no cause at all. Knock before finish,
-      // because on a bleed-out the finish names the pawn that stopped
-      // ticking while the knock names the grenade -- and the grenade is
-      // what the game writes on that line.
-      // "None" is the engine's word for an unset name. It is a non-empty
-      // string, so it counted as a named cause and beat the block that named
-      // the gun that actually did it.
-      const named = (d) => d && d.damageCauserName && !/^none$/i.test(d.damageCauserName);
-      const infos = [ev.killerDamageInfo, ev.dBNODamageInfo, ev.finishDamageInfo];
-      const dmg = infos.find(named) || {};
-      const own = named(ev) ? ev.damageCauserName : null;
-      const causer = dmg.damageCauserName || own;
-      const range = Number(dmg.distance);
       kills.push({
         t,
-        w: causer ? telemetryWeaponName(causer) : null,
+        // Named here rather than on the client, which has no copy of the table. A
+        // death the zone or a fall caused has no killer, and this names what did it.
+        w: causer ? telemetryWeaponName(causer, damageType) : null,
         // Which silhouette the feed draws. Null for the zone and a fall,
         // where the game draws none either.
-        wi: weaponIcon(causer),
+        wi: weaponIcon(causer, damageType),
         // The game's own icon for that exact gun. Null where PUBG has
         // none -- a removed gun, a vehicle, the zone -- and wi carries
         // the drawn class silhouette for those.
         wk: weaponIconKey(causer),
-        // Centimetres in the telemetry, metres everywhere this project shows a
-        // distance. Absent rather than 0 when the event carries none: a kill at
-        // an unknown range is not a kill at point-blank.
-        dist: Number.isFinite(range) ? Math.round(range / 100) : null,
-        r: dmg.damageReason || null,
+        dist: distance,
+        r: reason,
         killer: killer?.name || null,
         victim: victim?.name || null,
         killerAccountId: killer?.accountId || null,

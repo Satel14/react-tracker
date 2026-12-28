@@ -240,3 +240,23 @@ test("a kill feed row reads through a blank damage block, like the replay does",
   assert.equal(row.weapon, "AUG");
   assert.equal(row.distance, 50);
 });
+
+test("a kill feed row never shows a negative or invented distance", () => {
+  const row = (killer, killerDamageInfo) => parseKillFeed([
+    { _T: "LogPlayerKillV2", elapsedTime: 10, killer, victim: { accountId: "account.foe", name: "Foe" }, killerDamageInfo },
+  ], {})[0];
+  const me = { accountId: "account.me", name: "Me" };
+  assert.equal(row(null, { damageCauserName: "BlueZone", distance: -1 }).distance, null);
+  assert.equal(row(null, { damageCauserName: "BlueZone", distance: 0 }).distance, null);
+  assert.equal(row(me, { damageCauserName: "WeapAUG_C", distance: -1 }).distance, null);
+  assert.equal(row(me, { damageCauserName: "WeapAUG_C", distance: 30 }).distance, 0);
+});
+
+test("a roadkill names the car, and a fall is not a punch", () => {
+  const row = (killerDamageInfo) => parseKillFeed([
+    { _T: "LogPlayerKillV2", elapsedTime: 10, killer: null, victim: { accountId: "account.foe", name: "Foe" }, killerDamageInfo },
+  ], {})[0];
+  assert.equal(row({ damageCauserName: "Dacia_A_04_v2_C", damageTypeCategory: "Damage_VehicleHit", distance: 600 }).weapon, "Dacia");
+  assert.equal(row({ damageCauserName: "PlayerMale_A_C", damageTypeCategory: "Damage_Instant_Fall" }).weapon, "Falling");
+  assert.equal(row({ damageCauserName: "None" }).weapon, null);
+});
