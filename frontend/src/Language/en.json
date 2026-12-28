@@ -306,10 +306,12 @@
       "refresh": "Refresh",
       "showing": "Showing {count} of {total}",
       "updated": "Updated {time}",
+      "stale": "This is an older copy: PUBG is not answering right now.",
       "compare": "Compare ({count})",
       "compareLimit": "You can compare up to {max} players",
       "empty": "No leaderboard data for this season and mode.",
-      "error": "Could not load the leaderboard. Please try again.",
+      "noMatch": "No player with this name on this board.",
+      "error": "Could not load the leaderboard. Please try again in a minute.",
       "loading": "Loading leaderboard…",
       "ranksLink": "What do these tiers actually mean?",
       "about": {

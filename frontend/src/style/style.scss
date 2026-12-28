@@ -7337,8 +7337,13 @@ body {
     color: var(--text-muted);
   }
 
-  &__count {
+  &__count,
+  &__stale {
     color: var(--text);
+  }
+
+  &__error {
+    margin-bottom: 14px;
   }
 
   &__compare-btn {
@@ -7920,7 +7925,7 @@ body {
   --lb-meta-h: 15px;
 
   &__filters--reserved { min-height: var(--lb-filters-h); }
-  &__meta--reserved { min-height: var(--lb-meta-h); }
+  &__meta { min-height: var(--lb-meta-h); }
 
   // Striped rather than blank: a 2,950px hole reads as a broken page, and the
   // stripes land on the same rhythm the rows will. --lb-rows comes from

@@ -111,6 +111,125 @@ const deferred = () => {
   return { promise, resolve };
 };
 
+// Renders with a real dictionary, for the cases that are about the words.
+const renderIn = async (lang, run) => {
+  setTranslations({ en, ua });
+  setDefaultLanguage("en");
+  setLanguage(lang);
+  window.localStorage.setItem("lang", lang);
+  try {
+    await run(renderPage());
+  } finally {
+    window.localStorage.clear();
+    setTranslations({});
+    setDefaultLanguage("en");
+    vi.useRealTimers();
+  }
+};
+
+const boardAnswer = (extra = {}) => ({ status: 200, data: { entries: sampleEntries, ...extra } });
+const meta = (container) => container.querySelector(".leaderboard-page__meta");
+
+describe("the time beside the standings", () => {
+  const NOON = new Date(2026, 11, 29, 12, 0);
+  const at = (...parts) => new Date(...parts).getTime();
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test("is when the copy was fetched, not when it reached the browser", async () => {
+    getLeaderboard.mockResolvedValue(boardAnswer({ fetchedAt: at(2026, 11, 29, 10, 5) }));
+    await renderIn("en", async ({ container }) => {
+      await screen.findByText("Alpha");
+      expect(meta(container)).toHaveTextContent(/^Showing 2 of 2Updated 10:05 AM$/);
+    });
+  });
+
+  test.each([
+    ["en", /Updated Dec 28, 10:05 AM$/],
+    ["ua", /Оновлено 28 груд\., 10:05$/],
+  ])("carries a date when the copy is from another day (%s)", async (lang, expected) => {
+    getLeaderboard.mockResolvedValue(boardAnswer({ fetchedAt: at(2026, 11, 28, 10, 5) }));
+    await renderIn(lang, async ({ container }) => {
+      await screen.findByText("Alpha");
+      expect(meta(container)).toHaveTextContent(expected);
+    });
+  });
+
+  test("comes with a word when an older copy stands in for a new one", async () => {
+    getLeaderboard.mockResolvedValue(boardAnswer({ fetchedAt: at(2026, 11, 26, 10, 5), stale: true }));
+    await renderIn("en", async ({ container }) => {
+      await screen.findByText("Alpha");
+      expect(meta(container)).toHaveTextContent(`Updated Dec 26, 10:05 AM${en.pages.leaderboards.stale}`);
+    });
+  });
+
+  test("is left out when the server does not say it", async () => {
+    await renderIn("en", async ({ container }) => {
+      await screen.findByText("Alpha");
+      expect(meta(container)).toHaveTextContent(/^Showing 2 of 2$/);
+    });
+  });
+});
+
+describe("a board that did not load", () => {
+  test("shows the error and nothing that reads like an empty board", async () => {
+    getLeaderboard.mockResolvedValue({ status: 200, message: "Rate Limit Reached", code: "rate_limited" });
+    const { container } = renderPage();
+    expect(await screen.findByText("pages.leaderboards.error")).toBeInTheDocument();
+    expect(screen.queryByText("pages.leaderboards.empty")).not.toBeInTheDocument();
+    expect(container.querySelector(".ant-table")).toBeNull();
+    expect(meta(container)).toHaveTextContent(/^$/);
+  });
+
+  test("is an error when the answer holds no standings at all", async () => {
+    getLeaderboard.mockResolvedValue({ status: 200 });
+    renderPage();
+    expect(await screen.findByText("pages.leaderboards.error")).toBeInTheDocument();
+  });
+
+  test("is an empty board when PUBG has none for this season and mode", async () => {
+    getLeaderboard.mockResolvedValue({ status: 200, message: "Not found", code: "not_found" });
+    renderPage();
+    expect(await screen.findByText("pages.leaderboards.empty")).toBeInTheDocument();
+    expect(screen.queryByText("pages.leaderboards.error")).not.toBeInTheDocument();
+  });
+
+  test("a refresh keeps the standings on screen, also when it fails", async () => {
+    const again = deferred();
+    getLeaderboard.mockResolvedValueOnce(boardAnswer()).mockReturnValueOnce(again.promise);
+    const { container } = renderPage();
+    await screen.findByText("Alpha");
+    fireEvent.click(screen.getByRole("button", { name: "pages.leaderboards.refresh" }));
+    await waitFor(() => expect(getLeaderboard).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(container.querySelector(".skeleton--cell")).toBeNull();
+
+    await act(async () => again.resolve({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }));
+    expect(screen.getByText("pages.leaderboards.error")).toBeInTheDocument();
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  test("a failed switch of region does not leave the old region's rows", async () => {
+    getLeaderboard.mockImplementation((region) => (
+      region === "pc-eu" ? Promise.resolve(boardAnswer()) : Promise.reject(new Error("Failed to fetch"))
+    ));
+    render(
+      <MemoryRouter initialEntries={["/leaderboards"]}>
+        <Link to="/leaderboards?platform=pc-kakao">Open Kakao</Link>
+        <Leaderboard t={t} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Alpha");
+    fireEvent.click(screen.getByRole("link", { name: "Open Kakao" }));
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(await screen.findByText("pages.leaderboards.error")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+  });
+});
+
 test("asks for a board once, even when the season list arrives after it", async () => {
   const seasons = deferred();
   getSeasons.mockReturnValue(seasons.promise);
@@ -203,6 +322,14 @@ test("filters rows by the debounced player search box", async () => {
     expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
   });
   expect(screen.getByText("Alpha")).toBeInTheDocument();
+});
+
+test("a search without a match says so instead of calling the board empty", async () => {
+  renderPage();
+  await screen.findByText("Alpha");
+  fireEvent.change(screen.getByPlaceholderText("pages.leaderboards.search"), { target: { value: "zulu" } });
+  expect(await screen.findByText("pages.leaderboards.noMatch")).toBeInTheDocument();
+  expect(screen.queryByText("pages.leaderboards.empty")).not.toBeInTheDocument();
 });
 
 test("refetches when the game mode changes", async () => {

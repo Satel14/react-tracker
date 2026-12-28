@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
+import { getCurrentLocale } from "../helpers/locale";
 import { LeaderboardHeading, LeaderboardIntro } from "../component/leaderboard/LeaderboardIntro";
 import LeaderboardSkeleton from "../component/skeletons/LeaderboardSkeleton";
 import { PAGE_SIZE } from "../component/leaderboard/leaderboardLayout";
@@ -31,6 +32,15 @@ const pct = (ratio) => `${(Number(ratio || 0) * 100).toFixed(1)}%`;
 const round = (n) => Math.round(Number(n || 0));
 const dec1 = (n) => Number(n || 0).toFixed(1);
 
+const NO_ENTRIES = [];
+
+const fetchedLabel = (ms) => {
+  const date = new Date(ms);
+  const clock = { hour: "2-digit", minute: "2-digit" };
+  const isToday = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString(getCurrentLocale(), isToday ? clock : { day: "numeric", month: "short", ...clock });
+};
+
 const Leaderboard = ({ t }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -41,15 +51,17 @@ const Leaderboard = ({ t }) => {
   const [seasons, setSeasons] = useState([]);
   const [currentSeasonId, setCurrentSeasonId] = useState(null);
   const season = seasonParam || currentSeasonId;
-  const [entries, setEntries] = useState([]);
-  // True from the first render, not from the effect that follows it. The page
-  // always fetches on mount, so starting at false meant one painted frame of an
-  // empty table -- about 100px where 2,950px of standings belong -- and the
-  // explainer below it jumped from 602px to 3,500px. That single frame was the
-  // whole of this page's remaining 0.23 CLS.
+  // Kept with the selection they answer for: rows never stand under another
+  // region's selectors, and a refresh leaves them on screen until it is done.
+  // Until there is an answer the skeleton stands in, from the first render on,
+  // or everything below the table jumps.
+  const boardKey = [platform, gameMode, seasonParam || ""].join("|");
+  const [board, setBoard] = useState(null);
+  const [failedKey, setFailedKey] = useState(null);
+  const shown = board?.key === boardKey ? board : null;
+  const failed = failedKey === boardKey;
+  const entries = shown ? shown.entries : NO_ENTRIES;
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState(null);
   const [searchInput, setSearchInput] = useState("");
   const [nameFilter, setNameFilter] = useState("");
   const [selected, setSelected] = useState([]);
@@ -97,23 +109,20 @@ const Leaderboard = ({ t }) => {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setError(false);
+    setFailedKey(null);
     getLeaderboard(platform, gameMode, seasonParam)
       .then((res) => {
         if (cancelled) return;
-        if (res?.data?.entries) {
-          setEntries(res.data.entries);
-          setUpdatedAt(new Date());
+        // PUBG has no such board: that is an empty one, not a failure.
+        const rows = res?.data?.entries || (res?.code === "not_found" ? NO_ENTRIES : null);
+        if (rows) {
+          setBoard({ key: boardKey, entries: rows, fetchedAt: res.data?.fetchedAt, stale: res.data?.stale });
         } else {
-          setEntries([]);
-          if (res?.message) setError(true);
+          setFailedKey(boardKey);
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          setEntries([]);
-          setError(true);
-        }
+        if (!cancelled) setFailedKey(boardKey);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -121,7 +130,7 @@ const Leaderboard = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [platform, gameMode, seasonParam, reloadToken]);
+  }, [platform, gameMode, seasonParam, boardKey, reloadToken]);
 
   // Clear selection when the dataset changes.
   useEffect(() => {
@@ -268,13 +277,18 @@ const Leaderboard = ({ t }) => {
       </div>
 
       <div className="leaderboard-page__meta">
-        <span className="leaderboard-page__count">
-          {t("pages.leaderboards.showing", { count: filtered.length, total: entries.length })}
-        </span>
-        {updatedAt ? (
-          <span className="leaderboard-page__updated">
-            {t("pages.leaderboards.updated", { time: updatedAt.toLocaleTimeString() })}
+        {entries.length ? (
+          <span className="leaderboard-page__count">
+            {t("pages.leaderboards.showing", { count: filtered.length, total: entries.length })}
           </span>
+        ) : null}
+        {shown?.fetchedAt ? (
+          <span className="leaderboard-page__updated">
+            {t("pages.leaderboards.updated", { time: fetchedLabel(shown.fetchedAt) })}
+          </span>
+        ) : null}
+        {shown?.stale ? (
+          <span className="leaderboard-page__stale">{t("pages.leaderboards.stale")}</span>
         ) : null}
         {selected.length >= 2 ? (
           <Button
@@ -289,11 +303,15 @@ const Leaderboard = ({ t }) => {
         ) : null}
       </div>
 
-      {error ? <Alert type="error" message={t("pages.leaderboards.error")} showIcon /> : null}
+      {failed ? (
+        <Alert className="leaderboard-page__error" type="error" message={t("pages.leaderboards.error")} showIcon />
+      ) : null}
 
-      {loading ? (
+      {!shown && !failed ? (
         <LeaderboardSkeleton label={t("pages.leaderboards.loading")} columns={columns} rows={PAGE_SIZE} />
-      ) : (
+      ) : null}
+
+      {shown ? (
         <Table
           className="leaderboard-page__table"
           rowKey={rowKeyOf}
@@ -301,11 +319,11 @@ const Leaderboard = ({ t }) => {
           columns={columns}
           dataSource={filtered}
           pagination={{ pageSize: PAGE_SIZE, showSizeChanger: false }}
-          locale={{ emptyText: t("pages.leaderboards.empty") }}
+          locale={{ emptyText: t(entries.length ? "pages.leaderboards.noMatch" : "pages.leaderboards.empty") }}
           scroll={{ x: 720 }}
           size="middle"
         />
-      )}
+      ) : null}
 
       {/* Below the standings, and the same component the build writes into the
           static file. Until it existed this page carried 43 crawlable words and
