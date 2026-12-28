@@ -19,7 +19,7 @@ import {
   QuestionCircleOutlined,
   HomeOutlined,
 } from "@ant-design/icons";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { getPlayerData, getPlayerReports, getPlayerExtras } from "../api/player";
 import { resolveAbsoluteApiUrl } from "../api/config";
 import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from "../cookie/store";
@@ -425,8 +425,11 @@ function reportsReducer(state, action) {
   }
 }
 
+// The open tab lives in the address: Back from a match returns to the list the
+// match was opened from, and a link can point at a tab. The first is the default.
+const TAB_KEYS = ["overview", "season", "modes", "charts", "matches", "maps", "weapons", "squad", "reports"];
+
 const INITIAL_SESSION = {
-  activeTabKey: "overview",
   isFavorited: false,
   favoriteLoading: false,
 };
@@ -438,7 +441,6 @@ const REFRESH_ON_RETURN_MS = 60 * 1000;
 function sessionReducer(state, action) {
   switch (action.type) {
     case "reset": return INITIAL_SESSION;
-    case "setTab": return { ...state, activeTabKey: action.key };
     case "setFavorited": return { ...state, isFavorited: action.value };
     case "favoriteStart": return { ...state, favoriteLoading: true };
     case "favoriteEnd": return { ...state, favoriteLoading: false };
@@ -449,6 +451,15 @@ function sessionReducer(state, action) {
 const PlayerPage = ({ t }) => {
   const { platform, gameId } = useParams();
   const navigate = useNavigate();
+  const [search, setSearch] = useSearchParams();
+  const activeTabKey = TAB_KEYS.includes(search.get("tab")) ? search.get("tab") : TAB_KEYS[0];
+  // Replaced, not pushed: nine tabs would bury the page the visitor came from.
+  const showTab = (key) => {
+    const params = new URLSearchParams(search);
+    if (key === TAB_KEYS[0]) params.delete("tab");
+    else params.set("tab", key);
+    setSearch(params, { replace: true });
+  };
   // On from the first render, or the page paints an empty frame before the
   // effect that starts the lookup has run.
   // oxlint-disable-next-line react-doctor/rerender-state-only-in-handlers
@@ -458,7 +469,7 @@ const PlayerPage = ({ t }) => {
   const [reports, reportsDispatch] = useReducer(reportsReducer, INITIAL_REPORTS);
   const { status: reportsStatus, data: reportsData, filter: reportsFilter } = reports;
   const [session, sessionDispatch] = useReducer(sessionReducer, INITIAL_SESSION);
-  const { activeTabKey, isFavorited, favoriteLoading } = session;
+  const { isFavorited, favoriteLoading } = session;
   const reportsRequestRef = useRef(null);
   const dataRequestRef = useRef(null);
   const lastFetchAtRef = useRef(0);
@@ -1817,7 +1828,7 @@ const PlayerPage = ({ t }) => {
         hasRecentMatches={matchItems.length > 0}
       />
 
-      <Tabs className="player-tabs" activeKey={activeTabKey} onChange={(key) => sessionDispatch({ type: "setTab", key })} items={tabItems} />
+      <Tabs className="player-tabs" activeKey={activeTabKey} onChange={showTab} items={tabItems} />
     </div>
   );
 };
