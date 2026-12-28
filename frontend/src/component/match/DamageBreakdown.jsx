@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import EmptyState from "../EmptyState";
 
 const REGIONS = ["HeadShot", "TorsoShot", "ArmShot", "LegShot", "PelvisShot"];
@@ -201,4 +201,4 @@ const DamageBreakdown = ({ damage, meds, throws, environment, focalPresent, t })
   );
 };
 
-export default DamageBreakdown;
+export default memo(DamageBreakdown);

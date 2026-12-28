@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { Segmented } from "antd";
 import { formatClock as fmt } from "../../helpers/formatClock";
 import EmptyState from "../EmptyState";
@@ -89,4 +89,4 @@ const CombatTimeline = ({ timeline, focalPresent, t }) => {
   );
 };
 
-export default CombatTimeline;
+export default memo(CombatTimeline);

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { Segmented, Slider } from "antd";
 import KillMap from "./KillMap";
 import KillFeed from "./KillFeed";
@@ -75,4 +75,4 @@ const KillsPane = ({ kills = [], rawMapName, duration = 0, platform, t }) => {
   );
 };
 
-export default KillsPane;
+export default memo(KillsPane);
