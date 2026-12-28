@@ -40,7 +40,7 @@
         "playerPage": {
           "heading": "What a player page shows",
           "p1": "The season view carries K/D, win rate, average damage, longest kill, headshot percentage, top 10 finishes and time played, split by game mode. Beside it sits the ranked picture: current RP, the tier that RP puts the player in, and where that stands against everyone else on the ladder.",
-          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival and weapon mastery, the clan and the Steam avatar load beside all of it."
+          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival and weapon mastery and the clan load beside all of it."
         },
         "ranked": {
           "heading": "Ranked, RP and where you stand",
@@ -691,7 +691,7 @@
         },
         "avatar": {
           "q": "Why is there no avatar on a profile?",
-          "a": "Avatars come from Steam rather than from PUBG, so they exist only for Steam accounts whose profile is public. When Steam cannot be reached or the profile is private, the page falls back to a placeholder. It says nothing about the account or its statistics."
+          "a": "PUBG’s data has no player pictures in it, and it does not say which Steam account belongs to whom, so there is no photo to show. In lists of players you see a drawn picture with the first two letters of the nickname instead. Privacy settings on Steam have nothing to do with it."
         },
         "reports": {
           "q": "What is the PUBG Report tab?",
