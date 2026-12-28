@@ -133,13 +133,44 @@ const SELECT_LATEST_SEASON_SQL = `
   LIMIT 1
 `;
 
-// Cheap enough to run before every collection: EXISTS stops at the first row
-// and the window index already leads with (shard, season_id, window_date).
-const SELECT_COLLECTED_SQL = `
-  SELECT EXISTS (
-    SELECT 1 FROM tier_census_observations
-    WHERE shard = $1 AND season_id = $2 AND window_date = $3
-  ) AS collected
+// Nothing on a day not started, a couple of hundred ids on a day fully read.
+const SELECT_LOBBIES_SQL = `
+  SELECT DISTINCT match_id
+  FROM tier_census_observations
+  WHERE shard = $1 AND season_id = $2 AND window_date = $3
+`;
+
+// The days the collector is done with. The observations cannot say it: a run
+// cut short leaves rows too. A refused day is one whose sample did not fit the
+// season it was filed under, so it is closed for that season only.
+const CREATE_DAYS_SQL = `
+  CREATE TABLE IF NOT EXISTS tier_census_days (
+    shard       TEXT    NOT NULL,
+    window_date DATE    NOT NULL,
+    season_id   TEXT    NOT NULL,
+    refused     BOOLEAN NOT NULL,
+    lobbies     INTEGER NOT NULL,
+    closed_at   BIGINT  NOT NULL,
+    PRIMARY KEY (shard, window_date, season_id)
+  )
+`;
+
+// Deleting a finished day's rows by hand opens the day again.
+const SELECT_CLOSED_DAYS_SQL = `
+  SELECT d.window_date::text AS window_date, d.season_id, d.refused
+  FROM tier_census_days d
+  WHERE d.shard = $1 AND d.window_date = ANY($2::date[])
+    AND (d.refused OR EXISTS (
+      SELECT 1 FROM tier_census_observations o
+      WHERE o.shard = d.shard AND o.season_id = d.season_id AND o.window_date = d.window_date
+    ))
+`;
+
+const CLOSE_DAY_SQL = `
+  INSERT INTO tier_census_days (shard, window_date, season_id, refused, lobbies, closed_at)
+  VALUES ($1, $2, $3, $4, $5, $6)
+  ON CONFLICT (shard, window_date, season_id) DO UPDATE
+  SET refused = EXCLUDED.refused, lobbies = EXCLUDED.lobbies, closed_at = EXCLUDED.closed_at
 `;
 
 // The rank points behind a standing. Same shape as the tier window -- one row
@@ -249,9 +280,7 @@ function ensureTable() {
       // EXISTS checks ownership first and takes an AccessExclusiveLock even when
       // the column is already there -- so it can fail where the two statements
       // above cannot. What it costs when it does is one column on a legacy
-      // table; chained under the shared catch it cost every census read, and
-      // made isWindowCollected answer "not collected" and re-spend ~1900
-      // metered PUBG calls on a day already in the store.
+      // table; chained under the shared catch it cost every census read.
       .then(() =>
         getPool()
           .query(ADD_GAME_MODE_SQL)
@@ -290,6 +319,22 @@ function ensureTable() {
       });
   }
   return ensureTablePromise;
+}
+
+let ensureDaysPromise = null;
+
+// Apart from ensureTable, so that a ledger the database will not create costs a
+// few repeated checks and never the rows or the pages.
+function ensureDays() {
+  if (!ensureDaysPromise) {
+    ensureDaysPromise = getPool()
+      .query(CREATE_DAYS_SQL)
+      .catch((error) => {
+        ensureDaysPromise = null;
+        throw error;
+      });
+  }
+  return ensureDaysPromise;
 }
 
 async function recordObservations(observations) {
@@ -338,17 +383,50 @@ async function readWindow({ shard, seasonId, days }) {
   }
 }
 
-async function isWindowCollected({ shard, seasonId, windowDate }) {
-  if (!isConfigured() || !windowDate) return false;
+// The three below fail towards collecting. Reading a lobby twice costs quota;
+// skipping a day we do not have loses it for good.
+async function readLobbyIds({ shard, seasonId, windowDate }) {
+  if (!isConfigured() || !windowDate) return [];
   try {
     await ensureTable();
-    const result = await getPool().query(SELECT_COLLECTED_SQL, [shard, seasonId, windowDate]);
+    const result = await getPool().query(SELECT_LOBBIES_SQL, [shard, seasonId, windowDate]);
     recordDbOk("census");
-    return Boolean(result?.rows?.[0]?.collected);
+    return (result?.rows ?? []).map((row) => row.match_id);
   } catch (error) {
-    // Fail towards collecting. Reading a day twice costs quota; skipping one we
-    // do not have loses it until the window rolls past.
-    console.log(`[census] could not check whether ${windowDate} is collected: ${error.message}`);
+    console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function readClosedDays({ shard, days }) {
+  if (!isConfigured()) return [];
+  try {
+    await ensureTable();
+    await ensureDays();
+    const result = await getPool().query(SELECT_CLOSED_DAYS_SQL, [shard, days]);
+    recordDbOk("census");
+    return (result?.rows ?? []).map((row) => ({
+      windowDate: row.window_date,
+      seasonId: row.season_id,
+      refused: row.refused,
+    }));
+  } catch (error) {
+    console.log(`[census] could not read which days are finished: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function closeDay({ shard, seasonId, windowDate, lobbies, refused = false }) {
+  if (!isConfigured()) return false;
+  try {
+    await ensureDays();
+    await getPool().query(CLOSE_DAY_SQL, [shard, windowDate, seasonId, refused, lobbies, Date.now()]);
+    recordDbOk("census");
+    return true;
+  } catch (error) {
+    console.log(`[census] could not record ${windowDate} as finished: ${error.message}`);
     recordDbError("census", error.message);
     return false;
   }
@@ -410,6 +488,7 @@ async function readCoverage({ shard, seasonId, days }) {
 
 function __resetTierCensusStore() {
   ensureTablePromise = null;
+  ensureDaysPromise = null;
   hasMatchStats = false;
 }
 
@@ -417,7 +496,9 @@ module.exports = {
   recordObservations,
   readWindow,
   readCoverage,
-  isWindowCollected,
+  readLobbyIds,
+  readClosedDays,
+  closeDay,
   readLatestSeason,
   readRankPoints,
   __resetTierCensusStore,

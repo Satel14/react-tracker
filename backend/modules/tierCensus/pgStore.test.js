@@ -6,7 +6,9 @@ const {
   recordObservations,
   readWindow,
   readCoverage,
-  isWindowCollected,
+  readLobbyIds,
+  readClosedDays,
+  closeDay,
   readLatestSeason,
   readRankPoints,
   __resetTierCensusStore,
@@ -205,49 +207,99 @@ test("coverage uses the same window rule as the data it describes", async () => 
   assert.match(select.text, /SELECT MAX\(window_date\)/);
 });
 
-// --- has this day already been collected? ---
+// --- how far a day has got ---
 //
-// A run over a day already in the table can only add players from lobbies it
-// already drew. The guard is what turns that hour of quota into a fresh day.
+// One stored row used to mark a day as finished, so a run cut short by a deploy
+// or an outage locked the day half read. What counts now is which lobbies have
+// rows, and a ledger row says when the collector is done with a day.
 
-test("reports a window that already has rows as collected", async () => {
-  const pool = fakePool(() => ({ rows: [{ collected: true }] }));
+const DAY = { shard: "steam", seasonId: "s", windowDate: "2026-08-30" };
+
+test("names the lobbies of a day that already have rows", async () => {
+  const pool = fakePool((text) => (/DISTINCT match_id/.test(text) ? { rows: [{ match_id: "m1" }, { match_id: "m2" }] } : { rows: [] }));
   __setPool(pool);
 
-  assert.equal(
-    await isWindowCollected({ shard: "steam", seasonId: "s", windowDate: "2026-08-30" }),
-    true,
-  );
-  const asked = pool.calls.find(
-    (c) => /tier_census_observations/.test(c.text) && !/CREATE|ALTER|information_schema/.test(c.text),
-  );
-  assert.ok(asked, "no question was asked");
+  assert.deepEqual(await readLobbyIds(DAY), ["m1", "m2"]);
+  const asked = pool.calls.find((c) => /DISTINCT match_id/.test(c.text));
   assert.deepEqual(asked.params, ["steam", "s", "2026-08-30"]);
 });
 
-test("reports an untouched window as not collected", async () => {
-  __setPool(fakePool(() => ({ rows: [{ collected: false }] })));
-  assert.equal(
-    await isWindowCollected({ shard: "steam", seasonId: "s", windowDate: "2026-09-01" }),
-    false,
-  );
-});
-
-// Every path here fails towards collecting. Reading a day twice costs quota;
-// skipping a day we do not have loses it until the window rolls past.
-test("reports nothing collected when there is no database", async () => {
-  assert.equal(
-    await isWindowCollected({ shard: "steam", seasonId: "s", windowDate: "2026-08-30" }),
-    false,
-  );
-});
-
-test("reports nothing collected when the query fails", async () => {
+// Every path here fails towards collecting. Reading a lobby twice costs quota;
+// skipping a day we do not have loses it for good.
+test("names no lobbies without a database or an answer", async () => {
+  assert.deepEqual(await readLobbyIds(DAY), []);
   __setPool(fakePool(() => { throw new Error("connection terminated unexpectedly"); }));
-  assert.equal(
-    await isWindowCollected({ shard: "steam", seasonId: "s", windowDate: "2026-08-30" }),
-    false,
+  assert.deepEqual(await readLobbyIds(DAY), []);
+});
+
+test("reads the closed days of a range, with the season each was filed under", async () => {
+  const pool = fakePool((text) =>
+    /FROM tier_census_days/.test(text) ? { rows: [{ window_date: "2026-08-30", season_id: "s", refused: false }] } : { rows: [] },
   );
+  __setPool(pool);
+
+  assert.deepEqual(await readClosedDays({ shard: "steam", days: ["2026-08-29", "2026-08-30"] }), [
+    { windowDate: "2026-08-30", seasonId: "s", refused: false },
+  ]);
+  const asked = pool.calls.find((c) => /FROM tier_census_days/.test(c.text));
+  assert.deepEqual(asked.params, ["steam", ["2026-08-29", "2026-08-30"]]);
+  // Mislabelled days have been deleted by hand twice. A ledger row left behind
+  // must not keep such a day closed.
+  assert.match(asked.text, /EXISTS \(\s*SELECT 1 FROM tier_census_observations/);
+});
+
+test("creates the ledger before it is first read or written", async () => {
+  for (const use of [() => readClosedDays({ shard: "steam", days: ["2026-08-30"] }), () => closeDay({ ...DAY, lobbies: 126 })]) {
+    const pool = fakePool();
+    __setPool(pool);
+    await use();
+    const texts = pool.calls.map((c) => c.text);
+    const created = texts.findIndex((text) => /CREATE TABLE IF NOT EXISTS tier_census_days/.test(text));
+    const used = texts.findIndex((text) => /(FROM|INTO) tier_census_days/.test(text));
+    assert.ok(created >= 0 && created < used, "the ledger was used before it existed");
+    __resetTierCensusStore();
+  }
+});
+
+test("writes one ledger row for a finished day", async () => {
+  const pool = fakePool();
+  __setPool(pool);
+
+  assert.equal(await closeDay({ ...DAY, lobbies: 126 }), true);
+  const insert = pool.calls.find((c) => /INSERT INTO tier_census_days/.test(c.text));
+  assert.deepEqual(insert.params.slice(0, 5), ["steam", "2026-08-30", "s", false, 126]);
+});
+
+// The ledger only saves work. A database that will not create it still has to
+// store the night's rows and answer /ranks.
+test("a ledger that cannot be created costs nothing but itself", async () => {
+  __setPool(fakePool((text) => {
+    if (/tier_census_days/.test(text)) throw new Error("permission denied for schema public");
+    return { rows: [], rowCount: 1 };
+  }));
+
+  assert.deepEqual(await readClosedDays({ shard: "steam", days: ["2026-08-30"] }), []);
+  assert.equal(await closeDay({ ...DAY, lobbies: 126 }), false);
+  assert.equal(await recordObservations([observation()]), 1);
+});
+
+test("a ledger that failed to be created once is tried again", async () => {
+  let blips = 1;
+  __setPool(fakePool((text) => {
+    if (/CREATE TABLE IF NOT EXISTS tier_census_days/.test(text) && blips > 0) {
+      blips -= 1;
+      throw new Error("query timeout");
+    }
+    return { rows: [] };
+  }));
+
+  assert.equal(await closeDay({ ...DAY, lobbies: 126 }), false);
+  assert.equal(await closeDay({ ...DAY, lobbies: 126 }), true);
+});
+
+test("knows of no closed day without a database", async () => {
+  assert.deepEqual(await readClosedDays({ shard: "steam", days: ["2026-08-30"] }), []);
+  assert.equal(await closeDay({ ...DAY, lobbies: 126 }), false);
 });
 
 // --- which season the table actually holds ---
@@ -392,9 +444,7 @@ test("a successful write clears a failure the same way a read does", async () =>
 
 // The ALTER is the one statement here that needs ownership of the table, and it
 // takes an AccessExclusiveLock even when the column is already there. Chained
-// under the shared catch it would take every census read down with it -- and
-// make isWindowCollected answer "not collected", re-spending ~1900 metered PUBG
-// calls on a day already in the store.
+// under the shared catch it would take every census read down with it.
 test("a failing ALTER does not take the reads down with it", async () => {
   __setPool(
     fakePool((text) => {
@@ -411,18 +461,16 @@ test("a failing ALTER does not take the reads down with it", async () => {
   ]);
 });
 
-test("a failing ALTER still lets a window be recognised as collected", async () => {
+test("a failing ALTER still lets the stored lobbies be recognised", async () => {
   __setPool(
     fakePool((text) => {
       if (/ALTER TABLE/.test(text)) throw new Error("must be owner of table tier_census_observations");
-      if (/AS collected/.test(text)) return { rows: [{ collected: true }] };
+      if (/DISTINCT match_id/.test(text)) return { rows: [{ match_id: "m1" }] };
       return { rows: [] };
     }),
   );
 
-  const collected = await isWindowCollected({ shard: "steam", seasonId: "s", windowDate: "2026-08-30" });
-
-  assert.equal(collected, true, "a day already in the store must not be collected twice");
+  assert.deepEqual(await readLobbyIds(DAY), ["m1"], "a lobby already in the store must not be read twice");
 });
 
 // Add MATCH_STAT_COLUMNS to pgStore's module.exports and to this file's require

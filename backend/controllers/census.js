@@ -1,9 +1,9 @@
 const { isAuthorised } = require("../modules/tierCensus/auth");
-const { collect } = require("../modules/tierCensus/collector");
+const { collectNext } = require("../modules/tierCensus/collector");
 const { createRunner } = require("../modules/tierCensus/runner");
 const {
-  recordObservations, readWindow, readCoverage, isWindowCollected, readLatestSeason,
-  readRankPoints,
+  recordObservations, readWindow, readCoverage, readLatestSeason, readRankPoints,
+  readLobbyIds, readClosedDays, closeDay,
 } = require("../modules/tierCensus/pgStore");
 const { getCurrentSeasonId, getSeasonCatalog } = require("../modules/getSeasonCatalog");
 const {
@@ -70,8 +70,12 @@ const FALLBACK_SEASON = "division.bro.official.pc-2018-44";
 // rows and belong in Postgres, not in a status response.
 const summarise = (result) => ({
   windowDate: result.windowDate,
+  seasonId: result.seasonId,
   matchesSeen: result.matchesSeen,
   rankedMatches: result.rankedMatches,
+  // Ranked lobbies of the day with rows in the table, from this run or before.
+  lobbies: result.lobbies,
+  finished: result.finished,
   matchesFailed: result.matchesFailed,
   playersFailed: result.playersFailed,
   observed: result.observations?.length ?? 0,
@@ -84,14 +88,16 @@ const summarise = (result) => ({
 });
 
 const createCensusController = ({
-  collect: doCollect = collect,
+  collect: doCollect = collectNext,
   store = recordObservations,
   readWindow: doReadWindow = readWindow,
   readCoverage: doReadCoverage = readCoverage,
   readLatestSeason: doReadLatestSeason = readLatestSeason,
   readRankPoints: doReadRankPoints = readRankPoints,
   benchmarks: buildBenchmarks = benchmarks,
-  windowCollected = isWindowCollected,
+  readLobbyIds: doReadLobbyIds = readLobbyIds,
+  readClosedDays: doReadClosedDays = readClosedDays,
+  closeDay: doCloseDay = closeDay,
   currentSeason = () => getCurrentSeasonId(SHARD),
   // The same catalog the line above reads, and the same cached fetch: the
   // rollover rule needs the season below the current one to attribute a sample
@@ -166,16 +172,21 @@ const createCensusController = ({
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       deadlineMs: RUN_DEADLINE_MS,
       onObservations: store,
-      // The season the collector settled on, not the one the run opened with:
-      // asking about a day under a season nothing will be written to answers
-      // about the wrong rows.
-      windowCollected: (windowDate, forSeason) =>
-        windowCollected({ shard: SHARD, seasonId: forSeason || season, windowDate }),
+      lobbiesHeld: (windowDate, forSeason) =>
+        doReadLobbyIds({ shard: SHARD, seasonId: forSeason, windowDate }),
+      closedDays: async (days) =>
+        (await doReadClosedDays({ shard: SHARD, days })).map(({ windowDate }) => windowDate),
+      closeDay: (day) => doCloseDay({ shard: SHARD, ...day }),
     });
 
-    // A finished run is new data, so the published result stops being current
-    // the moment it lands -- clear rather than wait out the TTL.
-    if (started.done) inFlight = started.done.finally(() => invalidateDistribution());
+    // New rows make the published result stale the moment they land -- clear
+    // rather than wait out the TTL. A run that stored nothing changed nothing,
+    // and a rebuild reads every row of the week.
+    if (started.done) {
+      inFlight = started.done.then(() => {
+        if (runner.status().result?.stored !== 0) invalidateDistribution();
+      });
+    }
 
     return res.status(200).json({
       status: 200,

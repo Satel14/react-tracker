@@ -47,6 +47,9 @@ const build = (over = {}) => createCensusController({
   readCoverage: async () => coverage(),
   readLatestSeason: async () => null,
   readRankPoints: async () => [],
+  readLobbyIds: async () => [],
+  readClosedDays: async () => [],
+  closeDay: async () => true,
   currentSeason: async () => SEASON,
   // Stubbed in the shared builder rather than per test: the real ones reach
   // PUBG's catalog and the season-dates file, and no unit test here wants
@@ -242,32 +245,95 @@ test("a thin sample is not published as if it were a measurement", async () => {
   assert.equal(res.body.data.tiers[0].publishable, false);
 });
 
-// --- not spending an hour on a day we already have ---
+// --- going on with a day that was cut short ---
 
-test("the run hands the collector a way to check the window against the store", async () => {
+test("the run hands the collector a way to ask which lobbies are stored", async () => {
   let options = null;
   const asked = [];
   const controller = build({
     collect: async (o) => { options = o; return collected(); },
-    windowCollected: async (q) => { asked.push(q); return true; },
+    readLobbyIds: async (q) => { asked.push(q); return ["m1"]; },
   });
 
   await controller.runCensus(authed, makeRes());
   await controller.__idle();
 
-  assert.equal(typeof options.windowCollected, "function", "no guard was passed down");
-  assert.equal(await options.windowCollected("2026-08-30"), true);
+  // The season is the one the collector settled on for that day, which is not
+  // always the one the run opened with.
+  assert.deepEqual(await options.lobbiesHeld("2026-09-08", "division.bro.official.pc-2018-41"), ["m1"]);
   assert.deepEqual(asked, [{
     shard: "steam",
-    seasonId: "division.bro.official.pc-2018-42",
-    windowDate: "2026-08-30",
-  }], "the guard has to name the shard and season it is asking about");
+    seasonId: "division.bro.official.pc-2018-41",
+    windowDate: "2026-09-08",
+  }]);
+});
 
-  // And when the window turns out to belong to the season before, the guard
-  // has to ask about that one -- otherwise it answers about a day nobody is
-  // going to write.
-  await options.windowCollected("2026-09-08", "division.bro.official.pc-2018-41");
-  assert.equal(asked[1].seasonId, "division.bro.official.pc-2018-41");
+test("the run hands the collector the ledger to read and to write", async () => {
+  let options = null;
+  const asked = [];
+  const written = [];
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    readClosedDays: async (q) => { asked.push(q); return [{ windowDate: "2026-08-30", seasonId: SEASON, refused: false }]; },
+    closeDay: async (day) => { written.push(day); return true; },
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.deepEqual(await options.closedDays(["2026-08-29", "2026-08-30"]), ["2026-08-30"]);
+  assert.deepEqual(asked, [{ shard: "steam", days: ["2026-08-29", "2026-08-30"] }]);
+
+  await options.closeDay({ windowDate: "2026-08-31", seasonId: SEASON, lobbies: 126 });
+  assert.deepEqual(written, [{ shard: "steam", windowDate: "2026-08-31", seasonId: SEASON, lobbies: 126 }]);
+});
+
+test("with every day in the ledger a real run asks PUBG for nothing", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => { asked.push(url); throw new Error("no network in tests"); });
+  const controller = build({
+    collect: undefined,
+    readClosedDays: async ({ days }) => days.map((windowDate) => ({ windowDate, seasonId: SEASON, refused: false })),
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.skipped, true);
+  assert.match(res.body.data.result.skipReason, /nothing in reach/);
+  assert.deepEqual(asked, []);
+});
+
+// A day finished under the old season stays finished when the calendar moves
+// on, or the same lobbies would be stored a second time under the new one.
+test("a finished day is closed whichever season it was filed under", async () => {
+  let options = null;
+  const controller = acrossTheReset({
+    collect: async (o) => { options = o; return collected(); },
+    readClosedDays: async () => [{ windowDate: "2026-09-12", seasonId: "division.bro.official.pc-2018-42", refused: false }],
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2026-09-12"), "division.bro.official.pc-2018-43");
+  assert.deepEqual(await options.closedDays(["2026-09-12"]), ["2026-09-12"]);
+});
+
+test("status says how far the day got", async () => {
+  const controller = build({
+    collect: async () => collected({ seasonId: SEASON, lobbies: 67, finished: false }),
+  });
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.seasonId, SEASON);
+  assert.equal(res.body.data.result.lobbies, 67);
+  assert.equal(res.body.data.result.finished, false);
 });
 
 // The only path an observation has into Postgres. Nothing else in the run
@@ -847,6 +913,39 @@ test("a finished run drops the cached result rather than waiting out its TTL", a
 
   await controller.getDistribution({ query: {} }, makeRes());
   assert.equal(reads, 2, "new observations mean the published figure moved");
+});
+
+// The second daily run usually finds nothing to do, and a cold rebuild reads
+// every row of the week.
+test("a run that stored nothing leaves the published result cached", async () => {
+  let reads = 0;
+  const controller = build({
+    readWindow: async () => { reads += 1; return []; },
+    collect: async () => collected({ observations: [], stored: 0, skipped: true }),
+  });
+
+  await controller.getDistribution({ query: {} }, makeRes());
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+  await controller.getDistribution({ query: {} }, makeRes());
+
+  assert.equal(reads, 1);
+});
+
+// Batches land while the run goes, so a run that then broke has stored rows.
+test("a run that failed half way drops the cached result", async () => {
+  let reads = 0;
+  const controller = build({
+    readWindow: async () => { reads += 1; return []; },
+    collect: async () => { throw new Error("boom"); },
+  });
+
+  await controller.getDistribution({ query: {} }, makeRes());
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+  await controller.getDistribution({ query: {} }, makeRes());
+
+  assert.equal(reads, 2);
 });
 
 // The clear races the build. A distribution already in flight when the run
