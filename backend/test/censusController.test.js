@@ -617,6 +617,43 @@ test("the last-resort season is the newest one the dates file knows about", asyn
   assert.equal(options.seasonId, newest);
 });
 
+// Between a reset and the deploy that raises it, the last-resort season is the
+// one that has just ended. Its table is closed: a day of the new season stored
+// there would change final numbers and be lost to the new one.
+test("the last-resort season takes no day after its own end", async () => {
+  let options = null;
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    currentSeason: async () => { throw new Error("PUBG API error: 503"); },
+    startDateOf: () => "2026-11-04T08:30:00Z",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2027-01-05"), options.seasonId);
+  assert.equal(options.seasonFor("2027-01-06"), null);
+  assert.equal(options.seasonFor("2027-01-07"), null);
+});
+
+// PUBG has the last word on which season is running. If it keeps one open past
+// the date in the file, those days are real days of it.
+test("a season PUBG still calls current keeps its days past the recorded end", async () => {
+  let options = null;
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    currentSeason: async () => "division.bro.official.pc-2018-44",
+    startDateOf: () => "2026-11-04T08:30:00Z",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2027-01-09"), "division.bro.official.pc-2018-44");
+});
+
 test("asks the catalog once for the run, not once per player", async () => {
   let asked = 0;
   const controller = build({
@@ -871,6 +908,47 @@ test("a payload built while the database is failing is not cacheable downstream"
 
   assert.equal(res.headers["Cache-Control"], "no-store");
   assert.equal(res.body.data.accounts, 0);
+});
+
+// Which season is current was a guess, so "current: true" is one too. It may
+// stand in for a minute, not for six hours and not in anybody else's cache.
+test("a result built on the last-resort season is held for a minute and not cached downstream", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let catalogIsDown = true;
+  const controller = build({
+    currentSeason: async () => { if (catalogIsDown) throw new Error("PUBG API error: 503"); return "division.bro.official.pc-2018-45"; },
+    readCoverage: async () => coverage({ windows: 7, matches: 900 }),
+  });
+
+  const guessed = makeRes();
+  await controller.getDistribution({ query: {} }, guessed);
+  assert.equal(guessed.headers["Cache-Control"], "no-store");
+
+  catalogIsDown = false;
+  at += 61_000;
+  const known = makeRes();
+  await controller.getDistribution({ query: {} }, known);
+  assert.equal(known.body.data.seasonId, "division.bro.official.pc-2018-45");
+  assert.match(known.headers["Cache-Control"], /^public, max-age=/);
+});
+
+// A failed coverage read reports no windows, which is also what a season on its
+// first day reports. Only the second one may put the old season on the page.
+test("a coverage read that failed does not bring back the season before", async () => {
+  let askedForOlder = 0;
+  const controller = build({
+    currentSeason: async () => "division.bro.official.pc-2018-43",
+    readCoverage: async () => { recordDbError("census", "query timeout"); return coverage(); },
+    readLatestSeason: async () => { askedForOlder += 1; return "division.bro.official.pc-2018-42"; },
+  });
+
+  const res = makeRes();
+  await controller.getDistribution({ query: {} }, res);
+
+  assert.equal(res.body.data.seasonId, "division.bro.official.pc-2018-43");
+  assert.equal(askedForOlder, 0);
+  assert.equal(res.headers["Cache-Control"], "no-store");
 });
 
 // The census tables answered; something else did not. Treating that as a census

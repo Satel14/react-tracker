@@ -115,6 +115,18 @@ test("a known start date outranks the previous season's end", () => {
   );
 });
 
+// The caller passes an end only when the season itself was a guess: a hand-typed
+// id is out of date from the reset until somebody raises it.
+test("a guessed season gets no day on or after its own end", () => {
+  const dayBy = (windowDate, startDate = START_43) =>
+    seasonForWindow({ windowDate, currentSeasonId: S43, previousSeasonId: S42, startDate, endDate: END_43 });
+
+  assert.equal(dayBy("2026-11-03"), S43);
+  assert.equal(dayBy("2026-11-04"), null);
+  assert.equal(dayBy("2026-11-20"), null);
+  assert.equal(dayBy("2026-11-20", null), null, "nor when its start is unknown");
+});
+
 test("an old sample day with no season to attribute it to is skipped", () => {
   assert.equal(
     seasonForWindow({

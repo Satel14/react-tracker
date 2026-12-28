@@ -52,9 +52,15 @@ const seasonForWindow = ({
   previousSeasonId: previous = null,
   startDate,
   previousEndDate = null,
+  endDate = null,
 }) => {
   const day = dayOf(windowDate);
   if (!day) return null;
+
+  // Passed only when the current season is a guess. When PUBG itself still names
+  // it, days past the recorded end are real days of it.
+  const endDay = dayOf(endDate);
+  if (endDay && day >= endDay) return null;
 
   // A new season's start is missing from the file on exactly the days that
   // need it -- PUBG names the season current at the maintenance, before anyone
