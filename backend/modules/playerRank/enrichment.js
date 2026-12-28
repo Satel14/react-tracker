@@ -8,6 +8,7 @@ const { fetchTelemetryHead, findTelemetryUrl } = require("../pubgTelemetry");
 const { readRegionFromTelemetryHead } = require("../matchContext");
 const { getMapMeta } = require("../mapMeta");
 const { buildPartyOverlap } = require("./party");
+const { isNoAnswer } = require("./pubgApi");
 const { encodeSegment } = require("../pubgUrlSafety");
 
 const MAX_MATCH_HISTORY = 8;
@@ -140,6 +141,19 @@ function getParticipantStats(matchPayload, accountId, playerName) {
   });
 
   return { participant, roster, teammates };
+}
+
+// What the site reads of a player record. The rest of it, up to 40 KB of match
+// references, is not worth the memory.
+function toProfile(record) {
+  return {
+    id: record.id,
+    name: normalizeString(record.attributes?.name) || null,
+    banType: normalizeString(record.attributes?.banType) || null,
+    clanId: getClanIdFromPlayer(record),
+    matchIds: getRecentMatchIds(record),
+    fetchedAt: Date.now(),
+  };
 }
 
 // A place is 1-based, and toInteger(x, null) would round a missing one to 0 --
@@ -311,25 +325,25 @@ function createPlayerEnrichmentService({
   matchRegionCache = new Map(),
   cacheDuration,
 }) {
+  function rememberProfile(shard, record, accountId = record.id) {
+    const profile = toProfile(record);
+    profileCache.set(`${shard}:${accountId}`, { data: profile, timestamp: profile.fetchedAt });
+    return profile;
+  }
+
+  function getCachedProfile(shard, accountId) {
+    const cached = profileCache.get(`${shard}:${accountId}`);
+    return cached && Date.now() - cached.timestamp < cacheDuration ? cached.data : null;
+  }
+
   async function getPlayerProfile(shard, accountId) {
-    const cacheKey = `${shard}:${accountId}`;
-    const cached = profileCache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < cacheDuration) {
-      return cached.data;
-    }
+    const cached = getCachedProfile(shard, accountId);
+    if (cached) return cached;
 
     const profileUrl = `https://api.pubg.com/shards/${encodeSegment(shard)}/players/${encodeSegment(accountId)}`;
-    const profile = await doRequest(profileUrl);
-    const data = profile?.data || null;
-
-    if (data) {
-      profileCache.set(cacheKey, {
-        data,
-        timestamp: Date.now(),
-      });
-    }
-
-    return data;
+    const record = (await doRequest(profileUrl))?.data;
+    if (!record) throw new Error("PUBG sent no player record");
+    return rememberProfile(shard, record, accountId);
   }
 
   async function getClan(shard, clanId) {
@@ -399,6 +413,18 @@ function createPlayerEnrichmentService({
   // with the live site.
   const inFlightMatches = new Map();
 
+  // /matches is not metered, so a failed file gets a second try. Not after a
+  // silence, which has used up the visitor's patience, nor after a 429.
+  async function requestMatch(url) {
+    try {
+      return await doRequest(url);
+    } catch (error) {
+      const hopeless = !isNoAnswer(error) || error.status === 429 || error.cause?.name === "TimeoutError";
+      if (hopeless) throw error;
+      return doRequest(url);
+    }
+  }
+
   async function getMatch(shard, matchId, accountId, playerName) {
     const matchShard = shard === "psn" || shard === "xbox" ? "console" : shard;
     const cacheKey = `${matchShard}:${matchId}:${accountId}`;
@@ -417,7 +443,7 @@ function createPlayerEnrichmentService({
     const request = Promise.resolve()
       .then(async () => {
         const matchUrl = `https://api.pubg.com/shards/${encodeSegment(matchShard)}/matches/${encodeSegment(matchId)}`;
-        const matchPayload = await doRequest(matchUrl);
+        const matchPayload = await requestMatch(matchUrl);
         const match = mapMatch(matchPayload, accountId, playerName);
 
         if (match) {
@@ -445,23 +471,9 @@ function createPlayerEnrichmentService({
     return cached.telemetryUrl || null;
   }
 
-  async function getRecentMatches(shard, matchIds, accountId, playerName) {
-    const ids = Array.isArray(matchIds) ? matchIds : [];
+  async function getRecentMatches(shard, profile, accountId, playerName) {
+    const ids = profile?.matchIds || [];
     const limitedIds = ids.slice(0, MAX_MATCH_HISTORY);
-    // The player record lists every match PUBG still holds for the account, so a
-    // list that fits in one page is the entire history. Both fields are read by
-    // rankPointHistory: `complete` rules out an unseen older match, `fetchedAt`
-    // says how much of PUBG's ingestion lag this list can already reflect.
-    const complete = ids.length <= MAX_MATCH_HISTORY;
-    if (!limitedIds.length) {
-      return {
-        summary: buildMatchSummary([]),
-        items: [],
-        fetchedAt: Date.now(),
-        complete,
-      };
-    }
-
     const results = await Promise.allSettled(
       limitedIds.map((matchId) => getMatch(shard, matchId, accountId, playerName))
     );
@@ -470,12 +482,20 @@ function createPlayerEnrichmentService({
       .map((result) => (result.status === "fulfilled" ? result.value : null))
       .filter(Boolean)
       .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+    const missing = limitedIds.length - items.length;
 
     return {
-      summary: buildMatchSummary(items),
-      items,
-      fetchedAt: Date.now(),
-      complete,
+      matches: {
+        summary: buildMatchSummary(items),
+        items,
+        // The record lists every match PUBG still holds, so a list that fits in
+        // one page is the whole history. rankPointHistory reads all three:
+        // `fetchedAt` says how much of PUBG's lag the list can already reflect.
+        fetchedAt: profile?.fetchedAt ?? Date.now(),
+        complete: Boolean(profile) && ids.length <= MAX_MATCH_HISTORY,
+        ...(missing > 0 && { missing }),
+      },
+      failed: results.filter(({ status, reason }) => status === "rejected" && isNoAnswer(reason)).length,
     };
   }
 
@@ -508,7 +528,13 @@ function createPlayerEnrichmentService({
       const url = `https://api.pubg.com/shards/${encodeSegment(shard)}/players?filter[playerIds]=${chunk
         .map((candidate) => encodeURIComponent(candidate.accountId))
         .join(",")}`;
-      const payload = await doRequest(url);
+      let payload = null;
+      try {
+        payload = await doRequest(url);
+      } catch (error) {
+        // PUBG answers 404 when it knows none of the ten on this platform.
+        if (error.status !== 404) throw error;
+      }
       (Array.isArray(payload?.data) ? payload.data : []).forEach((record) => {
         byAccount.set(record.id, {
           // The batch knows the name the account carries today; the roster only
@@ -520,13 +546,11 @@ function createPlayerEnrichmentService({
       });
     }
 
-    return candidates.map((candidate) => {
-      const fetched = byAccount.get(candidate.accountId);
-      return {
-        accountId: candidate.accountId,
-        name: fetched?.name || candidate.name,
-        matchIds: fetched?.matchIds || [],
-      };
+    // A mate without visible matches, a console friend on the other console for
+    // one, has not been measured: no overlap would call him a stranger.
+    return candidates.flatMap(({ accountId, name }) => {
+      const fetched = byAccount.get(accountId);
+      return fetched?.matchIds.length ? [{ accountId, name: fetched.name || name, matchIds: fetched.matchIds }] : [];
     });
   }
 
@@ -544,13 +568,13 @@ function createPlayerEnrichmentService({
   // match costs one ranged read of a few kilobytes off the CDN. That host is not
   // the rate-limited API, and a region never changes once the match is played,
   // hence the long-lived cache keyed on the match alone.
-  async function getMatchRegions({ shard, accountId, playerName, profileRecord }) {
-    const matchIds = getRecentMatchIds(profileRecord).slice(0, MAX_MATCH_HISTORY);
+  async function getMatchRegions({ shard, accountId, playerName, profile }) {
+    const matchIds = (profile?.matchIds || []).slice(0, MAX_MATCH_HISTORY);
     if (!matchIds.length) return {};
 
     // Warms matchSummaryCache when the rank flow has not already: that is where
     // the telemetry URLs come from.
-    await getRecentMatches(shard, matchIds, accountId, playerName);
+    await getRecentMatches(shard, profile, accountId, playerName);
 
     const results = await Promise.allSettled(matchIds.map(async (matchId) => {
       const known = matchRegionCache.get(matchId);
@@ -575,72 +599,70 @@ function createPlayerEnrichmentService({
   }
 
   // How much of a squad-mate's own recent history they spent in this player's
-  // matches. PUBG publishes no party id, so this overlap is the signal.
-  async function getPartyOverlap({ shard, accountId, playerName, profileRecord }) {
-    const focalMatchIds = getRecentMatchIds(profileRecord);
-    if (!focalMatchIds.length) return [];
+  // matches. PUBG publishes no party id, so this overlap is the signal. An empty
+  // list means nobody was there to measure, null that nobody could be measured.
+  async function getPartyOverlap({ shard, accountId, playerName, profile }) {
+    if (!profile) return null;
+    if (!profile.matchIds.length) return [];
 
-    const matches = await getRecentMatches(shard, focalMatchIds, accountId, playerName);
+    const { matches } = await getRecentMatches(shard, profile, accountId, playerName);
     const candidates = partyCandidates(matches.items);
-    if (!candidates.length) return [];
+    if (!candidates.length) return matches.missing ? null : [];
 
     const mates = await fetchMateHistories(shard, candidates);
-    return buildPartyOverlap({ focalMatchIds, mates });
+    return mates.length ? buildPartyOverlap({ focalMatchIds: profile.matchIds, mates }) : null;
   }
 
-  async function getMatchExtras({ shard, accountId, playerName, playerRecord }) {
-    let profileRecord = playerRecord || null;
-    let profileError = null;
+  // `unanswered`: nobody knows which matches there are, the empty list is not a
+  // finding. `incomplete`: asking again soon can fill what is missing.
+  async function getMatchExtras({ shard, accountId, playerName, profile = null, profileError = null }) {
+    let known = profile;
+    let failure = profileError;
 
-    if (!profileRecord) {
+    if (!known && !failure) {
       try {
-        profileRecord = await getPlayerProfile(shard, accountId);
+        known = await getPlayerProfile(shard, accountId);
       } catch (e) {
         console.log(`[PUBG] Player profile unavailable for ${accountId}: ${e.message}`);
-        profileError = `profile: ${e.message}`;
+        failure = e;
       }
     }
 
-    const matchIds = getRecentMatchIds(profileRecord);
-    let matches = createEmptyMatches();
-    try {
-      matches = await getRecentMatches(shard, matchIds, accountId, playerName);
-    } catch (e) {
-      console.log(`[PUBG] Match history unavailable for ${playerName}: ${e.message}`);
-    }
+    const { matches, failed } = await getRecentMatches(shard, known, accountId, playerName);
+    const unanswered = (failure !== null && isNoAnswer(failure)) || (failed > 0 && !matches.items.length);
 
     return {
       profile: {
         status: "deferred",
-        error: profileError,
-        banType: normalizeString(profileRecord?.attributes?.banType) || null,
+        error: failure ? `profile: ${failure.message}` : null,
+        banType: known?.banType || null,
         clan: null,
         survivalMastery: null,
         weaponMastery: null,
       },
       matches,
+      unanswered,
+      incomplete: unanswered || failed > 0,
     };
   }
 
   async function getMasteryExtras({ shard, accountId, playerName }) {
-    let profileRecord = null;
+    let profile = null;
     const errors = [];
 
     try {
-      profileRecord = await getPlayerProfile(shard, accountId);
+      profile = await getPlayerProfile(shard, accountId);
     } catch (e) {
       console.log(`[PUBG] Player profile unavailable for ${accountId}: ${e.message}`);
       errors.push(`profile: ${e.message}`);
     }
 
-    const clanId = getClanIdFromPlayer(profileRecord);
-
     const [clanResult, masteryResult, weaponResult, partyResult, regionResult] = await Promise.allSettled([
-      getClan(shard, clanId),
+      getClan(shard, profile?.clanId),
       getSurvivalMastery(shard, accountId),
       getWeaponMastery(shard, accountId),
-      getPartyOverlap({ shard, accountId, playerName, profileRecord }),
-      getMatchRegions({ shard, accountId, playerName, profileRecord }),
+      getPartyOverlap({ shard, accountId, playerName, profile }),
+      getMatchRegions({ shard, accountId, playerName, profile }),
     ]);
 
     if (clanResult.status === "rejected") {
@@ -663,12 +685,10 @@ function createPlayerEnrichmentService({
     return {
       status: errors.length > 0 ? "partial" : "ok",
       error: errors.length > 0 ? errors.join("; ") : null,
-      banType: normalizeString(profileRecord?.attributes?.banType) || null,
+      banType: profile?.banType || null,
       clan: clanResult.status === "fulfilled" ? clanResult.value : null,
       survivalMastery: masteryResult.status === "fulfilled" ? masteryResult.value : null,
       weaponMastery: weaponResult.status === "fulfilled" ? weaponResult.value : null,
-      // null rather than [] when the leg failed, so the page can tell "unknown"
-      // from "measured, and there is no party".
       party: partyResult.status === "fulfilled" ? partyResult.value : null,
       // Cosmetic, and read off a host that can be down without anything else
       // being wrong, so a failure here is an empty map rather than a partial
@@ -679,6 +699,8 @@ function createPlayerEnrichmentService({
 
   return {
     getPlayerProfile,
+    getCachedProfile,
+    rememberProfile,
     getMatchExtras,
     getMasteryExtras,
   };
@@ -688,4 +710,5 @@ module.exports = {
   createPlayerEnrichmentService,
   createEmptyMatches,
   mapWeaponMastery,
+  toProfile,
 };

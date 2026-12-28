@@ -92,7 +92,7 @@ function createParsePlayerRank({
     inFlightSeasonCatalogRequests,
   });
 
-  const { getPlayerProfile, getMatchExtras, getMasteryExtras } = createPlayerEnrichmentService({
+  const { getPlayerProfile, rememberProfile, getMatchExtras, getMasteryExtras } = createPlayerEnrichmentService({
     doRequest,
     clanCache,
     masteryCache,
@@ -110,7 +110,7 @@ function createParsePlayerRank({
     shard,
     accountId,
     playerName,
-    playerRecord,
+    profile,
   }) {
     const cachedData = payload?.data || {};
     const hasProfileExtras = Object.prototype.hasOwnProperty.call(cachedData, "profile");
@@ -125,7 +125,7 @@ function createParsePlayerRank({
         shard,
         accountId,
         playerName,
-        playerRecord,
+        profile,
       });
 
       const enrichedPayload = {
@@ -369,19 +369,18 @@ function createParsePlayerRank({
       try {
         let accountId = getCachedAccountId(shard, requestedPlayerId);
         let playerName = requestedPlayerId;
-        let playerRecord = null;
+        let profile = null;
 
         if (!accountId) {
           if (isStrictAccountId(requestedPlayerId)) {
             accountId = requestedPlayerId;
             try {
-              playerRecord = await getPlayerProfile(shard, accountId);
+              profile = await getPlayerProfile(shard, accountId);
             } catch (profileError) {
               console.log(`[PUBG] Player profile unavailable for ${accountId}: ${profileError.message}`);
             }
-            const resolvedName = playerRecord?.attributes?.name;
-            if (typeof resolvedName === "string" && resolvedName.trim()) {
-              playerName = resolvedName.trim();
+            if (profile?.name) {
+              playerName = profile.name;
               setCachedPlayerName(shard, accountId, playerName);
             } else {
               playerName = await ensurePlayerName(shard, accountId, requestedPlayerId);
@@ -397,15 +396,11 @@ function createParsePlayerRank({
               throw new Error("Player not found");
             }
 
-            playerRecord = searchData.data[0];
-            accountId = playerRecord.id;
-            playerName = playerRecord.attributes.name;
+            profile = rememberProfile(shard, searchData.data[0]);
+            accountId = profile.id;
+            playerName = profile.name;
             setCachedAccountId(shard, requestedPlayerId, accountId);
             setCachedPlayerName(shard, accountId, playerName);
-            playerProfileCache.set(`${shard}:${accountId}`, {
-              data: playerRecord,
-              timestamp: Date.now(),
-            });
           }
         } else {
           console.log(`[PUBG] Cache hit for player ID: ${requestedPlayerId} -> ${accountId}`);
@@ -479,7 +474,7 @@ function createParsePlayerRank({
             shard,
             accountId,
             playerName: normalized.playerName,
-            playerRecord,
+            profile,
           });
 
           // After enrichment, so the reading is attributed against the payload
@@ -590,7 +585,7 @@ function createParsePlayerRank({
             shard,
             accountId,
             playerName: displayPlayerName,
-            playerRecord,
+            profile,
           });
         } catch (profileExtrasError) {
           console.log(`[PUBG] Profile extras unavailable for ${displayPlayerName}: ${profileExtrasError.message}`);
@@ -691,10 +686,7 @@ function createParsePlayerRank({
     const name = record.attributes.name.trim();
 
     setCachedPlayerName(shard, recordAccountId, name);
-    playerProfileCache.set(`${shard}:${recordAccountId}`, {
-      data: record,
-      timestamp: Date.now(),
-    });
+    rememberProfile(shard, record);
     setCachedAccountId(shard, name, recordAccountId);
     setCachedAccountId(shard, requestedId, recordAccountId);
   }

@@ -7,6 +7,13 @@ const REQUEST_TIMEOUT_MS = 10 * 1000;
 const isMetered = (url) => !/\/matches\//.test(url);
 const isCharged = (url) => isMetered(url) && !/\/seasons$/.test(url);
 
+// PUBG said nothing about what was asked, so asking again later can change the
+// answer. A 404, or any other refusal of the question itself, is an answer.
+const isNoAnswer = (error) => {
+  const status = Number(error?.status) || 0;
+  return !status || status === 401 || status === 429 || status >= 500;
+};
+
 const failure = (message, details) => Object.assign(new Error(message), details);
 
 const unreachable = (cause) =>
@@ -58,4 +65,5 @@ function createPubgApiClient({ apiKey, onRateLimit, isPaused = () => false, time
 
 module.exports = {
   createPubgApiClient,
+  isNoAnswer,
 };

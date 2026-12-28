@@ -4,9 +4,9 @@ const { createPcLauncherCheck } = require("./pcLauncher");
 
 const ACCOUNT = "account.3cc264b9e6754f459de7caf048f700b7";
 
-const recordWith = (matches) => ({
+const profileWith = (matches) => ({
   id: ACCOUNT,
-  relationships: { matches: { data: Array.from({ length: matches }, (_, i) => ({ id: `m${i}` })) } },
+  matchIds: Array.from({ length: matches }, (_, i) => `m${i}`),
 });
 
 const fakeProfiles = (byShard = {}, { fail = [] } = {}) => {
@@ -14,7 +14,8 @@ const fakeProfiles = (byShard = {}, { fail = [] } = {}) => {
   const getPlayerProfile = async (shard, accountId) => {
     calls.push({ shard, accountId });
     if (fail.includes(shard)) throw new Error("Request failed with status 500");
-    return byShard[shard] === undefined ? null : recordWith(byShard[shard]);
+    if (byShard[shard] === undefined) throw new Error("Player not found");
+    return profileWith(byShard[shard]);
   };
   return { calls, getPlayerProfile };
 };
