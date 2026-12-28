@@ -29,7 +29,11 @@ require.cache[resvgPath] = {
   },
 };
 
-const { buildCardPng } = require("./getPlayerCard");
+// What an earlier lookup left in memory, as the module under test will see it.
+let inMemory = null;
+require("./playerRank/state").getStalePlayerData = () => inMemory;
+
+const { buildCardPng, getPlayerCard } = require("./getPlayerCard");
 
 // The real shape parsePlayerRank resolves to: an { data } envelope.
 const rankResult = {
@@ -57,6 +61,36 @@ test("buildCardPng unwraps parsePlayerRank's { data } envelope and renders a PNG
   assert.match(lastSvg, /Diamond/);
 });
 
+// Advance widths of DejaVu Sans Bold, Debian's default font and one of the
+// widest. Which font draws the card is up to the host.
+const EM = { ",": 0.38, ".": 0.38, "%": 1.002, "\u00a0": 0.348 };
+const widthEm = (text) => [...text].reduce((sum, char) => sum + (EM[char] ?? 0.696), 0);
+
+test("the four numbers stay in their columns, up to the longest ones", async () => {
+  const players = [
+    ["2.62", "7.5%", "311", "723"],
+    ["1.10", "12.4%", "311", "2,723"],
+    ["12.34", "100%", "1,234", "14,838"],
+    ["123.45", "15.25%", "12\u00a0345", "114\u00a0838"],
+  ];
+  for (const [kd, wlPercentage, avgDamage, matchesPlayed] of players) {
+    const stats = Object.fromEntries(
+      Object.entries({ kd, wlPercentage, avgDamage, matchesPlayed }).map(([key, displayValue]) => [key, { displayValue }]),
+    );
+    rankImpl = async () => ({ data: { ...rankResult.data, segments: [{ stats }] } });
+    await buildCardPng({ platform: "steam", gameId: "Ninja" });
+
+    const starts = [...lastSvg.matchAll(/translate\((\d+), 240\)/g)].map((match) => Number(match[1]));
+    const numbers = [...lastSvg.matchAll(/y="80"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)</g)];
+    assert.deepEqual(numbers.map((match) => match[2]), [kd, wlPercentage, avgDamage, matchesPlayed]);
+    numbers.forEach(([, size, text], column) => {
+      const end = starts[column] + Number(size) * widthEm(text);
+      assert.ok(end <= (starts[column + 1] ?? 1160) - 8, `${text} ends at ${Math.round(end)}`);
+      assert.ok(Number(size) >= 40, `${text} is drawn at ${size}px`);
+    });
+  }
+});
+
 test("buildCardPng throws 'Player not found' when parsePlayerRank yields nothing", async () => {
   rankImpl = async () => null;
   await assert.rejects(
@@ -71,6 +105,14 @@ test("buildCardPng throws 'Player not found' when the envelope lacks platformInf
     buildCardPng({ platform: "steam", gameId: "Ghost" }),
     /Player not found/
   );
+});
+
+test("a card that could not be drawn from memory does not block the next request", async () => {
+  inMemory = { data: {} };
+  await assert.rejects(getPlayerCard({ platform: "steam", gameId: "Broken", onlyKnown: true }), /not found/);
+
+  rankImpl = async () => rankResult;
+  assert.ok(await getPlayerCard({ platform: "steam", gameId: "Broken" }));
 });
 
 // Every tier the ranked pipeline can produce, in ladder order. Kept here rather

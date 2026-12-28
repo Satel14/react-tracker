@@ -16,8 +16,9 @@ const { getPlayerCard } = require("../modules/getPlayerCard");
 const { ALLOWED_SHARDS } = require("../modules/pubgUrlSafety");
 const { locatePlayer } = require("../modules/locatePlayer");
 const { checkPcLauncher } = require("../modules/pcLauncher");
-const { sendFailure } = require("../modules/failure");
+const { failureCode, sendFailure } = require("../modules/failure");
 const { logFailure } = require("../modules/logFailure");
+const { isEmbedded } = require("../modules/crossSite");
 
 // Lookups nobody asked for: an overlay polling, an open page refreshing itself.
 const NOT_A_SEARCH = new Set(["overlay", "refresh"]);
@@ -228,18 +229,18 @@ module.exports.getPlayerCard = async (req, res) => {
       return res.status(400).send("platform and gameId are required");
     }
 
-    const buffer = await getPlayerCard({ platform, gameId });
+    const buffer = await getPlayerCard({ platform, gameId, onlyKnown: isEmbedded(req) });
     res.set({
       "Content-Type": "image/png",
       "Cache-Control": "public, max-age=300",
       "Content-Length": buffer.length,
+      "Cross-Origin-Resource-Policy": "cross-origin",
     });
     return res.status(200).send(buffer);
   } catch (e) {
-    // The message stays in the log. "API Key Invalid" and "Rate Limit Reached"
-    // are what parsePlayerRank throws, and neither is a caller's business.
-    console.log(`[CARD] ${req.params?.platform}/${req.params?.gameId}: ${e.message}`);
-    return res.status(500).send("Card unavailable");
+    logFailure(`${req.method} ${req.path}`, e);
+    res.set("Cache-Control", "no-store");
+    return res.status(failureCode(e) === "not_found" ? 404 : 500).send("Card unavailable");
   }
 };
 

@@ -17,6 +17,7 @@ const { getCacheSizes } = require("./modules/playerRank/state");
 const { withClient } = require("./modules/playerRank/clientBudget");
 const { clientKey } = require("./modules/clientKey");
 const { logFailure } = require("./modules/logFailure");
+const { isEmbedded } = require("./modules/crossSite");
 
 const app = express();
 
@@ -63,12 +64,11 @@ app.get("/healthz", (_req, res) =>
   })
 );
 
-// A page on another site can make its visitors' browsers send GET requests here
-// without an Origin header. Browsers mark those themselves; following a link and
-// the share card are the two uses that are meant to work.
+// What another site's page makes a browser fetch often carries no Origin header,
+// so the origin list does not see it. The share card is meant for other sites
+// and has its own rules.
 app.use("/api", (req, res, next) => {
-  const embedded = req.get("sec-fetch-site") === "cross-site" && req.get("sec-fetch-dest") !== "document";
-  if (embedded && !req.path.endsWith("/card.png")) {
+  if (isEmbedded(req) && !req.path.endsWith("/card.png")) {
     return res.status(403).json({ status: 403, message: "Not available from another site" });
   }
   return next();

@@ -1,5 +1,7 @@
 const { Resvg } = require("@resvg/resvg-js");
 const { parsePlayerRank } = require("./getPlayerRank");
+const { getStalePlayerData } = require("./playerRank/state");
+const { resolveShard } = require("./playerRank/platform");
 
 const cardCache = new Map();
 const inFlight = new Map();
@@ -40,6 +42,12 @@ function trimCache() {
   }
 }
 
+// The font is whatever the host has, so widths are guessed for a wide bold one.
+const COLUMN_WIDTH = 270;
+const NUMBER_SIZE = 84;
+const emOf = (char) => (/\d/.test(char) ? 0.71 : char === "%" ? 1.1 : 0.4);
+const sizeFor = (text) => (COLUMN_WIDTH - 20) / [...text].reduce((sum, char) => sum + emOf(char), 0);
+
 function buildSvg(player) {
   const platformInfo = player?.platformInfo || {};
   const stats = player?.segments?.[0]?.stats || {};
@@ -53,10 +61,13 @@ function buildSvg(player) {
   const rp = Number(rankedInfo?.currentRankPoint);
   const rpLabel = Number.isFinite(rp) ? rp.toLocaleString("en-US") : null;
 
-  const kd = escapeXml(stats?.kd?.displayValue || "0");
-  const winPct = escapeXml(stats?.wlPercentage?.displayValue || "0%");
-  const avgDmg = escapeXml(stats?.avgDamage?.displayValue || "0");
-  const matches = escapeXml(stats?.matchesPlayed?.displayValue || "0");
+  const numbers = [
+    { label: "K/D", text: stats?.kd?.displayValue || "0" },
+    { label: "WIN %", text: stats?.wlPercentage?.displayValue || "0%", color: tierColor },
+    { label: "AVG DMG", text: stats?.avgDamage?.displayValue || "0" },
+    { label: "MATCHES", text: stats?.matchesPlayed?.displayValue || "0" },
+  ];
+  const numberSize = Math.floor(Math.min(NUMBER_SIZE, ...numbers.map(({ text }) => sizeFor(text))));
 
   const W = 1200;
   const H = 630;
@@ -90,25 +101,10 @@ function buildSvg(player) {
 
   <line x1="60" y1="190" x2="${W - 60}" y2="190" stroke="${tierColor}" stroke-opacity="0.3" stroke-width="2" />
 
-  <g transform="translate(60, 240)">
-    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">K/D</text>
-    <text y="80" font-family="Arial Black, sans-serif" font-size="84" fill="#ffffff" font-weight="900">${kd}</text>
-  </g>
-
-  <g transform="translate(360, 240)">
-    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">WIN %</text>
-    <text y="80" font-family="Arial Black, sans-serif" font-size="84" fill="${tierColor}" font-weight="900">${winPct}</text>
-  </g>
-
-  <g transform="translate(660, 240)">
-    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">AVG DMG</text>
-    <text y="80" font-family="Arial Black, sans-serif" font-size="84" fill="#ffffff" font-weight="900">${avgDmg}</text>
-  </g>
-
-  <g transform="translate(960, 240)">
-    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">MATCHES</text>
-    <text y="80" font-family="Arial Black, sans-serif" font-size="84" fill="#ffffff" font-weight="900">${matches}</text>
-  </g>
+${numbers.map(({ label, text, color = "#ffffff" }, column) => `  <g transform="translate(${60 + column * COLUMN_WIDTH}, 240)">
+    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">${label}</text>
+    <text y="80" font-family="Arial Black, sans-serif" font-size="${numberSize}" fill="${color}" font-weight="900">${escapeXml(text)}</text>
+  </g>`).join("\n\n")}
 
   <text x="60" y="${H - 50}" font-family="Arial, sans-serif" font-size="20" fill="#6a6e88" letter-spacing="3" font-weight="700">
     PUBG TRACKER
@@ -120,23 +116,25 @@ function buildSvg(player) {
 </svg>`;
 }
 
-async function buildCardPng({ platform, gameId }) {
-  const data = await parsePlayerRank(platform, gameId, {});
-  const player = data?.data;
-  if (!player || !player.platformInfo) {
-    throw new Error("Player not found");
-  }
+const notFound = () => Object.assign(new Error("Player not found"), { status: 404 });
+
+function drawCard(player) {
+  if (!player?.platformInfo) throw notFound();
 
   const svg = buildSvg(player);
   const resvg = new Resvg(svg, {
     fitTo: { mode: "width", value: 1200 },
     background: "rgba(0, 0, 0, 0)",
   });
-  const pngBuffer = resvg.render().asPng();
-  return pngBuffer;
+  return resvg.render().asPng();
 }
 
-async function getPlayerCard({ platform, gameId }) {
+const buildCardPng = async ({ platform, gameId }) =>
+  drawCard((await parsePlayerRank(platform, gameId, {}))?.data);
+
+// With onlyKnown the card is drawn from what an earlier lookup left in memory,
+// and PUBG is not asked.
+async function getPlayerCard({ platform, gameId, onlyKnown = false }) {
   const cacheKey = `${platform}:${gameId}`;
   const cached = cardCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CARD_TTL) {
@@ -146,16 +144,21 @@ async function getPlayerCard({ platform, gameId }) {
   const inFlightRequest = inFlight.get(cacheKey);
   if (inFlightRequest) return inFlightRequest;
 
-  const run = (async () => {
+  const known = onlyKnown ? getStalePlayerData(`${resolveShard(platform)}:${gameId}:current`) : null;
+  if (onlyKnown && !known) throw notFound();
+
+  // Deferred, because drawing alone never waits: the entry below has to be in
+  // place before the clean-up runs.
+  const run = Promise.resolve().then(async () => {
     try {
-      const buffer = await buildCardPng({ platform, gameId });
+      const buffer = known ? drawCard(known.data) : await buildCardPng({ platform, gameId });
       cardCache.set(cacheKey, { buffer, timestamp: Date.now() });
       trimCache();
       return buffer;
     } finally {
       inFlight.delete(cacheKey);
     }
-  })();
+  });
 
   inFlight.set(cacheKey, run);
   return run;
