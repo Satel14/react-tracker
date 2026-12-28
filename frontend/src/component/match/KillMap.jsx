@@ -22,10 +22,7 @@ const DIMMED = 0.25;
 // The list arrives already filtered -- KillsPane owns the time range and the
 // All/Mine switch, because the feed beside this map has to narrow with it.
 const KillMap = ({ kills = [], rawMapName, highlightId = null, t }) => {
-  const visible = useMemo(
-    () => kills.filter((k) => k.kx != null && k.vx != null),
-    [kills],
-  );
+  const visible = useMemo(() => kills.filter((k) => k.vx != null), [kills]);
 
   // Rebuilt whenever the list or the pointed-at kill changes, which is what
   // makes MapStage repaint.
@@ -34,23 +31,26 @@ const KillMap = ({ kills = [], rawMapName, highlightId = null, t }) => {
     ctx.lineJoin = "round";
 
     const draw = (k, strong) => {
-      const from = worldToScreen(cam, vw, vh, k.kx, k.ky);
       const to = worldToScreen(cam, vw, vh, k.vx, k.vy);
       const colour = k.isFocalKill ? FOCAL_KILL : k.isFocalDeath ? FOCAL_DEATH : OTHER;
       const width = strong ? LINE_WIDTH * FOCUS_SCALE : LINE_WIDTH;
       const radius = strong ? DOT_RADIUS * 1.8 : DOT_RADIUS;
 
-      // Cut out of the raster the same way every marker is: a pale tracer over
-      // Miramar sand is otherwise a tracer nobody can see.
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = width + HALO;
-      ctx.stroke();
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = width;
-      ctx.stroke();
+      // The zone, a fall or drowning has no killer to draw a line from.
+      if (k.kx != null) {
+        const from = worldToScreen(cam, vw, vh, k.kx, k.ky);
+        // Cut out of the raster the same way every marker is: a pale tracer
+        // over Miramar sand is otherwise a tracer nobody can see.
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = width + HALO;
+        ctx.stroke();
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
 
       // The dot marks where the victim fell, which is the end of the line that
       // matters -- the other end is only where it came from.
