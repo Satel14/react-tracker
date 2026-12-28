@@ -66,3 +66,99 @@ test("getSeasons returns the catalog", async () => {
   const seasons = await service.getSeasons();
   assert.strictEqual(seasons.currentSeasonId, "s-current");
 });
+
+const board = { platform: "pc-eu", gameMode: "squad-fpp", seasonId: "s1" };
+const MIN = 60 * 1000;
+
+const withClock = (t, start = Date.UTC(2026, 11, 29)) => {
+  const clock = { now: start };
+  t.mock.method(Date, "now", () => clock.now);
+  t.mock.method(console, "log", () => {});
+  return clock;
+};
+
+test("a board says when it came from PUBG, also when it is served again later", async (t) => {
+  const clock = withClock(t);
+  const { service } = makeService({ cacheDuration: 120 * MIN });
+  const first = await service.getLeaderboard(board);
+  assert.strictEqual(first.fetchedAt, clock.now);
+
+  const fetchedAt = clock.now;
+  clock.now += 119 * MIN;
+  const later = await service.getLeaderboard(board);
+  assert.strictEqual(later.fetchedAt, fetchedAt);
+  assert.strictEqual(later.stale, undefined, "within its two hours it is the current copy");
+});
+
+test("an older copy served because PUBG did not answer says so and keeps its own time", async (t) => {
+  const clock = withClock(t);
+  let fail = false;
+  const { service } = makeService({
+    cacheDuration: 120 * MIN,
+    doRequest: async () => {
+      if (fail) throw Object.assign(new Error("Rate Limit Reached"), { status: 429 });
+      return rawPayload;
+    },
+  });
+  const fetchedAt = clock.now;
+  await service.getLeaderboard(board);
+
+  fail = true;
+  clock.now += 72 * 60 * MIN;
+  const old = await service.getLeaderboard(board);
+  assert.strictEqual(old.stale, true);
+  assert.strictEqual(old.fetchedAt, fetchedAt);
+  assert.strictEqual(old.entries[0].name, "Alpha");
+
+  fail = false;
+  const fresh = await service.getLeaderboard(board);
+  assert.strictEqual(fresh.stale, undefined, "the mark belongs to the answer, not to the stored board");
+  assert.strictEqual(fresh.fetchedAt, clock.now);
+});
+
+test("visitors asking for one board at the same time share one request", async () => {
+  let asked = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { service } = makeService({ doRequest: async () => { asked += 1; await gate; return rawPayload; } });
+  const answers = Promise.all(Array.from({ length: 30 }, () => service.getLeaderboard(board)));
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  assert.strictEqual((await answers).length, 30);
+  assert.strictEqual(asked, 1);
+});
+
+test("a failed request is not shared with the visitors who come after it", async () => {
+  let asked = 0;
+  const { service } = makeService({
+    doRequest: async () => {
+      asked += 1;
+      if (asked === 1) throw Object.assign(new Error("PUBG API Error"), { status: 503 });
+      return rawPayload;
+    },
+  });
+  await assert.rejects(service.getLeaderboard(board), (error) => error.status === 503);
+  assert.strictEqual((await service.getLeaderboard(board)).entries.length, 1);
+});
+
+// Rows that are gone after a change on PUBG's side would otherwise look like a
+// season nobody plays, for two hours.
+test("an empty board is never kept and never replaces a good one", async (t) => {
+  const clock = withClock(t);
+  let raw = { included: [] };
+  let asked = 0;
+  const { service, cache } = makeService({ cacheDuration: 120 * MIN, doRequest: async () => { asked += 1; return raw; } });
+
+  assert.deepStrictEqual((await service.getLeaderboard(board)).entries, []);
+  assert.strictEqual(cache.size, 0);
+
+  raw = rawPayload;
+  await service.getLeaderboard(board);
+  assert.strictEqual(asked, 2);
+
+  raw = { included: [] };
+  clock.now += 121 * MIN;
+  const kept = await service.getLeaderboard(board);
+  assert.strictEqual(kept.entries[0].name, "Alpha");
+  assert.strictEqual(kept.stale, true);
+});

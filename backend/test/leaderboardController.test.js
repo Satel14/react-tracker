@@ -42,3 +42,15 @@ test("no season at all is still the default, not an error", async () => {
 test("validate(unknown) returns an empty array", () => {
   assert.deepStrictEqual(LeaderboardController.validate("nope"), []);
 });
+
+// The page asks for the season list of the region it shows, not of a platform.
+test("the season list is only given for a region the page has", async () => {
+  const { validationResult } = require("express-validator");
+  const accepts = async (platform) => {
+    const req = { params: { platform }, query: {} };
+    for (const chain of LeaderboardController.validate("getSeasons")) await chain.run(req);
+    return validationResult(req).isEmpty();
+  };
+  for (const region of ["pc-na", "pc-eu", "pc-as", "pc-sea", "pc-sa", "pc-kakao"]) assert.strictEqual(await accepts(region), true, region);
+  for (const other of ["steam", "nowhere", "pc-eu/../x", ""]) assert.strictEqual(await accepts(other), false, other);
+});

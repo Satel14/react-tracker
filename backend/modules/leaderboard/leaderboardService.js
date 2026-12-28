@@ -1,9 +1,33 @@
 const { mapLeaderboard } = require("./leaderboardMapper");
 const { resolveRegion, SEASON_SHARD } = require("./regions");
+const { logFailure } = require("../logFailure");
 
 function createLeaderboardService({ doRequest, getSeasonCatalog, leaderboardCache, cacheDuration }) {
+  const inFlight = new Map();
+
   async function getSeasons() {
     return getSeasonCatalog(SEASON_SHARD);
+  }
+
+  // Everybody who asks for a board while it is on its way gets the same answer.
+  function fetchBoard({ cacheKey, region, gameMode, seasonId }) {
+    const pending = inFlight.get(cacheKey);
+    if (pending) return pending;
+
+    const url = `https://api.pubg.com/shards/${region}/leaderboards/${encodeURIComponent(seasonId)}/${gameMode}`;
+    const request = Promise.resolve()
+      .then(() => doRequest(url))
+      .then((raw) => ({
+        platform: region,
+        gameMode,
+        seasonId,
+        fetchedAt: Date.now(),
+        entries: mapLeaderboard(raw),
+      }))
+      .finally(() => inFlight.delete(cacheKey));
+
+    inFlight.set(cacheKey, request);
+    return request;
   }
 
   async function getLeaderboard({ platform, gameMode, seasonId }) {
@@ -26,23 +50,21 @@ function createLeaderboardService({ doRequest, getSeasonCatalog, leaderboardCach
       return cached.data;
     }
 
+    let board = null;
     try {
-      const url = `https://api.pubg.com/shards/${region}/leaderboards/${encodeURIComponent(targetSeasonId)}/${gameMode}`;
-      const raw = await doRequest(url);
-      const data = {
-        platform: region,
-        gameMode,
-        seasonId: targetSeasonId,
-        entries: mapLeaderboard(raw),
-      };
-      leaderboardCache.set(cacheKey, { data, timestamp: Date.now() });
-      return data;
+      board = await fetchBoard({ cacheKey, region, gameMode, seasonId: targetSeasonId });
     } catch (error) {
-      if (cached && cached.data) {
-        return cached.data;
-      }
-      throw error;
+      if (!cached) throw error;
+      logFailure(`leaderboard ${cacheKey}`, error);
     }
+
+    if (board?.entries.length) {
+      leaderboardCache.set(cacheKey, { data: board, timestamp: board.fetchedAt });
+      return board;
+    }
+    // Not kept: an empty board is more often a hiccup than a season nobody plays.
+    if (board) console.log(`[LEADERBOARD] PUBG sent no rows for ${cacheKey}`);
+    return cached ? { ...cached.data, stale: true } : board;
   }
 
   return { getLeaderboard, getSeasons };
