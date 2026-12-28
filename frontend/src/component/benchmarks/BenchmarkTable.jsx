@@ -1,18 +1,11 @@
 import React from "react";
 
-// One row per published tier, in ladder order. Each numeric cell is the tier's
-// MEDIAN with its middle 50% under it, and the average keeps its old place in
-// the cell title.
+// One row per published tier, in ladder order. Each numeric cell holds the
+// median of the tier's sampled matches, the middle half of them, and the
+// average, which is the one number a visitor can compare with their profile.
 //
-// Median rather than average because the question the page is read with is "is
-// this normal for Gold", and an average of per-match damage is dragged up by
-// the few enormous games. The quartile range answers the other half of it: the
-// published interval is the uncertainty of the average and narrows as the
-// sample grows, so it never said how far apart two players of one tier are.
-//
-// Nothing essential lives in the title. A phone cannot hover, and this page has
-// already shipped copy that told a phone user to -- so the average is the
-// secondary reading and the sentence under the table explains the visible pair.
+// Nothing essential lives in the title, because a phone cannot hover. It adds
+// only the average's margin of error.
 //
 // One formatter per column, applied to every number in it. Formatting the range
 // separately is how a cell reading "55%" ends up with "0.5 - 0.6" beneath it.
@@ -36,7 +29,6 @@ const interval = (cell, format) =>
     ? `${format(cell.low)} – ${format(cell.high)}`
     : undefined;
 
-// The average and its interval, which the cell no longer prints.
 const averageTitle = (cell, format, t) =>
   cell && finite(cell.mean) && finite(cell.low) && finite(cell.high)
     ? t("pages.statsByRank.table.cellTitle", {
@@ -58,6 +50,9 @@ const MetricCell = ({ cell, format, t }) => (
     <span className="stats-by-rank__median">{format(cell.p50)}</span>
     <span className="stats-by-rank__spread">
       {`${format(cell.p25)} – ${format(cell.p75)}`}
+    </span>
+    <span className="stats-by-rank__average">
+      {t("pages.statsByRank.table.average", { mean: format(cell.mean) })}
     </span>
   </td>
 );
