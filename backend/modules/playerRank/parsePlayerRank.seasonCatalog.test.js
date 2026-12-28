@@ -66,7 +66,7 @@ test("three concurrent rank lookups on one shard fetch the season catalog exactl
     return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
   };
 
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const pending = Promise.all(names.map((name) => parse("kakao", name, {})));
   await flush();

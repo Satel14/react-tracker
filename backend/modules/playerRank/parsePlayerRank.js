@@ -6,7 +6,6 @@ const { normalizeSeasonId } = require("./season");
 const { resolveShard } = require("./platform");
 const { createPubgApiClient } = require("./pubgApi");
 const { createPlayerNameService } = require("./playerName");
-const { createSteamAvatarService } = require("./steamAvatar");
 const { createSeasonCatalogService } = require("./seasonCatalog");
 const { createEmptyMatches, createPlayerEnrichmentService } = require("./enrichment");
 const { createRankPointHistoryService } = require("../rankPointHistory");
@@ -14,7 +13,6 @@ const { recordRankLookup } = require("../runtimeStats");
 const {
   CACHE_DURATION,
   CURRENT_SEASON_CACHE_DURATION,
-  STEAM_CACHE_DURATION,
   clanCache,
   inFlightRankRequests,
   isRateLimited,
@@ -32,7 +30,6 @@ const {
   setRateLimited,
   setStalePlayerData,
   statsCache,
-  steamAvatarCache,
   extrasCache,
   inFlightExtrasRequests,
   inFlightResolveRequests,
@@ -62,7 +59,6 @@ function createProfileExtrasError(error, fallbackProfile = null) {
 
 function createParsePlayerRank({
   pubgApiKey,
-  steamApiKey,
   rankPointHistory = createRankPointHistoryService(),
   rankPointReadingIntervalMs = RANK_POINT_READING_INTERVAL_MS,
 }) {
@@ -77,12 +73,6 @@ function createParsePlayerRank({
     nameCacheDuration: PLAYER_NAME_CACHE_DURATION,
     isRateLimited,
     doRequest,
-  });
-
-  const { getBestEffortSteamAvatar } = createSteamAvatarService({
-    steamApiKey,
-    steamAvatarCache,
-    steamCacheDuration: STEAM_CACHE_DURATION,
   });
 
   const { getSeasonCatalog } = createSeasonCatalogService({
@@ -574,11 +564,6 @@ function createParsePlayerRank({
             : playerName;
 
         setCachedPlayerName(shard, accountId, displayPlayerName);
-        let resolvedAvatar = null;
-        if (shard === "steam") {
-          resolvedAvatar = await getBestEffortSteamAvatar(requestedPlayerId, displayPlayerName);
-        }
-
         let profileExtras = null;
         try {
           profileExtras = await getMatchExtras({
@@ -601,7 +586,6 @@ function createParsePlayerRank({
           seasonCatalog,
           selectedSeasonId,
           shard,
-          resolvedAvatar,
           profileExtras
         );
 

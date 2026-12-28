@@ -319,11 +319,9 @@ function mapPubgStatsToFrontend(
   seasonCatalog = null,
   selectedSeasonId = null,
   platformSlug = "steam",
-  avatarUrl = null,
   profileExtras = null
 ) {
   const lifetimeAggregated = aggregateModeStats(lifetimeStats.gameModeStats);
-  const finalAvatarUrl = avatarUrl || buildFallbackAvatarDataUri(playerName);
   const seasons = seasonCatalog?.seasons || [];
   const currentSeasonId = seasonCatalog?.currentSeasonId || null;
   const effectiveSelectedSeasonId = selectedSeasonId || currentSeasonId;
@@ -342,7 +340,7 @@ function mapPubgStatsToFrontend(
       platformUserId: accountId,
       platformUserHandle: playerName,
       platformUserIdentifier: accountId,
-      avatarUrl: finalAvatarUrl,
+      avatarUrl: buildFallbackAvatarDataUri(playerName),
     },
     segments: [
       {

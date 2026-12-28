@@ -16,7 +16,6 @@ const playerNameCache = new BoundedMap(LOOKUP_LIMIT);
 const statsCache = new BoundedMap(PAYLOAD_LIMIT);
 const lifetimeStatsCache = new BoundedMap(FRAGMENT_LIMIT);
 const seasonCatalogCache = new Map();
-const steamAvatarCache = new BoundedMap(LOOKUP_LIMIT);
 const playerProfileCache = new BoundedMap(FRAGMENT_LIMIT);
 const clanCache = new BoundedMap(FRAGMENT_LIMIT);
 const masteryCache = new BoundedMap(FRAGMENT_LIMIT);
@@ -39,7 +38,6 @@ const rankPointReadingCache = new BoundedMap(LOOKUP_LIMIT);
 // 5-15 min to reach the API, so a shorter TTL mostly refetches unchanged stats.
 const CACHE_DURATION = 30 * 60 * 1000;
 const CURRENT_SEASON_CACHE_DURATION = 60 * 60 * 1000;
-const STEAM_CACHE_DURATION = 6 * 60 * 60 * 1000;
 // Outlives CACHE_DURATION so a rate-limit cooldown still has a fallback after
 // the fresh entry expires.
 const STALE_PLAYER_DATA_CACHE_DURATION = 60 * 60 * 1000;
@@ -120,7 +118,6 @@ function setStalePlayerData(cacheKey, data) {
 module.exports = {
   CACHE_DURATION,
   CURRENT_SEASON_CACHE_DURATION,
-  STEAM_CACHE_DURATION,
   lifetimeStatsCache,
   clanCache,
   masteryCache,
@@ -135,7 +132,6 @@ module.exports = {
   seasonCatalogCache,
   setRateLimited,
   statsCache,
-  steamAvatarCache,
   inFlightRankRequests,
   isRateLimited,
   getStalePlayerData,

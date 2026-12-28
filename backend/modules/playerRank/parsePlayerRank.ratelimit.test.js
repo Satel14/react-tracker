@@ -12,7 +12,7 @@ test("during cooldown with no stale data the lookup fails fast without upstream 
     calls.push(url);
     return { ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}) };
   };
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   setRateLimited();
   await assert.rejects(parse("steam", "CooldownNoStaleNeo", {}), /Rate Limit/);
@@ -25,7 +25,7 @@ test("getPlayerExtras fails fast during cooldown when nothing is cached", async 
     calls.push(url);
     return { ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}) };
   };
-  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await assert.rejects(getPlayerExtras("steam", "CooldownExtrasNeo"), /Rate Limit/);
   assert.equal(calls.length, 0);
@@ -37,7 +37,7 @@ test("resolvePlayerBatch makes no upstream call during cooldown and reports ever
     calls.push(url);
     return { ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}) };
   };
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const names = ["CooldownBatchAlpha", "CooldownBatchBeta"];
   const { resolved, missing } = await resolvePlayerBatch("steam", names);

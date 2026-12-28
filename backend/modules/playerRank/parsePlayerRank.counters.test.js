@@ -69,7 +69,7 @@ function stubPlayer({ name, idChar, delayMs = 0 }) {
 
 test("a lookup that goes upstream is counted as fresh", async () => {
   stubPlayer({ name: "CounterFreshNeo", idChar: "1" });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await parse("kakao", "CounterFreshNeo", {});
 
@@ -83,7 +83,7 @@ test("a lookup that goes upstream is counted as fresh", async () => {
 // site and the 100-per-minute budget, and this is the number that says so.
 test("a repeat lookup inside the cache window is counted as cached", async () => {
   stubPlayer({ name: "CounterCachedNeo", idChar: "2" });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await parse("kakao", "CounterCachedNeo", {});
   await parse("kakao", "CounterCachedNeo", {});
@@ -99,7 +99,7 @@ test("a repeat lookup inside the cache window is counted as cached", async () =>
 // made; counting it as cached would claim a cache that was still empty.
 test("a lookup that joins one already in flight is counted as coalesced", async () => {
   stubPlayer({ name: "CounterFlightNeo", idChar: "3", delayMs: 20 });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const first = parse("kakao", "CounterFlightNeo", {});
   const second = parse("kakao", "CounterFlightNeo", {});
@@ -127,7 +127,7 @@ test("stale data served after a 429 mid-flight is counted as stale", async () =>
   global.fetch = async () => ({
     ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}),
   });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const payload = await parse("steam", "CounterMidflightNeo", {});
 
@@ -141,7 +141,7 @@ test("stale data served after a 429 mid-flight is counted as stale", async () =>
 // module state that every later test in this process would inherit.
 test("a lookup answered from stale data during a cooldown is counted as stale", async () => {
   setStalePlayerData("steam:CounterStaleNeo:current", { data: { seeded: true } });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   setRateLimited();
   await parse("steam", "CounterStaleNeo", {});

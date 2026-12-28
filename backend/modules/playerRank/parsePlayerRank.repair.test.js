@@ -53,7 +53,6 @@ test("a cached payload's stale handle loses to the freshly resolved name", async
   router(() => playerRecord(id, currentName));
   const { parsePlayerRank: parse, resolvePlayerBatch } = createParsePlayerRank({
     pubgApiKey: "test-key",
-    steamApiKey: "",
   });
 
   const before = await parse("steam", oldName, {});
@@ -77,7 +76,7 @@ test("a cached account-id handle is still repaired into the resolved handle", as
   const id = accountId(22);
   const name = "RepairAccountHandle";
   router(() => playerRecord(id, name));
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const byId = await parse("steam", id, {});
   assert.equal(

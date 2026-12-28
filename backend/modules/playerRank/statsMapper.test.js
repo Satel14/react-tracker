@@ -29,7 +29,6 @@ test("provided profileExtras override the default profile", () => {
     null,
     null,
     "steam",
-    null,
     { profile: { status: "ok", weaponMastery: { total: 3 } }, matches: { summary: { total: 0 }, items: [] } }
   );
   assert.equal(data.profile.status, "ok");
@@ -215,7 +214,6 @@ function mapSeason(normalModeStats, rankedModeStats) {
     null,
     null,
     "steam",
-    null,
     null
   );
   return data.season;
@@ -588,7 +586,6 @@ test("mapPubgStatsToFrontend combined season stats reflect both normal and ranke
     null,
     null,
     "steam",
-    null,
     null
   );
 
@@ -614,7 +611,6 @@ test("ranked stats still make a season when the normal season block is missing",
     null,
     "division.bro.official.pc-2018-37",
     "steam",
-    null,
     null,
   );
 

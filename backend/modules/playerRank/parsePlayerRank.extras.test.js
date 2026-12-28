@@ -33,7 +33,7 @@ function extrasRouter(accountId, { failWeapon = false } = {}) {
 test("getPlayerExtras returns mastery extras and caches an ok result", async () => {
   const accountId = "account." + "f".repeat(32);
   const calls = extrasRouter(accountId);
-  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const first = await getPlayerExtras("steam", accountId);
   assert.equal(first.status, "ok");
@@ -48,7 +48,7 @@ test("getPlayerExtras returns mastery extras and caches an ok result", async () 
 test("getPlayerExtras coalesces concurrent lookups for the same player", async () => {
   const accountId = "account." + "0".repeat(31) + "1";
   const calls = extrasRouter(accountId);
-  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const [a, b] = await Promise.all([
     getPlayerExtras("steam", accountId),
@@ -64,7 +64,7 @@ test("getPlayerExtras coalesces concurrent lookups for the same player", async (
 test("a partial result is served from cache on immediate retry (retry cooldown)", async () => {
   const accountId = "account." + "0".repeat(31) + "2";
   const calls = extrasRouter(accountId, { failWeapon: true });
-  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const first = await getPlayerExtras("steam", accountId);
   assert.equal(first.status, "partial");
@@ -105,7 +105,7 @@ test("extras after a by-name rank lookup reuses the search record (no bare profi
     }
     return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
   };
-  const { parsePlayerRank, getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank, getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const payload = await parsePlayerRank("kakao", "ByNameExtrasNeo", {});
   assert.equal(payload.data.profile.status, "deferred");
