@@ -52,7 +52,7 @@ export const getPlayerSteamName = (text) =>
     {
       text,
     },
-    true
+    false
   );
 
 export const getPlayerData = async (platform, gameId, seasonId = null) => {
@@ -112,10 +112,10 @@ export const checkPcLauncher = (platform, accountId) =>
   post("/player/launcher", { platform, accountId }, false);
 
 export const getLiveSnapshot = () =>
-  get("/player/live", true);
+  get("/player/live", false);
 
 export const getRecentSearches = () =>
-  get("/player/recent", true);
+  get("/player/recent", false);
 
 export const getAggregateHeatmap = ({ shard, accountId, playerName, map, matchIds }) =>
   post(
