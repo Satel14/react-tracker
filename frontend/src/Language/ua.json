@@ -1032,7 +1032,8 @@
         "words": {
             "season": "Сезон",
             "endsIn": "До кінця",
-            "leftDays": "{days} днів",
+            "leftDays": "{days} {word}",
+            "dayWords": "день|дні|днів",
             "lastHour": "Годин",
             "notAvailable": "Н/Д",
             "playersOnline": "Гравців онлайн",

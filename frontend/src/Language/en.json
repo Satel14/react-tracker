@@ -1032,7 +1032,8 @@
     "words": {
       "season": "Season",
       "endsIn": "Ends in",
-      "leftDays": "{days} days",
+      "leftDays": "{days} {word}",
+      "dayWords": "day|days",
       "lastHour": "LastHour",
       "notAvailable": "N/A",
       "playersOnline": "Players online",
@@ -1041,7 +1042,7 @@
       "cleanList": "Clean list",
       "cleanListConfirm": "Are you sure to clean favorites list?",
       "yourHistory": "Your history",
-      "recentSearched": "Recent searched",
+      "recentSearched": "Recently searched",
       "rating": "Rank",
       "update": "Update",
       "addFavorite": "Add Favorite",

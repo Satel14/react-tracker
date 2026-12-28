@@ -106,11 +106,7 @@ test("stays on the page when the Steam resolver throws", async () => {
   expect(navigate).not.toHaveBeenCalled();
 });
 
-// Every other test here leaves the snapshot null, so <CountUp> never renders and
-// the homepage's most fragile import went unexercised: react-countup is
-// CommonJS, and a bad default-import interop makes it an object, which React
-// rejects outright. See bundleInterop.test.js for the config that caused it.
-test("counts the players online once the live snapshot arrives", async () => {
+test("shows the players online once the live snapshot arrives", async () => {
   getLiveSnapshot.mockResolvedValue({
     data: { playersOnline: { value: 533310, source: "steam" }, season: null },
   });
@@ -118,7 +114,7 @@ test("counts the players online once the live snapshot arrives", async () => {
   renderPage();
 
   await waitFor(() => {
-    expect(screen.getByText(/533,310|533310|^0$/)).toBeInTheDocument();
+    expect(screen.getByText(/533,310/)).toBeInTheDocument();
   });
 });
 

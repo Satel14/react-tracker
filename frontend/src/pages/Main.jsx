@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { FieldTimeOutlined, TeamOutlined } from "@ant-design/icons";
-import CountUp from "react-countup";
 import { Row, Col } from "antd";
-import { translate } from "react-switch-lang";
+import { getLanguage, translate } from "react-switch-lang";
 import { m } from "framer-motion";
 import HistoryChecking from "../component/HistoryChecking";
 import PlayerSearch from "../component/PlayerSearch";
@@ -10,14 +9,20 @@ import HomeIntro from "../component/home/HomeIntro";
 import HomeHeading from "../component/home/HomeHeading";
 import HomeGuideLinks from "../component/home/HomeGuideLinks";
 import { getLiveSnapshot } from '../api/player'
+import { getCurrentLocale } from "../helpers/locale";
+import { pluralUa } from "../helpers/pluralUa";
+
+const LIVE_REFRESH_MS = 60 * 1000;
 
 const Main = ({ t }) => {
   const [liveStats, setLiveStats] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
+    let askedAt = 0;
 
     const fetchLiveData = async () => {
+      askedAt = Date.now();
       try {
         const response = await getLiveSnapshot();
         const payload = response?.data?.data || response?.data || null;
@@ -29,23 +34,40 @@ const Main = ({ t }) => {
       }
     };
 
+    // A hidden tab asks for nothing and catches up when it is opened again.
+    const poll = () => {
+      if (document.visibilityState !== "hidden") fetchLiveData();
+    };
+    const catchUp = () => {
+      if (Date.now() - askedAt >= LIVE_REFRESH_MS) poll();
+    };
+
     fetchLiveData();
-    const intervalId = setInterval(fetchLiveData, 60 * 1000);
+    const intervalId = setInterval(poll, LIVE_REFRESH_MS);
+    document.addEventListener("visibilitychange", catchUp);
 
     return () => {
       isMounted = false;
       clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", catchUp);
     };
   }, []);
 
-  const seasonLabel = liveStats?.season?.label || t("other.words.season");
+  const seasonNumber = liveStats?.season?.number;
+  const seasonLabel = seasonNumber
+    ? t("pages.player.seasons.named", { season: seasonNumber })
+    : t("other.words.season");
   const endsInDays = liveStats?.season?.endsInDays;
   const playersOnlineValue = Number(liveStats?.playersOnline?.value);
   const hasPlayersOnline = liveStats?.playersOnline?.value != null && Number.isFinite(playersOnlineValue);
   const hasSeasonCountdown = endsInDays != null && Number.isFinite(Number(endsInDays));
   const isEstimatedSeasonCountdown = Boolean(liveStats?.season?.isEstimated);
 
-
+  const countDays = (days) => {
+    const forms = t("other.words.dayWords").split("|");
+    const word = getLanguage() === "ua" ? pluralUa(days, forms) : forms[days === 1 ? 0 : 1];
+    return t("other.words.leftDays", { days, word });
+  };
 
   return (
     <div className="content mainpage">
@@ -71,7 +93,7 @@ const Main = ({ t }) => {
                     {t("other.words.endsIn")}: {""}
                     <span>
                       {hasSeasonCountdown
-                        ? `${isEstimatedSeasonCountdown ? "~ " : ""}${t("other.words.leftDays", { days: Number(endsInDays) })}`
+                        ? `${isEstimatedSeasonCountdown ? "~ " : ""}${countDays(Number(endsInDays))}`
                         : t("other.words.notAvailable")}
                     </span>
                   </span>
@@ -88,11 +110,9 @@ const Main = ({ t }) => {
                   {t("other.words.playersOnline")}
                   <span>
                     {t("other.words.playersOnline")} :{" "}
-                    {hasPlayersOnline ? (
-                      <CountUp separator="," end={playersOnlineValue} duration={1.4} />
-                    ) : (
-                      t("other.words.notAvailable")
-                    )}
+                    {hasPlayersOnline
+                      ? playersOnlineValue.toLocaleString(getCurrentLocale())
+                      : t("other.words.notAvailable")}
                   </span>
                 </div>
               </m.div>
