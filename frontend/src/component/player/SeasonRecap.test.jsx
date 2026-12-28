@@ -121,6 +121,23 @@ test("a past season without ranked play says so and offers the way back", () => 
   expect(onOpenSeason).toHaveBeenCalledWith("division.bro.official.pc-2018-44");
 });
 
+test("ranked numbers PUBG did not answer about are not called no ranked matches", () => {
+  const past = renderRecap({ props: { season: season({ rankedInfo: null }), unanswered: true } });
+  expect(screen.getByRole("heading", { name: "Season 43 · final" })).toBeInTheDocument();
+  expect(screen.getByText(en.pages.player.unanswered.recap)).toBeInTheDocument();
+  expect(screen.queryByText("No ranked matches this season.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "← Season 44" }));
+  expect(past.onOpenSeason).toHaveBeenCalledWith("division.bro.official.pc-2018-44");
+  past.unmount();
+
+  const running = season({ id: "division.bro.official.pc-2018-44", isCurrentSeason: true, rankedInfo: null });
+  const { onOpenSeason } = renderRecap({ props: { season: running, unanswered: true } });
+  expect(screen.getByRole("heading", { name: "Season 44 so far" })).toBeInTheDocument();
+  expect(screen.getByText(en.pages.player.unanswered.recap)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Season 43 recap →" }));
+  expect(onOpenSeason).toHaveBeenCalledWith(S43);
+});
+
 test("a past season's recap offers the way back to the current one", () => {
   const { onOpenSeason } = renderRecap();
   fireEvent.click(screen.getByRole("button", { name: "← Season 44" }));

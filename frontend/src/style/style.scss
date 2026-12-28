@@ -587,6 +587,17 @@ body {
         }
       }
 
+      .player-card__note {
+        margin: 0 0 12px;
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .player-card__meta + .player-card__note {
+        margin: 12px 0 0;
+      }
+
       .player-card__divider {
         margin: 12px 0;
         height: 1px;
@@ -807,6 +818,15 @@ body {
         height: 132px;
         object-fit: contain;
         filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.42));
+      }
+
+      // Stands where the emblem would: the grey one means Unranked.
+      .player-hero-rank__badge--unknown {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-faint);
+        font-size: 84px;
       }
 
       .player-hero-rank__progress {

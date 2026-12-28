@@ -43,6 +43,15 @@ describe("snapshotOf", () => {
     expect(snapshotOf(null)).toBeNull();
   });
 
+  // Totals without their ranked or normal half would make the next complete
+  // look report a whole season as new.
+  it("is nothing when PUBG did not answer for part of the season", () => {
+    expect(snapshotOf({ ...payload(), unanswered: ["ranked"] })).toBeNull();
+    expect(snapshotOf({ ...payload(), unanswered: ["season"] })).toBeNull();
+    // The list of recent matches takes no part in the totals.
+    expect(snapshotOf({ ...payload(), unanswered: ["matches"] })).toMatchObject({ matches: 100 });
+  });
+
   it("keeps a player without ranked play, with no RP", () => {
     expect(snapshotOf(payload({ rp: null }))).toMatchObject({ rankPoint: null, tier: null, matches: 100 });
   });

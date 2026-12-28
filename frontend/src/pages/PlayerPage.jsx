@@ -26,6 +26,7 @@ import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from 
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
+import { didNotAnswer, matchesNotLoaded } from "../helpers/profileGaps";
 import { getCurrentLocale } from "../helpers/locale";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
@@ -781,7 +782,12 @@ const PlayerPage = ({ t }) => {
   const activeSeasonId = season?.id || data?.selectedSeasonId || null;
   const activeSeasonMeta = seasons.find((item) => item.id === activeSeasonId) || null;
   const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t) || (season ? getSeasonLabel(season.id, t) : t("pages.player.seasons.current"));
-  const seasonSubtitle = season?.includesRanked ? t("pages.player.seasons.normalAndRanked") : null;
+  const normalUnanswered = didNotAnswer(data, "season");
+  const rankedUnanswered = didNotAnswer(data, "ranked");
+  const seasonSubtitle = season?.includesRanked && !normalUnanswered ? t("pages.player.seasons.normalAndRanked") : null;
+  const seasonGap = rankedUnanswered
+    ? t("pages.player.unanswered.ranked")
+    : normalUnanswered ? t("pages.player.unanswered.normal") : null;
   const seasonOptions = seasons.map((item) => ({
     value: item.id,
     label: item.isCurrentSeason
@@ -790,9 +796,14 @@ const PlayerPage = ({ t }) => {
   }));
   const headerRankedInfo = season?.rankedInfo || null;
   const headerRankPlacement = formatRankPlacement(headerRankedInfo, t);
+  const rankUnknown = !headerRankedInfo && rankedUnanswered;
   const rankBadgeUrl = headerRankedInfo?.iconUrl || headerRankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
-  const rankTitle = translateRankLabel(headerRankedInfo?.label, t) || t("pages.player.rank.unranked");
-  const rankProgress = getRankProgressMeta(headerRankedInfo, t);
+  const rankTitle = rankUnknown
+    ? t("pages.player.unanswered.rank")
+    : translateRankLabel(headerRankedInfo?.label, t) || t("pages.player.rank.unranked");
+  const rankProgress = rankUnknown
+    ? { progress: 0, leftLabel: rankTitle, rightLabel: null, pointsLabel: null, remainingLabel: t("pages.player.unanswered.rankHint") }
+    : getRankProgressMeta(headerRankedInfo, t);
   const profile = data?.profile || {};
   const clan = profile?.clan || null;
   const survivalMastery = profile?.survivalMastery || null;
@@ -800,6 +811,8 @@ const PlayerPage = ({ t }) => {
   const weaponMastery = Array.isArray(profile?.weaponMastery) ? profile.weaponMastery : [];
   const matchSummary = data?.matches?.summary || {};
   const matchItems = Array.isArray(data?.matches?.items) ? data.matches.items : [];
+  const missingMatches = matchesNotLoaded(data);
+  const matchesUnknown = !matchItems.length && (didNotAnswer(data, "matches") || missingMatches > 0);
 
   const squadAggregates = (() => {
     const map = new Map();
@@ -884,14 +897,27 @@ const PlayerPage = ({ t }) => {
     </section>
   );
 
+  const seasonMenu = seasonOptions.length > 0 ? (
+    <Select
+      className="player-season-select"
+      size="small"
+      value={activeSeasonId || undefined}
+      options={seasonOptions}
+      onChange={(value) => fetchData(value)}
+    />
+  ) : null;
+
   const renderSeasonCard = () => {
     if (!season) {
-      return renderEmptyCard(t("pages.player.seasons.current"), t("pages.player.empty.season"));
+      const unanswered = normalUnanswered || rankedUnanswered;
+      return renderEmptyCard(seasonLabel, t(unanswered ? "pages.player.unanswered.season" : "pages.player.empty.season"), {
+        controls: seasonMenu,
+      });
     }
 
-    const unrankedMatches = getDisplay(seasonNormalStats, "matchesPlayed", "0");
-    const rankedMatches = getDisplay(seasonRankedStats, "matchesPlayed", "0");
-    const totalMatches = getDisplay(seasonStats, "matchesPlayed", "0");
+    const unrankedMatches = normalUnanswered ? "—" : getDisplay(seasonNormalStats, "matchesPlayed", "0");
+    const rankedMatches = rankedUnanswered ? "—" : getDisplay(seasonRankedStats, "matchesPlayed", "0");
+    const totalMatches = seasonGap ? "—" : getDisplay(seasonStats, "matchesPlayed", "0");
     const rankedInfo = season?.rankedInfo || null;
     const rankedPlacement = formatRankPlacement(rankedInfo, t);
     const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank, t);
@@ -907,15 +933,7 @@ const PlayerPage = ({ t }) => {
           <h3>{seasonLabel}</h3>
           <div className="player-card__controls">
             {seasonSubtitle ? <span>{seasonSubtitle}</span> : null}
-            {seasonOptions.length > 0 ? (
-              <Select
-                className="player-season-select"
-                size="small"
-                value={activeSeasonId || undefined}
-                options={seasonOptions}
-                onChange={(value) => fetchData(value)}
-              />
-            ) : null}
+            {seasonMenu}
           </div>
         </div>
 
@@ -966,6 +984,7 @@ const PlayerPage = ({ t }) => {
             <strong>{totalMatches}</strong>
           </div>
         </div>
+        {seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
 
         <div className="player-card__divider" />
 
@@ -1102,7 +1121,7 @@ const PlayerPage = ({ t }) => {
 
   const renderSquadCard = () => {
     if (!squadAggregates.length) {
-      return renderEmptyCard(t("pages.squad.title"), t("pages.squad.empty"));
+      return renderEmptyCard(t("pages.squad.title"), t(matchesUnknown ? "pages.player.unanswered.matches" : "pages.squad.empty"));
     }
 
     return (
@@ -1156,10 +1175,11 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const renderEmptyCard = (title, message, { action = null } = {}) => (
+  const renderEmptyCard = (title, message, { action = null, controls = null } = {}) => (
     <section className="player-card player-card--empty">
       <div className="player-card__head">
         <h3>{title}</h3>
+        {controls ? <div className="player-card__controls">{controls}</div> : null}
       </div>
       <div className="player-empty">
         <InboxOutlined className="player-empty__icon" />
@@ -1240,31 +1260,31 @@ const PlayerPage = ({ t }) => {
       },
     ];
 
+    // The charts call an empty list "no matches", which nobody knows here.
+    const ofMatches = (chart) => matchesUnknown
+      ? <div className="player-chart-empty">{t("pages.player.unanswered.matches")}</div>
+      : <Suspense fallback={<ChartFallback />}>{chart}</Suspense>;
+
     return (
       <section className="player-card">
         <div className="player-card__head">
           <h3>{t("pages.player.cards.performanceCharts")}</h3>
           <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
         </div>
+        {season && seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
 
         <div className="player-chart-grid">
           <div className="player-chart-panel player-chart-panel--wide">
             <h4><HistoryOutlined /> {t("pages.player.charts.recentForm")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <PerformanceTrendChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<PerformanceTrendChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><TrophyOutlined /> {t("pages.player.charts.placements")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <PlacementDistributionChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<PlacementDistributionChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><BarChartOutlined /> {t("pages.player.charts.maps")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <MapPerformanceChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<MapPerformanceChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><BarChartOutlined /> {t("pages.player.charts.combat")}</h4>
@@ -1317,7 +1337,10 @@ const PlayerPage = ({ t }) => {
 
   const renderMatchesCard = () => {
     if (!matchItems.length) {
-      return renderEmptyCard(t("pages.player.cards.recentMatches"), t("pages.player.empty.matches"));
+      return renderEmptyCard(
+        t("pages.player.cards.recentMatches"),
+        t(matchesUnknown ? "pages.player.unanswered.matches" : "pages.player.empty.matches")
+      );
     }
 
     // Written once per card rather than per link: both match links carry the
@@ -1336,6 +1359,9 @@ const PlayerPage = ({ t }) => {
           <h3>{t("pages.player.cards.recentMatches")}</h3>
           <span>{t("pages.player.matches.last", { count: matchItems.length })}</span>
         </div>
+        {missingMatches ? (
+          <p className="player-card__note">{t("pages.player.unanswered.someMatches", { count: missingMatches })}</p>
+        ) : null}
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
@@ -1610,7 +1636,10 @@ const PlayerPage = ({ t }) => {
       children: (
         <>
           <SeasonRecap
-            season={season}
+            season={season || (rankUnknown && activeSeasonId
+              ? { id: activeSeasonId, isCurrentSeason: activeSeasonId === data?.currentSeasonId }
+              : null)}
+            unanswered={rankUnknown}
             seasons={seasons}
             playerName={data?.platformInfo?.platformUserHandle || gameId}
             platform={data?.platformInfo?.platformSlug || platform}
@@ -1636,6 +1665,7 @@ const PlayerPage = ({ t }) => {
                 <h3>{t("pages.player.cards.modesComparison")}</h3>
                 <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
               </div>
+              {season && seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
               <Suspense fallback={<ChartFallback />}>
                 <ModesRadarChart modes={season ? seasonModes : lifetimeModes} t={t} />
               </Suspense>
@@ -1660,7 +1690,7 @@ const PlayerPage = ({ t }) => {
     {
       key: "maps",
       label: t("pages.maps.tab"),
-      children: (
+      children: matchesUnknown ? renderEmptyCard(t("pages.maps.tab"), t("pages.player.unanswered.matches")) : (
         <MapsTab
           matches={matchItems}
           shard={platform}
@@ -1740,20 +1770,24 @@ const PlayerPage = ({ t }) => {
 
       <section className={`player-card player-card--header player-card--tier-${String(headerRankedInfo?.tier || "unranked").toLowerCase()}`}>
         <div className="player-hero-rank">
-          <img
-            src={rankBadgeUrl}
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
-            }}
-            alt={rankTitle}
-            className="player-hero-rank__badge"
-          />
+          {rankUnknown ? (
+            <QuestionCircleOutlined className="player-hero-rank__badge player-hero-rank__badge--unknown" aria-label={rankTitle} />
+          ) : (
+            <img
+              src={rankBadgeUrl}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
+              }}
+              alt={rankTitle}
+              className="player-hero-rank__badge"
+            />
+          )}
           <div className="player-hero-rank__progress">
             <div className="player-rank-progress__path">
               <span>{rankProgress.leftLabel}</span>
-              <ArrowRightOutlined />
-              <strong>{rankProgress.rightLabel}</strong>
+              {rankProgress.rightLabel ? <ArrowRightOutlined /> : null}
+              {rankProgress.rightLabel ? <strong>{rankProgress.rightLabel}</strong> : null}
             </div>
             <div className="player-rank-progress__track">
               <span style={{ width: `${rankProgress.progress}%` }} />
@@ -1825,7 +1859,7 @@ const PlayerPage = ({ t }) => {
         platform={data?.platformInfo?.platformSlug || platform}
         accountId={data?.platformInfo?.platformUserId}
         playerName={data?.platformInfo?.platformUserHandle || gameId}
-        hasRecentMatches={matchItems.length > 0}
+        hasRecentMatches={matchItems.length > 0 || matchesUnknown}
       />
 
       <Tabs className="player-tabs" activeKey={activeTabKey} onChange={showTab} items={tabItems} />

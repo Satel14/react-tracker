@@ -9,7 +9,8 @@ import { recapFigures } from "../../helpers/seasonRecapCard";
 
 const OUT_OF = 100;
 
-const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, loadDistribution = getRankDistribution }) => {
+// `unanswered`: PUBG did not say how the ranked season went.
+const SeasonRecap = ({ t, season, seasons, playerName, platform, unanswered = false, onOpenSeason, loadDistribution = getRankDistribution }) => {
   const recap = seasonRecap(season);
   const previous = season?.isCurrentSeason ? previousSeason(season.id, seasons) : null;
   // From any past season, one click back to the one being played.
@@ -46,8 +47,8 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
     };
   }, [seasonId, rankPoint, shard, loadDistribution]);
 
-  const finishedWithoutRanked = !recap && season && !season.isCurrentSeason;
-  if (!recap && !previous && !finishedWithoutRanked) return null;
+  const withoutRanked = !recap && season && (unanswered || !season.isCurrentSeason);
+  if (!recap && !previous && !withoutRanked) return null;
 
   const language = getLanguage();
   const label = (key, values) => t(`pages.player.recap.${key}`, values);
@@ -80,14 +81,14 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
   ) : null;
 
   // Reached by "Season N recap →", so it must answer rather than vanish.
-  if (finishedWithoutRanked) {
+  if (withoutRanked) {
     return (
       <section className="player-card season-recap season-recap--empty">
         <div className="player-card__head">
-          <h3>{label("titleFinal", { season: seasonNumberOf(season.id) })}</h3>
-          {backLink}
+          <h3>{label(season.isCurrentSeason ? "titleSoFar" : "titleFinal", { season: seasonNumberOf(season.id) })}</h3>
+          {previousLink || backLink}
         </div>
-        <p className="season-recap__empty">{label("noRanked")}</p>
+        <p className="season-recap__empty">{unanswered ? t("pages.player.unanswered.recap") : label("noRanked")}</p>
       </section>
     );
   }
