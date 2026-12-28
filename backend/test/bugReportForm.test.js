@@ -46,6 +46,15 @@ const send = async (fields) => {
   return { status: res.status, body: await res.json() };
 };
 
+test("the form is the only thing these routes serve", () => {
+  const registered = [];
+  registerRoutes({
+    get: (path) => registered.push(`GET ${path}`),
+    post: (path) => registered.push(`POST ${path}`),
+  });
+  assert.deepEqual(registered, ["POST /api/bugreport/send"]);
+});
+
 test("an answer to a report goes to the person who wrote it", async () => {
   assert.equal((await send({ email: "me@example.com" })).status, 200);
   assert.equal(mails[0].reply_to, "me@example.com");
