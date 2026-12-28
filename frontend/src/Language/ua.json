@@ -98,6 +98,10 @@
               "text": "Цей акаунт грає через {platform}, тож його матчі — у тому профілі, а не в цьому.",
               "link": "Відкрити профіль {platform} →"
             },
+            "refresh": {
+              "failed": "Профіль не оновлено",
+              "seasonFailed": "{season} не відкрився"
+            },
             "seasonRewardLevel": "Рівень сезонної нагороди",
             "stats": {
               "matchesPlayed": "Матчі",

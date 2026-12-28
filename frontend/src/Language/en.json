@@ -98,6 +98,10 @@
         "text": "This account plays through {platform}, so its matches are on that profile, not this one.",
         "link": "Open the {platform} profile →"
       },
+      "refresh": {
+        "failed": "The profile was not updated",
+        "seasonFailed": "{season} did not open"
+      },
       "seasonRewardLevel": "Season Reward Level",
       "stats": {
         "matchesPlayed": "Matches",

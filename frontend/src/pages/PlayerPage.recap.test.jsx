@@ -105,11 +105,11 @@ test("the previous season's recap is one click away, through the season the page
   renderAt("/player/steam/Someone");
   fireEvent.click(await screen.findByRole("button", { name: "Season 43 recap →" }));
 
-  await waitFor(() => expect(getPlayerData).toHaveBeenLastCalledWith("steam", "Someone", S43));
+  await waitFor(() => expect(getPlayerData).toHaveBeenLastCalledWith("steam", "Someone", S43, expect.anything()));
   expect(await screen.findByRole("heading", { name: "Season 43 · final" })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "← Season 44" }));
-  await waitFor(() => expect(getPlayerData).toHaveBeenLastCalledWith("steam", "Someone", S44));
+  await waitFor(() => expect(getPlayerData).toHaveBeenLastCalledWith("steam", "Someone", S44, expect.anything()));
   expect(await screen.findByRole("heading", { name: "Season 44 so far" })).toBeInTheDocument();
 });
 

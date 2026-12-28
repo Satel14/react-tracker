@@ -1,0 +1,236 @@
+import React from "react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
+import en from "../Language/en.json";
+import ua from "../Language/ua.json";
+import openNotification from "../component/Notification";
+import {
+  S43, browserStubs, comeBackAfter, found, gate, goTo, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
+} from "./PlayerPage.harness";
+
+vi.mock("../component/Notification", () => ({ default: vi.fn() }));
+vi.mock("./MapsTab", () => ({ default: () => null }));
+
+const texts = en.pages.playerError;
+const T0 = 1_800_000_000_000;
+let clock;
+
+beforeEach(() => {
+  setTranslations({ en, ua });
+  setDefaultLanguage("en");
+  setLanguage("en");
+  window.localStorage.clear();
+  openNotification.mockReset();
+  browserStubs();
+  clock = vi.spyOn(Date, "now").mockReturnValue(T0);
+});
+
+afterEach(() => {
+  clock.mockRestore();
+});
+
+const pressUpdate = () => fireEvent.click(screen.getByRole("button", { name: /Update/ }));
+const lostConnection = () => { throw new TypeError("Failed to fetch"); };
+
+test("the first look at a player names the reason it failed", async () => {
+  const cases = [
+    [() => reply({ status: 200, message: "no words", code: "unavailable" }), texts.unavailable.title],
+    [() => reply({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }), texts.rate_limit.title],
+    [lostConnection, texts.network.title],
+    [() => reply({ status: 200, message: "boom", code: "error" }), texts.generic.title],
+  ];
+  for (const [rank, title] of cases) {
+    stubApi({ rank });
+    const view = await openProfile("/player/steam/PlayerA", { wait: false });
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    view.unmount();
+  }
+  // The page says it itself; a second message on top would only repeat it.
+  expect(openNotification).not.toHaveBeenCalled();
+});
+
+test("a failed Update keeps the profile and says why it is not newer", async () => {
+  const cases = [
+    [() => reply({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }), texts.rate_limit.description],
+    [() => reply({ status: 200, message: "PUBG did not answer. Please try again in a minute.", code: "unavailable" }), texts.unavailable.description],
+    [lostConnection, texts.network.description],
+    [() => reply(null, 502), texts.network.description],
+  ];
+  for (const [failure, reason] of cases) {
+    openNotification.mockReset();
+    const api = stubApi();
+    const view = await openProfile();
+    api.answers.rank = failure;
+    pressUpdate();
+
+    await waitFor(() => expect(openNotification).toHaveBeenCalledTimes(1));
+    expect(openNotification).toHaveBeenCalledWith("error", en.pages.player.refresh.failed, reason);
+    expect(await screen.findByText("PlayerA")).toBeInTheDocument();
+    expect(screen.queryByText(texts.retry)).not.toBeInTheDocument();
+    view.unmount();
+  }
+});
+
+test("a season that does not open leaves the season on screen and in the menu", async () => {
+  const api = stubApi();
+  await openProfile();
+  api.answers.rank = () => reply({ status: 200, message: "Rate Limit Reached", code: "rate_limited" });
+  fireEvent.click(screen.getByRole("button", { name: "Season 43 recap →" }));
+
+  await waitFor(() => expect(openNotification).toHaveBeenCalledWith(
+    "error", "Season #43 did not open", texts.rate_limit.description
+  ));
+  expect(await screen.findByRole("heading", { name: "Season 44 so far" })).toBeInTheDocument();
+  openTab("Season");
+  expect(document.querySelector(".player-season-select .ant-select-selection-item")).toHaveTextContent("Season #44 (Current)");
+
+  // Coming back later refreshes the season on screen, not the one that failed.
+  api.answers.rank = (body) => found(profileOf(body.gameId));
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("rank")).toHaveLength(3));
+  expect(api.to("rank")[2].body.seasonId).toBeNull();
+});
+
+test("Update asks for the season being played without naming it, and is not a new search", async () => {
+  const api = stubApi({
+    rank: (body) => found(profileOf(body.gameId, body.seasonId ? { selectedSeasonId: S43, season: seasonOf(S43) } : {})),
+  });
+  await openProfile();
+  pressUpdate();
+  await waitFor(() => expect(api.to("rank")).toHaveLength(2));
+  expect(api.to("rank")[1].body).toEqual({ platform: "steam", gameId: "PlayerA", seasonId: null, source: "refresh" });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Season 43 recap →" }));
+  await screen.findByRole("heading", { name: "Season 43 · final" });
+  pressUpdate();
+  await waitFor(() => expect(api.to("rank")).toHaveLength(4));
+  expect(api.to("rank")[3].body.seasonId).toBe(S43);
+});
+
+// Two requests for the same player look the same from outside; only the newer
+// one may speak.
+test("going A, B and back to A shows A, whatever the first request comes back with", async () => {
+  const numbers = (kd) => found(profileOf("PlayerA", { segments: [{ stats: { kd: stat(kd) } }] }));
+  const endings = [
+    ["fails first", (first) => first.fail(new TypeError("Failed to fetch")), "before"],
+    ["fails last", (first) => first.fail(new TypeError("Failed to fetch")), "after"],
+    ["answers last", (first) => first.open(numbers(1.11)), "after"],
+  ];
+  for (const [name, end, when] of endings) {
+    const [first, second] = [gate(), gate()];
+    const waiting = [first, second];
+    stubApi({ rank: (body) => (body.gameId === "PlayerA" ? waiting.shift().promise : found(profileOf(body.gameId))) });
+    const view = await openProfile("/player/steam/PlayerA", { wait: false });
+    goTo("PlayerB");
+    await screen.findByText("PlayerB");
+    goTo("PlayerA");
+    if (when === "before") {
+      end(first);
+      await settle();
+      expect(screen.getByRole("status"), name).toHaveTextContent(en.pages.player.loading);
+    }
+    second.open(numbers(2.22));
+    expect(await screen.findByText("PlayerA"), name).toBeInTheDocument();
+    if (when === "after") {
+      end(first);
+      await settle();
+    }
+    expect(screen.getByText("PlayerA"), name).toBeInTheDocument();
+    expect(screen.getAllByText("2.22").length, name).toBeGreaterThan(0);
+    expect(screen.queryByText("1.11"), name).not.toBeInTheDocument();
+    expect(openNotification, name).not.toHaveBeenCalled();
+    view.unmount();
+  }
+});
+
+test("Try again after a failure clears the error once the player loads", async () => {
+  const api = stubApi({ rank: lostConnection });
+  await openProfile("/player/steam/PlayerA", { wait: false });
+  await screen.findByRole("heading", { name: texts.network.title });
+  api.answers.rank = () => found(profileOf("PlayerA"));
+  fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+
+  expect(await screen.findByText("PlayerA")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: texts.network.title })).not.toBeInTheDocument();
+});
+
+test("a refresh nobody asked for fails without a word and changes nothing", async () => {
+  const failures = [
+    () => reply(null, 502),
+    () => reply({ status: 429, message: "Too many requests, please try again in a minute." }, 429),
+    () => reply({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }),
+    lostConnection,
+  ];
+  for (const failure of failures) {
+    const api = stubApi();
+    const view = await openProfile();
+    api.answers.rank = failure;
+    comeBackAfter(clock, 61_000);
+    await waitFor(() => expect(api.to("rank")).toHaveLength(2));
+    await settle();
+
+    expect(api.to("rank")[1].body.source).toBe("refresh");
+    expect(screen.getByText("PlayerA")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /problem|lookups|load player/ })).not.toBeInTheDocument();
+    expect(openNotification).not.toHaveBeenCalled();
+    view.unmount();
+  }
+});
+
+test("coming back while an Update is running starts nothing of its own", async () => {
+  const api = stubApi();
+  await openProfile();
+  const update = gate();
+  api.answers.rank = () => update.promise;
+  pressUpdate();
+  comeBackAfter(clock, 61_000);
+  await settle();
+  expect(api.to("rank")).toHaveLength(2);
+  update.open(found(profileOf("PlayerA")));
+  expect(await screen.findByText("PlayerA")).toBeInTheDocument();
+});
+
+test("a past season that is not updated is not said to be closed", async () => {
+  const past = () => found(profileOf("PlayerA", { selectedSeasonId: S43, season: seasonOf(S43) }));
+  const api = stubApi({ rank: past });
+  await openProfile();
+  api.answers.rank = lostConnection;
+  pressUpdate();
+  await waitFor(() => expect(openNotification).toHaveBeenCalledWith(
+    "error", en.pages.player.refresh.failed, texts.network.description
+  ));
+});
+
+test("a refresh that works puts the new numbers on the page", async () => {
+  const api = stubApi();
+  await openProfile();
+  api.answers.rank = () => found(profileOf("PlayerA", { segments: [{ stats: { kd: stat(3.33) } }] }));
+  comeBackAfter(clock, 61_000);
+  expect((await screen.findAllByText("3.33")).length).toBeGreaterThan(0);
+});
+
+test("the page is a placeholder from its very first frame", async () => {
+  stubApi({ rank: () => new Promise(() => {}) });
+  const frames = [];
+  const { default: PlayerPage } = await import("./PlayerPage");
+  const { renderToString } = await import("react-dom/server");
+  const { MemoryRouter, Route, Routes } = await import("react-router-dom");
+  // A server render is exactly the first pass: no effect has run yet.
+  frames.push(renderToString(
+    <MemoryRouter initialEntries={["/player/steam/PlayerA"]}>
+      <Routes><Route path="/player/:platform/:gameId" element={<PlayerPage />} /></Routes>
+    </MemoryRouter>
+  ));
+  expect(frames[0]).toContain(en.pages.player.loading);
+});
+
+test("the reasons are said in Ukrainian too", async () => {
+  setLanguage("ua");
+  const api = stubApi();
+  await openProfile();
+  api.answers.rank = () => reply({ status: 200, message: "fetch failed" });
+  fireEvent.click(screen.getByRole("button", { name: /Оновити/ }));
+  await waitFor(() => expect(openNotification).toHaveBeenCalledWith(
+    "error", ua.pages.player.refresh.failed, ua.pages.playerError.unavailable.description
+  ));
+});

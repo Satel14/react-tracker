@@ -172,6 +172,13 @@ const translateSeasonLabel = (label, t) => {
   return label?.replace(/^Season (.+)$/, (_, season) => t("pages.player.seasons.named", { season }));
 };
 
+// The past season on screen, or null for the one being played. That one is
+// asked for without a name, so a page left open moves on with the game.
+const pastSeasonOf = (data) => {
+  const id = data?.season?.id || data?.selectedSeasonId || null;
+  return data?.season?.isCurrentSeason || id === data?.currentSeasonId ? null : id;
+};
+
 const translateModeLabel = (label, t) => label?.replace(/\b(solo|duo|squad)\b/gi, (mode) => {
   const translated = t(MODE_LABELS[mode.toLowerCase()]);
   return translated.toLowerCase() === mode.toLowerCase() ? mode : translated;
@@ -415,7 +422,6 @@ function reportsReducer(state, action) {
 
 const INITIAL_SESSION = {
   activeTabKey: "overview",
-  selectedSeasonId: null,
   isFavorited: false,
   favoriteLoading: false,
 };
@@ -429,7 +435,6 @@ function sessionReducer(state, action) {
   switch (action.type) {
     case "reset": return INITIAL_SESSION;
     case "setTab": return { ...state, activeTabKey: action.key };
-    case "setSeason": return { ...state, selectedSeasonId: action.id };
     case "setFavorited": return { ...state, isFavorited: action.value };
     case "favoriteStart": return { ...state, favoriteLoading: true };
     case "favoriteEnd": return { ...state, favoriteLoading: false };
@@ -438,20 +443,22 @@ function sessionReducer(state, action) {
 }
 
 const PlayerPage = ({ t }) => {
+  const { platform, gameId } = useParams();
+  const navigate = useNavigate();
+  // On from the first render, or the page paints an empty frame before the
+  // effect that starts the lookup has run.
   // oxlint-disable-next-line react-doctor/rerender-state-only-in-handlers
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(platform && gameId));
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [reports, reportsDispatch] = useReducer(reportsReducer, INITIAL_REPORTS);
   const { loading: reportsLoading, error: reportsError, data: reportsData, filter: reportsFilter } = reports;
   const [session, sessionDispatch] = useReducer(sessionReducer, INITIAL_SESSION);
-  const { activeTabKey, selectedSeasonId, isFavorited, favoriteLoading } = session;
+  const { activeTabKey, isFavorited, favoriteLoading } = session;
   const reportsRequestKeyRef = useRef(null);
-  const dataRequestKeyRef = useRef(null);
-  const lastFetchRef = useRef({ seasonId: null, at: 0 });
+  const dataRequestRef = useRef(null);
+  const lastFetchAtRef = useRef(0);
   const replayWarmTimerRef = useRef(null);
-  const { platform, gameId } = useParams();
-  const navigate = useNavigate();
 
   const warmReplay = useCallback((matchId) => {
     // Match telemetry is much larger than the route chunk. Start both as soon
@@ -493,58 +500,72 @@ const PlayerPage = ({ t }) => {
     setData(null);
     setError(null);
     setLoading(true);
-    dataRequestKeyRef.current = null;
+    dataRequestRef.current = null;
     reportsRequestKeyRef.current = null;
     reportsDispatch({ type: "reset" });
     sessionDispatch({ type: "reset" });
   }
 
-  // `track` is set only by the route-load call: a season switch, a retry or a
-  // silent refresh is the same lookup again, not a new one.
-  const fetchData = useCallback(async (seasonId = null, { silent = false, track = false } = {}) => {
-    const requestKey = `${platform}|${gameId}|${seasonId || ""}`;
-    dataRequestKeyRef.current = requestKey;
+  // What an answer that comes back later finds on the page, and the current `t`:
+  // neither may restart the lookup by changing.
+  const shownRef = useRef(null);
+  shownRef.current = data;
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  // `refresh` asks again for the profile on screen, `silent` does it without
+  // being asked to. `track` is set only by the route-load call: anything else
+  // is the same lookup again, not a new one.
+  const fetchData = useCallback(async (seasonId = null, { silent = false, refresh = silent, track = false } = {}) => {
+    // Not a key made of the request: A, B and back to A asks for A twice, and
+    // the first of the two must not pass for the second.
+    const request = {};
+    dataRequestRef.current = request;
     // Stamped before the request, not after, so a slow one cannot be joined by a
     // second return trip while it is still in the air.
-    lastFetchRef.current = { seasonId, at: Date.now() };
-    const report = (result) => {
-      if (track) trackEvent("player_lookup", { platform: normalizePlatform(platform), result });
-    };
-    if (!silent) {
-      setLoading(true);
-      setError(null);
-    }
+    lastFetchAtRef.current = Date.now();
+    if (!silent) setLoading(true);
+
+    let payload = null;
+    let failure = null;
     try {
-      const response = await getPlayerData(platform, gameId, seasonId);
-      if (dataRequestKeyRef.current !== requestKey) return;
-      if (response && response.data && response.data.data) {
-        const payload = response.data.data;
-        setData(payload);
-        sessionDispatch({ type: "setSeason", id: payload?.selectedSeasonId || payload?.season?.id || seasonId || null });
-        report("found");
-      } else if (response && response.data) {
-        setData(response.data);
-        sessionDispatch({ type: "setSeason", id: response.data?.selectedSeasonId || response.data?.season?.id || seasonId || null });
-        report("found");
-      } else if (!silent) {
-        const failure = classifyPlayerError(response?.message);
-        setError(failure);
-        report(failure.code);
-      }
+      const response = await getPlayerData(platform, gameId, seasonId, {
+        notify: false,
+        source: refresh ? "refresh" : undefined,
+      });
+      payload = response?.data?.data || response?.data || null;
+      if (!payload) failure = classifyPlayerError(response);
     } catch (err) {
-      if (dataRequestKeyRef.current !== requestKey) return;
-      // A background refresh that fails leaves the page it was refreshing alone:
-      // the data on screen is still the data we had, and an error page in its
-      // place would be a worse answer than a slightly older one.
-      if (silent) return;
-      const failure = err?.status === 422
-        ? { code: "not_found", message: err?.message || null }
-        : classifyPlayerError(err?.message);
-      setError(failure);
-      report(failure.code);
-    } finally {
-      if (dataRequestKeyRef.current === requestKey) setLoading(false);
+      failure = classifyPlayerError(err);
     }
+    if (dataRequestRef.current !== request) return;
+
+    setLoading(false);
+    if (track) {
+      trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
+    }
+    if (payload) {
+      setData(payload);
+      setError(null);
+      return;
+    }
+
+    if (silent) return;
+    const shown = shownRef.current;
+    if (!shown) {
+      setError(failure);
+      return;
+    }
+    // The page keeps what it has: slightly older numbers beat an error card.
+    const label = tRef.current;
+    const opening = seasonId && seasonId !== (shown.season?.id || shown.selectedSeasonId);
+    openNotification(
+      "error",
+      opening
+        ? label("pages.player.refresh.seasonFailed", { season: getSeasonLabel(seasonId, label) })
+        : label("pages.player.refresh.failed"),
+      label(`pages.playerError.${failure.code}.description`)
+    );
   }, [platform, gameId]);
 
   const fetchReports = useCallback(async (accountId, playerName, requestKey) => {
@@ -618,13 +639,13 @@ const PlayerPage = ({ t }) => {
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState !== "visible") return;
-      if (error) return;
-      if (Date.now() - lastFetchRef.current.at < REFRESH_ON_RETURN_MS) return;
-      fetchData(lastFetchRef.current.seasonId, { silent: true });
+      if (!data || loading) return;
+      if (Date.now() - lastFetchAtRef.current < REFRESH_ON_RETURN_MS) return;
+      fetchData(pastSeasonOf(data), { silent: true });
     };
     document.addEventListener("visibilitychange", onReturn);
     return () => document.removeEventListener("visibilitychange", onReturn);
-  }, [error, fetchData]);
+  }, [data, loading, fetchData]);
 
   // A boolean, not `data` itself: this has to wait for the payload without
   // firing again every time something merges into it, like the profile extras.
@@ -708,9 +729,8 @@ const PlayerPage = ({ t }) => {
     const code = error?.code || "generic";
     const errorIcon =
       code === "not_found" ? <UserOutlined /> :
-      code === "rate_limit" ? <ClockCircleOutlined /> :
-      code === "private" ? <WarningOutlined /> :
-      code === "network" ? <WarningOutlined /> :
+      code === "rate_limit" || code === "busy" ? <ClockCircleOutlined /> :
+      code === "private" || code === "network" || code === "unavailable" ? <WarningOutlined /> :
       <QuestionCircleOutlined />;
 
     const tipsKey = `pages.playerError.${code}.tips`;
@@ -749,7 +769,7 @@ const PlayerPage = ({ t }) => {
             <Button
               type="primary"
               icon={<SyncOutlined />}
-              onClick={() => fetchData(selectedSeasonId)}
+              onClick={() => fetchData()}
             >
               {t("pages.playerError.retry")}
             </Button>
@@ -775,7 +795,7 @@ const PlayerPage = ({ t }) => {
   const seasonRankedStats = season?.breakdown?.ranked || null;
   const lifetimeModes = data?.modes || {};
   const seasonModes = season?.modes || {};
-  const activeSeasonId = season?.id || selectedSeasonId || data?.selectedSeasonId || null;
+  const activeSeasonId = season?.id || data?.selectedSeasonId || null;
   const activeSeasonMeta = seasons.find((item) => item.id === activeSeasonId) || null;
   const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t) || (season ? getSeasonLabel(season.id, t) : t("pages.player.seasons.current"));
   const seasonSubtitle = season?.includesRanked ? t("pages.player.seasons.normalAndRanked") : null;
@@ -910,10 +930,7 @@ const PlayerPage = ({ t }) => {
                 size="small"
                 value={activeSeasonId || undefined}
                 options={seasonOptions}
-                onChange={(value) => {
-                  sessionDispatch({ type: "setSeason", id: value });
-                  fetchData(value);
-                }}
+                onChange={(value) => fetchData(value)}
               />
             ) : null}
           </div>
@@ -1611,10 +1628,7 @@ const PlayerPage = ({ t }) => {
             seasons={seasons}
             playerName={data?.platformInfo?.platformUserHandle || gameId}
             platform={data?.platformInfo?.platformSlug || platform}
-            onOpenSeason={(id) => {
-              sessionDispatch({ type: "setSeason", id });
-              fetchData(id);
-            }}
+            onOpenSeason={(id) => fetchData(id)}
           />
           {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats)}
         </>
@@ -1689,7 +1703,7 @@ const PlayerPage = ({ t }) => {
   return (
     <div className="playerpage playerpage--compact">
       <div className="playerpage-buttons">
-        <Button type="link" icon={<SyncOutlined />} size="small" onClick={() => fetchData(activeSeasonId)}>
+        <Button type="link" icon={<SyncOutlined />} size="small" onClick={() => fetchData(pastSeasonOf(data), { refresh: true })}>
           {t("other.words.update")}
         </Button>
         <Button
