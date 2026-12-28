@@ -71,7 +71,7 @@ test("reports a rate-limited slot as a rate limit, not as a missing player", asy
 
   renderCompare();
 
-  expect(await screen.findAllByText("Hit the API rate limit")).toHaveLength(2);
+  expect(await screen.findAllByText("Too many lookups in the last minute")).toHaveLength(2);
   expect(screen.queryByText("Player not found")).not.toBeInTheDocument();
 });
 
