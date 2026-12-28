@@ -2691,7 +2691,7 @@ body {
 
       span {
         font-weight: 400;
-        color: #6b6f8a;
+        color: var(--text-muted);
         font-size: 12px;
       }
 
@@ -4388,7 +4388,7 @@ body {
 
   &__tier-divisions {
     font-size: 13px;
-    color: var(--text-faint);
+    color: var(--text-muted);
   }
 
   &__tier-pips {
@@ -7331,7 +7331,7 @@ body {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 6px 16px;
     margin-bottom: 14px;
     font-size: 13px;
     color: var(--text-muted);
@@ -7542,10 +7542,11 @@ body {
       }
     }
 
-    // Empty state
-    .ant-table-placeholder {
-      .ant-table-cell { background: transparent; }
-      .ant-empty-description { color: var(--text-muted); }
+    // Empty state: antd paints both the row and, on hover, its cell white
+    .ant-table-placeholder,
+    .ant-table-placeholder > td {
+      background: transparent !important;
+      color: var(--text-muted);
     }
   }
 }
