@@ -25,7 +25,7 @@ import { resolveAbsoluteApiUrl } from "../api/config";
 import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from "../cookie/store";
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
-import { mergeProfileExtras } from "../helpers/playerExtras";
+import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
 import { getCurrentLocale } from "../helpers/locale";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
@@ -545,7 +545,7 @@ const PlayerPage = ({ t }) => {
       trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
     }
     if (payload) {
-      setData(payload);
+      setData((previous) => keepProfileExtras(previous, payload));
       setError(null);
       return;
     }
@@ -669,21 +669,26 @@ const PlayerPage = ({ t }) => {
 
     let cancelled = false;
     (async () => {
+      let extras = null;
       try {
         const response = await getPlayerExtras(platform, gameId);
-        const payload = response?.data ?? null;
-        if (!cancelled && payload) {
-          setData((prev) => mergeProfileExtras(prev, payload));
-        }
+        extras = response?.data ?? null;
       } catch (_e) {
-        // Extras are optional enrichment; the page keeps its deferred state.
+        // Said by the status below.
       }
+      // A failure must not stay "deferred": the next answer comes in as
+      // "deferred" again, and only a change starts this effect.
+      if (!cancelled) setData((prev) => mergeProfileExtras(prev, extras || { status: "error" }));
     })();
 
     return () => {
       cancelled = true;
     };
   }, [data?.profile?.status, platform, gameId]);
+
+  const askForExtrasAgain = () => {
+    setData((prev) => (prev ? { ...prev, profile: { ...prev.profile, status: "deferred" } } : prev));
+  };
 
   useEffect(() => {
     const candidate = resolveHistoryCandidate({ data, routeGameId: gameId, routePlatform: platform });
@@ -1048,9 +1053,11 @@ const PlayerPage = ({ t }) => {
 
   const renderWeaponsCard = () => {
     if (!weaponMastery.length) {
-      const emptyMessage =
-        profile?.status === "deferred" ? t("pages.weapons.loading") : t("pages.weapons.empty");
-      return renderEmptyCard(t("pages.weapons.title"), emptyMessage);
+      if (profile?.status === "deferred") return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.loading"));
+      if (Array.isArray(profile?.weaponMastery)) return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.empty"));
+      return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.failed"), {
+        action: <Button size="small" onClick={askForExtrasAgain}>{t("pages.playerError.retry")}</Button>,
+      });
     }
 
     const maxKills = Math.max(...weaponMastery.map((w) => w.kills || 0), 1);
@@ -1171,7 +1178,7 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const renderEmptyCard = (title, message) => (
+  const renderEmptyCard = (title, message, { action = null } = {}) => (
     <section className="player-card player-card--empty">
       <div className="player-card__head">
         <h3>{title}</h3>
@@ -1179,10 +1186,10 @@ const PlayerPage = ({ t }) => {
       <div className="player-empty">
         <InboxOutlined className="player-empty__icon" />
         <span>{message}</span>
+        {action}
       </div>
     </section>
   );
-
 
   const renderChartsCard = () => {
     const chartStats = season ? seasonStats : stats;
