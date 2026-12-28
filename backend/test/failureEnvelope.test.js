@@ -13,7 +13,7 @@ replace("../modules/getPlayerRank", { parsePlayerRank: fail, getPlayerExtras: fa
 replace("../modules/getLiveSnapshot", { getLiveSnapshot: fail });
 replace("../modules/getPlayerReports", { getPlayerReports: fail });
 replace("../modules/recentSearches", { getRecentSearches: fail, addRecentSearch: async () => {} });
-replace("../modules/getPlayerSteamNameByUrl", { getPlayerSteamNameByUrl: fail, isAllowedSteamUrl: () => true });
+replace("../modules/getPlayerSteamNameByUrl", { getPlayerSteamNameByUrl: fail });
 replace("../modules/locatePlayer", { locatePlayer: fail });
 replace("../modules/pcLauncher", { checkPcLauncher: fail });
 const controller = require("../controllers/player");

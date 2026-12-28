@@ -5,7 +5,7 @@ const { parsePlayerRank, getPlayerExtras, resolvePlayerBatch } = require("../mod
 const { getLiveSnapshot } = require("../modules/getLiveSnapshot")
 const { getPlayerReports } = require("../modules/getPlayerReports")
 const { addRecentSearch, getRecentSearches } = require("../modules/recentSearches")
-const { getPlayerSteamNameByUrl, isAllowedSteamUrl } = require("../modules/getPlayerSteamNameByUrl")
+const { getPlayerSteamNameByUrl } = require("../modules/getPlayerSteamNameByUrl")
 const { isAccountIdentifier } = require("../modules/playerIdentity");
 const { warmHeatmapMatches, shardForMatch } = require("../modules/getMatchHeatmap");
 const { getMatchReplay } = require("../modules/getMatchReplay");
@@ -86,14 +86,8 @@ module.exports.getPlayerSteamName = async (req, res) => {
         .json({ status: 422, message: MESSAGE.VALIDATOR.ERROR });
     }
 
-    let { text } = req.body;
-
-    if (isAllowedSteamUrl(text) && text.search(/steamcommunity\.com/) !== -1) {
-      const data = await getPlayerSteamNameByUrl(text);
-      return res.status(200).json({ status: 200, data });
-    }
-
-    return res.status(200).json({ status: 200 });
+    const { name, steamId } = await getPlayerSteamNameByUrl(req.body.text);
+    return res.status(200).json({ status: 200, data: name, steamId });
   } catch (e) {
     return fail(req, res, e);
   }
