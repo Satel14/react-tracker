@@ -370,6 +370,22 @@ test("navigates to compare with the selected players", async () => {
   expect(dest).toContain("steam%3ABravo");
 });
 
+test("players found through separate searches can be compared", async () => {
+  renderPage();
+  await screen.findByText("Alpha");
+  const search = screen.getByPlaceholderText("pages.leaderboards.search");
+  const pick = async (query, gone) => {
+    fireEvent.change(search, { target: { value: query } });
+    await waitFor(() => expect(screen.queryByText(gone)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("checkbox"));
+  };
+  await pick("alp", "Bravo");
+  await pick("bra", "Alpha");
+
+  fireEvent.click(await screen.findByRole("button", { name: /pages.leaderboards.compare/ }));
+  expect(decodeURIComponent(navigate.mock.calls[0][0])).toBe("/compare?p1=steam:Alpha&p2=steam:Bravo");
+});
+
 test("links a steam-region row to the steam shard", async () => {
   renderPage();
   const link = await screen.findByRole("link", { name: "Alpha" });

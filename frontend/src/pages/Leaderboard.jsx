@@ -196,6 +196,8 @@ const Leaderboard = ({ t }) => {
 
   const rowSelection = {
     selectedRowKeys: selected,
+    // A search hides rows; without this antd forgets the ones already picked.
+    preserveSelectedRowKeys: true,
     // No select-all: Compare takes at most MAX_COMPARE players.
     hideSelectAll: true,
     onChange: (keys) => {
