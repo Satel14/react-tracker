@@ -5476,20 +5476,6 @@ body {
         height: 18px;
         fill: currentColor;
       }
-
-      img.platform-provider-icon {
-        width: 18px;
-        height: 18px;
-        object-fit: contain;
-        opacity: 0.55;
-        filter: brightness(0) saturate(100%) invert(100%);
-        transition: opacity 0.2s ease;
-        transform-origin: center;
-      }
-
-      img.platform-provider-icon--kakao {
-        transform: scale(1.2);
-      }
     }
 
     &-mmr {
@@ -5531,10 +5517,6 @@ body {
 
     &:hover .historycheck_block-platform {
       color: var(--accent);
-    }
-
-    &:hover .historycheck_block-platform img.platform-provider-icon {
-      opacity: 1;
     }
 
     &:hover .historycheck_block-left img {
@@ -5794,10 +5776,6 @@ body {
         svg {
           opacity: 1;
         }
-
-        img.platform-provider-icon {
-          opacity: 1;
-        }
       }
 
       svg {
@@ -5808,27 +5786,8 @@ body {
         opacity: 0.3;
       }
 
-      img.platform-provider-icon {
-        z-index: 1;
-        width: 22px;
-        height: 22px;
-        object-fit: contain;
-        transition: 0.3s all;
-        opacity: 0.36;
-        filter: brightness(0) saturate(100%) invert(100%);
-        transform-origin: center;
-      }
-
-      img.platform-provider-icon--kakao {
-        transform: scale(1.24);
-      }
-
       &.active {
         svg {
-          opacity: 1;
-        }
-
-        img.platform-provider-icon {
           opacity: 1;
         }
       }
