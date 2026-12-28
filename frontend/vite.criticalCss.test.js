@@ -4,14 +4,13 @@ import { fileURLToPath } from "node:url";
 
 const build = (file) => fileURLToPath(new URL(`./build/${file}`, import.meta.url));
 
-// Reads the build output, so it only means anything after `npm run build`.
-// Skipped rather than failed when there is no build, because a unit-test run on
-// a clean checkout is not a regression.
+// Reads the build output, so it is skipped on a checkout that has none.
+// ci.yml builds first and sets REQUIRE_BUILD: there a missing page is a failure.
 const ROUTES = ["index.html", "stats-by-rank.html", "ranks.html", "ua/ranks.html"];
 
 describe("critical CSS", () => {
-  const present = ROUTES.filter((r) => existsSync(build(r)));
-  const maybe = present.length === ROUTES.length ? it.each(ROUTES) : it.skip.each(ROUTES);
+  const present = ROUTES.every((r) => existsSync(build(r)));
+  const maybe = present || process.env.REQUIRE_BUILD ? it.each(ROUTES) : it.skip.each(ROUTES);
 
   maybe("inlines what %s needs before first paint", (route) => {
     const html = readFileSync(build(route), "utf8");

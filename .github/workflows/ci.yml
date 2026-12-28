@@ -35,7 +35,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npm test
-      # Also the only place the prerender step is exercised: a build that emits
-      # no per-route shells fails here rather than in production.
+      # Before the tests: vite.criticalCss.test.js reads the output, and a build
+      # that emits no per-route shells fails here rather than in production.
       - run: npm run build
+      - run: npm test
+        env:
+          REQUIRE_BUILD: "1"
