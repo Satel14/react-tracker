@@ -317,72 +317,69 @@ module.exports.getPlayerHeatmapAggregate = async (req, res) => {
   }
 };
 
+const NAME_LENGTH = 64;
+
+// isIn and isLength look at each element of an array, so the type comes first.
+const oneOf = (chain, values) => chain.isString().bail().isIn(values);
+const shortText = (chain, max = NAME_LENGTH) =>
+  chain.isString().bail().trim().isLength({ min: 1, max }).not().matches(/\p{Cc}/u);
+const optionalText = (chain) =>
+  chain.optional({ nullable: true }).isString().bail().trim().isLength({ max: NAME_LENGTH }).not().matches(/\p{Cc}/u);
+// Without the request-level bail the item checks still walk the whole list.
+const shortList = (chain, limits) => chain.isArray(limits).bail({ level: "request" });
+
 module.exports.validate = (method) => {
   switch (method) {
     case "getPlayerData": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-        body("seasonId").optional({ nullable: true }).isString().isLength({ max: 64 }),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        shortText(body("gameId")),
+        optionalText(body("seasonId")),
       ];
     }
     case "getPlayerSteamName": {
-      return [body("text").exists().isString()];
+      return [shortText(body("text"), 300)];
     }
     case "getPlayerReports": {
-      return [
-        body("accountId").optional({ nullable: true }).isString(),
-        body("playerName").optional({ nullable: true }).isString(),
-      ];
+      return [optionalText(body("accountId")), optionalText(body("playerName"))];
     }
-    case "getPlayerExtras": {
-      return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-      ];
-    }
+    case "getPlayerExtras":
     case "locatePlayer": {
-      return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-      ];
+      return [oneOf(body("platform"), ANY_CONFIG.PLATFORMS), shortText(body("gameId"))];
     }
     case "checkPcLauncher": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("accountId").exists().isString().matches(/^account\.[0-9a-f]{32}$/i),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        body("accountId").isString().bail().matches(/^account\.[0-9a-f]{32}$/i),
       ];
     }
     case "resolvePlayers": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameIds").exists().isArray({ min: 1, max: 10 }),
-        body("gameIds.*").isString().isLength({ min: 1, max: 64 }),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        shortList(body("gameIds"), { min: 1, max: 10 }),
+        shortText(body("gameIds.*")),
       ];
     }
     case "getPlayerHeatmapAggregate": {
       return [
-        body("shard").optional({ nullable: true }).isIn(ALLOWED_SHARDS),
-        body("accountId").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("playerName").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("map").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("matchIds").optional({ nullable: true }).isArray({ max: 12 }),
-        body("matchIds.*").isString().trim().isLength({ min: 1, max: 64 }),
+        oneOf(body("shard").optional({ nullable: true }), ALLOWED_SHARDS),
+        optionalText(body("accountId")),
+        optionalText(body("playerName")),
+        optionalText(body("map")),
+        shortList(body("matchIds").optional({ nullable: true }), { max: 12 }),
+        shortText(body("matchIds.*")),
       ];
     }
     case "getPlayerCard": {
-      return [
-        param("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        param("gameId").exists().isString().trim().isLength({ min: 1, max: 64 }),
-      ];
+      return [oneOf(param("platform"), ANY_CONFIG.PLATFORMS), shortText(param("gameId"))];
     }
     case "getMatchReplay":
     case "getMatchAnalysis": {
       return [
-        param("matchId").exists().isString().trim().isLength({ min: 1, max: 64 }),
-        query("shard").optional({ nullable: true }).isIn(ALLOWED_SHARDS),
-        query("accountId").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        query("playerName").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
+        shortText(param("matchId")),
+        oneOf(query("shard").optional({ nullable: true }), ALLOWED_SHARDS),
+        optionalText(query("accountId")),
+        optionalText(query("playerName")),
       ];
     }
     default:

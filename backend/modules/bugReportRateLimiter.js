@@ -1,4 +1,5 @@
 const { rateLimit } = require("express-rate-limit");
+const { clientKey } = require("./clientKey");
 
 const createBugReportLimiter = (options = {}) =>
   rateLimit({
@@ -6,6 +7,7 @@ const createBugReportLimiter = (options = {}) =>
     limit: options.limit ?? 5,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: clientKey,
     message: {
       status: 429,
       message: "Too many bug reports from this IP, please try again later.",
