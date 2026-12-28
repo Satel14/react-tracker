@@ -17,9 +17,15 @@ const { ALLOWED_SHARDS } = require("../modules/pubgUrlSafety");
 const { locatePlayer } = require("../modules/locatePlayer");
 const { checkPcLauncher } = require("../modules/pcLauncher");
 const { sendFailure } = require("../modules/failure");
+const { logFailure } = require("../modules/logFailure");
 
 // Lookups nobody asked for: an overlay polling, an open page refreshing itself.
 const NOT_A_SEARCH = new Set(["overlay", "refresh"]);
+
+const fail = (req, res, error) => {
+  logFailure(`${req.method} ${req.path}`, error);
+  return sendFailure(res, error);
+};
 
 module.exports.getPlayerData = async (req, res) => {
   try {
@@ -65,7 +71,7 @@ module.exports.getPlayerData = async (req, res) => {
 
     return res.status(200).json({ status: 200, data: data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -88,7 +94,7 @@ module.exports.getPlayerSteamName = async (req, res) => {
 
     return res.status(200).json({ status: 200 });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -114,28 +120,28 @@ module.exports.getPlayerReports = async (req, res) => {
     const data = await getPlayerReports({ accountId, playerName });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
-module.exports.getLiveSnapshot = async (_req, res) => {
+module.exports.getLiveSnapshot = async (req, res) => {
   try {
     const data = await getLiveSnapshot();
     res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=300");
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
-module.exports.getRecentSearches = async (_req, res) => {
+module.exports.getRecentSearches = async (req, res) => {
   try {
     const data = await getRecentSearches();
     // A visitor's own search changes this list, so a browser must not keep it.
     res.set("Cache-Control", "no-cache");
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -153,7 +159,7 @@ module.exports.getPlayerExtras = async (req, res) => {
     const data = await getPlayerExtras(platform, gameId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -171,7 +177,7 @@ module.exports.resolvePlayers = async (req, res) => {
     const data = await resolvePlayerBatch(platform, gameIds);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -189,7 +195,7 @@ module.exports.locatePlayer = async (req, res) => {
     const data = await locatePlayer(platform, gameId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -207,7 +213,7 @@ module.exports.checkPcLauncher = async (req, res) => {
     const data = await checkPcLauncher(platform, accountId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 

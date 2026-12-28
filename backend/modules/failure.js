@@ -9,9 +9,12 @@ function failureCode(error) {
   return "error";
 }
 
+// The text of these is about our code, not about what happened.
+const isOurBug = (error) => [TypeError, RangeError, ReferenceError, SyntaxError].some((kind) => error instanceof kind);
+
 const failureBody = (error) => ({
   status: 200,
-  message: error?.message || "Something went wrong",
+  message: (!isOurBug(error) && error?.message) || "Something went wrong",
   code: failureCode(error),
 });
 

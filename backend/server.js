@@ -16,6 +16,7 @@ const { getRuntimeStats } = require("./modules/runtimeStats");
 const { getCacheSizes } = require("./modules/playerRank/state");
 const { withClient } = require("./modules/playerRank/clientBudget");
 const { clientKey } = require("./modules/clientKey");
+const { logFailure } = require("./modules/logFailure");
 
 const app = express();
 
@@ -94,11 +95,12 @@ const MESSAGE_FOR = {
   413: "Request body too large",
 };
 
-app.use((err, _req, res, next) => {
+app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const raw = Number(err?.status ?? err?.statusCode);
   const status = Number.isInteger(raw) && raw >= 400 && raw < 600 ? raw : 500;
-  console.log(`[HTTP] ${status} ${err?.message || err}`);
+  if (status < 500) console.log(`[HTTP] ${status} ${err?.message || err}`);
+  else logFailure(`${req.method} ${req.path}`, err);
   res.status(status).json({ status, message: MESSAGE_FOR[status] || "Something went wrong" });
 });
 
