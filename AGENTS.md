@@ -20,7 +20,13 @@ Run commands from the relevant subdirectory:
 - `cd backend && npm test`: run the backend test suite (`node --test`).
 - `cd backend && npm run lint`: run ESLint (`eslint .`).
 
-Run `npm install` in both projects before first use or after dependency changes.
+Run `npm install` in both projects before first use or after dependency changes. The backend declares Node 24 in `engines`, and the hosting service picks its Node version from that field.
+
+Dependencies that look odd but are needed:
+
+- `frontend/.npmrc` sets `legacy-peer-deps=true` because `react-switch-lang` still asks for React 16. The flag hides every other peer conflict too, so compare `npm ls --all` before and after adding a package.
+- Nothing in `src/` imports `react-is`. It is there for `recharts` and has to stay on the same major as `react`.
+- The `cookie` override is for `universal-cookie`, which `react-switch-lang` brings along.
 
 ## Coding Style & Naming Conventions
 
@@ -30,9 +36,9 @@ Keep UI changes aligned with existing Ant Design, SCSS, and component patterns. 
 
 ## Testing Guidelines
 
-Frontend tests use Vitest with React Testing Library. The suite is split into two Vitest projects declared under `test.projects` in `frontend/vite.config.js`: `logic` runs pure-logic specs (helpers, API wrappers, language files) in a Node environment with no DOM, and `dom` runs component specs in a jsdom environment via `frontend/src/setupTests.js`, which imports `@testing-library/jest-dom`. Add tests beside covered code using `*.test.js` or `*.test.jsx`. Focus on rendered behavior, routing, and API-state handling. The backend uses Node's built-in `node:test` runner (`npm test` = `node --test`) and has a real test suite; live PUBG API behavior still needs manual validation (e.g. `curl` against `http://localhost:3003/api/...`) since it requires a `PUBG_API_KEY`.
+Frontend tests use Vitest with React Testing Library. The suite is split into two Vitest projects declared under `test.projects` in `frontend/vite.config.js`: `logic` runs pure-logic specs (helpers, API wrappers, language files) in a Node environment with no DOM, and `dom` runs component specs in a jsdom environment via `frontend/src/setupTests.js`, which imports `@testing-library/jest-dom` and sets how long `findBy*` and `waitFor` wait. `frontend/vite.criticalCss.test.js` reads the output of `npm run build` and is skipped when there is none. Add tests beside covered code using `*.test.js` or `*.test.jsx`. Focus on rendered behavior, routing, and API-state handling. The backend uses Node's built-in `node:test` runner (`npm test` = `node --test`) and has a real test suite; live PUBG API behavior still needs manual validation (e.g. `curl` against `http://localhost:3003/api/...`) since it requires a `PUBG_API_KEY`.
 
-CI (`.github/workflows/ci.yml`) runs `npm run lint` and `npm test` for both the frontend and backend projects on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs on every push and pull request with Node 24: `npm run lint` and `npm test` for the backend, `npm run lint`, `npm run build` and `npm test` for the frontend. The build comes before the tests because some of them read its output.
 
 ## Commit & Pull Request Guidelines
 
@@ -42,4 +48,15 @@ Pull requests should describe the change, list verification steps, link related 
 
 ## Security & Configuration Tips
 
-The backend loads `.env` through `dotenv`; do not commit API keys, mail credentials, or service tokens. `RESEND_API_KEY` is required, not optional: `backend/controllers/email.js` constructs the Resend client at module scope, and that module is reached from `server.js` → `routes.js` → `routes/articles.js`, so a missing key throws before `app.listen` runs and the entire API fails to boot — not just the bug-report endpoint. Production port selection uses `PORT` or `SERVER_PORT`, while development defaults to `3003`.
+The backend loads `backend/.env` through `dotenv`; do not commit API keys, mail credentials, or service tokens. The server starts without any of these:
+
+- `PUBG_API_KEY`: needed for everything that comes from PUBG: profiles, matches, leaderboards and the tier census.
+- `DATABASE_URL`: Postgres for recent searches, ranked RP history and the tier census. Without it recent searches go to `backend/json/last-searcheds.json`, which is not in git, and the other two are off.
+- `RESEND_API_KEY`: sends the bug-report form. Without it only that form answers 503. `EMAIL_USER` is the address the reports go to.
+- `CORS_ORIGIN`: comma-separated origins that may call the API. Set it in production; unset means any origin.
+- `CENSUS_TOKEN`: opens the two routes that start and watch a census run. `PUBG_CENSUS_SEASON` makes the census collect for one given season.
+- `PUBG_SEASON_END_AT` or `PUBG_SEASON_END_DATE`: overrides the season countdown. The usual dates are in `backend/json/season-dates.json`.
+
+The production port comes from `PORT` or `SERVER_PORT`, which must be real environment variables: the port is read before `.env` is loaded. Development always uses `3003`.
+
+The frontend reads one variable at build time, `VITE_API_URL`, which replaces the default API address.
