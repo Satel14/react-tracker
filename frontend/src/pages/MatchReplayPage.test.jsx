@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from "react-router-dom";
 import MatchReplayPage from "./MatchReplayPage";
-import { getMatchAnalysis, getMatchReplay } from "../api/player";
+import { getMatchAnalysis, getMatchReplay, getMatchScoreboard } from "../api/player";
 
 vi.mock("../api/player", () => ({
   getMatchReplay: vi.fn(() =>
@@ -19,10 +19,18 @@ vi.mock("../api/player", () => ({
   getMatchAnalysis: vi.fn(() =>
     Promise.resolve({
       data: {
+        scoreboard: { teams: [] },
+        killFeed: [], damage: null, timeline: null,
+        focalAccountId: "account.sg", rawMapName: "Baltic_Main", mapMax: 8160, duration: 100,
+      },
+    })
+  ),
+  getMatchScoreboard: vi.fn(() =>
+    Promise.resolve({
+      data: {
         scoreboard: { teams: [{ rank: 1, teamId: 1, won: true, isFocalTeam: true, players: [
           { name: "ScoreboardGuy", accountId: "account.sg", kills: 2, damageDealt: 200, assists: 0, DBNOs: 0, headshotKills: 0, timeSurvived: 100, isFocal: true },
         ] }] },
-        killFeed: [], damage: null, timeline: null,
         focalAccountId: "account.sg", rawMapName: "Baltic_Main", mapMax: 8160, duration: 100,
       },
     })
@@ -129,7 +137,7 @@ test("shows a back-to-profile link pointing at the player page", () => {
   expect(back).toHaveAttribute("href", "/player/steam/Me");
 });
 
-test("switching to the Scoreboard tab loads and renders analysis", async () => {
+test("switching to the Scoreboard tab loads and renders it", async () => {
   renderAt("/match/steam/m1/replay?accountId=account.me");
   await screen.findByRole("img", { name: /erangel/i });
   fireEvent.click(screen.getByRole("tab", { name: "pages.match.tabScoreboard" }));
@@ -162,13 +170,14 @@ test("mirrors the active tab in the URL so the view can be shared", async () => 
   expect(url()).toContain("tab=replay");
 });
 
-test("shows the scoreboard from a deep link even when the replay leg fails", async () => {
+test("shows the scoreboard even when the replay leg failed", async () => {
   // The scoreboard is built from the match record, the replay from telemetry:
-  // two independent legs. A lobby link that dies because the replay died would
-  // be reporting a failure that has nothing to do with what it asked for.
+  // two independent legs.
   getMatchReplay.mockResolvedValueOnce({ data: null });
-  renderAt("/match/steam/m1/replay?accountId=account.me&tab=scoreboard");
+  renderAt("/match/steam/m1/replay?accountId=account.me");
+  await screen.findByText("pages.replay.errorUnavailable");
 
+  fireEvent.click(screen.getByRole("tab", { name: "pages.match.tabScoreboard" }));
   expect(await screen.findByText("ScoreboardGuy")).toBeInTheDocument();
 });
 
@@ -202,14 +211,13 @@ test("every tab the page offers can be deep-linked", async () => {
   }
 });
 
-test("re-fetches analysis when the match identity changes while a non-replay tab is active", async () => {
-  getMatchAnalysis.mockImplementation((id) =>
+test("asks again when the match changes while a non-replay tab is active", async () => {
+  getMatchScoreboard.mockImplementation((id) =>
     Promise.resolve({
       data: {
         scoreboard: { teams: [{ rank: 1, teamId: 1, won: true, isFocalTeam: true, players: [
           { name: id === "m2" ? "SecondMatchGuy" : "ScoreboardGuy", accountId: "account.sg", kills: 2, damageDealt: 200, assists: 0, DBNOs: 0, headshotKills: 0, timeSurvived: 100, isFocal: true },
         ] }] },
-        killFeed: [], damage: null, timeline: null,
         focalAccountId: "account.sg", rawMapName: "Baltic_Main", mapMax: 8160, duration: 100,
       },
     })
@@ -496,8 +504,8 @@ test("shows the weather alone when the match id carries no region", async () => 
   expect(meta.textContent).not.toContain("·");
 });
 
-test("the scoreboard tab reserves the team table while the analysis loads", async () => {
-  getMatchAnalysis.mockReturnValueOnce(new Promise(() => {}));
+test("the scoreboard tab reserves the team table while it loads", async () => {
+  getMatchScoreboard.mockReturnValueOnce(new Promise(() => {}));
   const { container } = renderAt("/match/steam/m1/replay?accountId=account.me&tab=scoreboard");
 
   await screen.findByRole("status");
