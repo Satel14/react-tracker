@@ -87,6 +87,8 @@ const HistorySkeleton = () =>
     </div>
   ));
 
+const rankName = (label, t) => (label && label !== "Unranked" ? label : t("pages.player.rank.unranked"));
+
 const HistoryBlocks = ({ items, t, loading = false }) => {
   if (!items.length) {
     if (loading) {
@@ -106,7 +108,7 @@ const HistoryBlocks = ({ items, t, loading = false }) => {
 
   return items.map((player) => (
     <Link
-      to={`/player/${player.platform}/${player.gameId}`}
+      to={`/player/${player.platform}/${encodeURIComponent(player.gameId)}`}
       className="historycheck_block"
       key={player.id}
     >
@@ -130,8 +132,8 @@ const HistoryBlocks = ({ items, t, loading = false }) => {
       <div className="historycheck_block-mmr">
         <img
           src={player.rankIconUrl || "/images/ranks/opgg/unranked.webp"}
-          alt={player.rankLabel || "Rank"}
-          title={player.rankLabel || "Unranked"}
+          alt={rankName(player.rankLabel, t)}
+          title={rankName(player.rankLabel, t)}
           onError={(e) => {
             e.currentTarget.onerror = null;
             e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
@@ -159,7 +161,9 @@ const HistoryChecking = ({ t }) => {
   const loadRecent = useCallback(async () => {
     try {
       const response = await getRecentSearches();
-      const payload = response?.data?.data || response?.data || [];
+      const payload = response?.data?.data || response?.data;
+      // A failure arrives as HTTP 200 with a message and no list.
+      if (!Array.isArray(payload)) return;
       const items = normalizeRecentEntries(payload);
       setRecentList(items);
       await cacheRecentSearches(items);

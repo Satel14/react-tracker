@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import HistoryChecking from "./HistoryChecking";
 import { MAX_RECENT_ITEMS } from "../cookie/store";
@@ -164,4 +164,44 @@ test("still shows N/A once an empty list has genuinely loaded", async () => {
     expect(container.querySelector(".historycheck_block--empty")).not.toBeNull();
   });
   expect(container.querySelector(".historycheck_block--loading")).toBeNull();
+});
+
+test("keeps the whole name in a profile link", async () => {
+  window.localStorage.setItem("history", JSON.stringify({
+    "xbox:Neo#1234": { ...HISTORY_ENTRY["steam:Neo"], id: "xbox:Neo#1234", gameId: "Neo#1234", nickname: "Neo#1234", platform: "xbox" },
+  }));
+  getRecentSearchesMock.mockResolvedValue({ data: [{ ...RECENT_ENTRY, gameId: "Trinity/2", nickname: "Trinity/2" }] });
+
+  renderComponent();
+
+  expect((await screen.findByText("Trinity/2")).closest("a")).toHaveAttribute("href", "/player/steam/Trinity%2F2");
+  expect(screen.getByText("Neo#1234").closest("a")).toHaveAttribute("href", "/player/xbox/Neo%231234");
+});
+
+// The API answers its own failures with HTTP 200 and no list.
+test("does not take an answer without a list for an empty one", async () => {
+  window.localStorage.setItem("recent", JSON.stringify({ items: [RECENT_ENTRY], cachedAt: 1783084548082 }));
+  getRecentSearchesMock.mockResolvedValue({ status: 200, message: "Something went wrong", code: "error" });
+
+  const { container } = renderComponent();
+  await act(async () => {});
+
+  expect(getRecentSearchesMock).toHaveBeenCalled();
+  expect(screen.getByText("Trinity")).toBeInTheDocument();
+  expect(container.querySelector(".historycheck_block--loading")).toBeNull();
+});
+
+test("names a missing rank in the visitor's language", async () => {
+  getRecentSearchesMock.mockResolvedValue({ data: [
+    { ...RECENT_ENTRY, rankLabel: null },
+    { ...RECENT_ENTRY, id: "steam:Morpheus", gameId: "Morpheus", nickname: "Morpheus", rankLabel: "Unranked" },
+    { ...RECENT_ENTRY, id: "steam:Smith", gameId: "Smith", nickname: "Smith", rankLabel: "Gold 1" },
+  ] });
+
+  renderComponent();
+
+  const badge = async (name) => (await screen.findByText(name)).closest("a").querySelector(".historycheck_block-mmr img");
+  expect(await badge("Trinity")).toHaveAttribute("title", "pages.player.rank.unranked");
+  expect(await badge("Morpheus")).toHaveAttribute("title", "pages.player.rank.unranked");
+  expect(await badge("Smith")).toHaveAttribute("title", "Gold 1");
 });
