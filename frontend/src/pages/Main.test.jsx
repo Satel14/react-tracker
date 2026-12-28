@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Main from "./Main";
 
@@ -101,9 +101,9 @@ test("shows a notification and does not navigate when Steam resolution returns n
   expect(navigate).not.toHaveBeenCalled();
 });
 
-test("resets the exit animation state when the Steam resolver throws", async () => {
+test("stays on the page when the Steam resolver throws", async () => {
   getPlayerSteamName.mockRejectedValue(new Error("network down"));
-  const { container } = renderPage();
+  renderPage();
 
   const input = screen.getByPlaceholderText("Enter PUBG nickname or Steam url");
   fireEvent.change(input, {
@@ -120,7 +120,6 @@ test("resets the exit animation state when the Steam resolver throws", async () 
     );
   });
   expect(navigate).not.toHaveBeenCalled();
-  expect(container.querySelector(".mainpage").className).not.toMatch(/exit/);
 });
 
 // Every other test here leaves the snapshot null, so <CountUp> never renders and
@@ -139,14 +138,10 @@ test("counts the players online once the live snapshot arrives", async () => {
   });
 });
 
-test("encodes reserved characters in a searched gamertag", async () => {
-  vi.useFakeTimers();
-  try {
-    renderPage();
-    fireEvent.click(screen.getByRole("radio", { name: "Xbox" }));
-    fireEvent.change(screen.getByPlaceholderText("Enter Xbox Gamertag"), { target: { value: "Player#1234" } });
-    fireEvent.click(screen.getByRole("button", { name: "other.words.viewStats" }));
-    await act(async () => vi.advanceTimersByTimeAsync(600));
-    expect(navigate).toHaveBeenCalledWith("/player/xbox/Player%231234");
-  } finally { vi.useRealTimers(); }
+test("encodes reserved characters in a searched gamertag", () => {
+  renderPage();
+  fireEvent.click(screen.getByRole("radio", { name: "Xbox" }));
+  fireEvent.change(screen.getByPlaceholderText("Enter Xbox Gamertag"), { target: { value: "Player#1234" } });
+  fireEvent.click(screen.getByRole("button", { name: "other.words.viewStats" }));
+  expect(navigate).toHaveBeenCalledWith("/player/xbox/Player%231234");
 });

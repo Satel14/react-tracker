@@ -62,7 +62,6 @@ const PLATFORM_LOOKUP = PLATFORM_OPTIONS.reduce((accumulator, item) => {
 const Main = ({ t }) => {
   const [platform, setPlatform] = useState("steam");
   const [text, setText] = useState("");
-  const [exit, setExit] = useState(false)
   const [liveStats, setLiveStats] = useState(null);
   const navigate = useNavigate();
   const placeholder = PLATFORM_LOOKUP?.[platform]?.placeholder || "Enter name, id or url";
@@ -80,7 +79,6 @@ const Main = ({ t }) => {
 
   async function handleClick() {
     if (!text.trim()) return;
-    setExit(true);
 
     let resolvedName;
 
@@ -89,13 +87,11 @@ const Main = ({ t }) => {
         const resolved = (await getPlayerSteamName(text))?.data;
         if (!resolved) {
           openNotification("error", "Steam Error", "Account not found");
-          setExit(false);
           return;
         }
         resolvedName = resolved;
       } catch (_e) {
         openNotification("error", "Steam Error", "Account not found");
-        setExit(false);
         return;
       }
     }
@@ -108,9 +104,7 @@ const Main = ({ t }) => {
       url = "/player/" + platform + "/" + encodeURIComponent(text.trim());
     }
 
-    setTimeout(() => {
-      navigate(url);
-    }, 600);
+    navigate(url);
   }
 
   useEffect(() => {
@@ -147,7 +141,7 @@ const Main = ({ t }) => {
 
 
   return (
-    <div className={exit ? "content mainpage exit" : "content mainpage"}>
+    <div className="content mainpage">
       <Row className="mainpage__hero" style={{ justifyContent: "center" }}>
         <Col xs={24} sm={22} md={18} lg={15}>
           <div className="mainpage_left">

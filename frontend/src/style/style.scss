@@ -5417,11 +5417,6 @@ body {
   justify-content: center;
   padding-top: 30px;
 
-  .mainpage-left {
-    opacity: 1;
-    visibility: visible;
-  }
-
   .history-list {
     width: 100%;
     margin-top: 14px;
@@ -5583,14 +5578,6 @@ body {
   @media (max-width: 760px) {
     .history-list {
       grid-template-columns: 1fr;
-    }
-  }
-
-  &.exit {
-    .mainpage-left {
-      opacity: 0;
-      visibility: hidden;
-      transition: 0.3s opacity, 0.3s visibility;
     }
   }
 
