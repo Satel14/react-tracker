@@ -18,7 +18,7 @@ function isAllowedSteamUrl(text) {
 }
 
 async function doRequest(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) {
     throw new Error(`Steam profile request failed: ${response.status}`);
   }

@@ -54,6 +54,12 @@ test("no cache grows without a ceiling", () => {
   });
 });
 
+// A board is some 170 KB, and this limit alone could outgrow the whole heap.
+test("whole leaderboards get a tighter ceiling than small fragments", () => {
+  assert.ok(leaderboardCache.limit <= 100, `${leaderboardCache.limit} boards`);
+  assert.ok(leaderboardCache.limit >= 36, "every current board has to fit");
+});
+
 test("the entry dropped is the oldest one in", () => {
   const overfilled = 30_000;
   for (let i = 0; i < overfilled; i += 1) statsCache.set(`key-${i}`, { timestamp: i });

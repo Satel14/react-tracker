@@ -46,3 +46,13 @@ test("reports with a player name still return classified encounters in the contr
   assert.equal(res.body.data.encounters[0].type, "kill");
   assert.equal(upstream.mock.callCount(), 1);
 });
+
+test("only a real account id is sent on as one", async (t) => {
+  const asked = [];
+  t.mock.method(global, "fetch", async (url) => {
+    asked.push(String(url));
+    return { ok: true, json: async () => [] };
+  });
+  await getPlayerReports({ accountId: "account.../../search/x", playerName: "SomebodyElse" });
+  assert.deepEqual(asked, ["https://api.pubg.report/search/SomebodyElse"]);
+});
