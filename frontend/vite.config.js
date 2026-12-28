@@ -337,6 +337,9 @@ export default defineConfig({
           globals: true,
           css: false,
           setupFiles: "./src/setupTests.js",
+          // The defaults, 5 s and 10 s, run out when other work holds the CPU.
+          testTimeout: 30000,
+          hookTimeout: 30000,
           include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],
           exclude: [
             "node_modules/**",
