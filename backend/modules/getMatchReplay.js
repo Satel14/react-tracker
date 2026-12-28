@@ -1,5 +1,5 @@
 const { getMapMeta } = require("./mapMeta");
-const { readXY, buildMatchClock } = require("./telemetryUtils");
+const { readXY, isFocalActor, buildMatchClock } = require("./telemetryUtils");
 const { loadMatchBundle } = require("./matchLoader");
 const { shardForMatch } = require("./pubgTelemetry");
 const { encodePositions } = require("./replay/positions");
@@ -184,7 +184,7 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   let focalAccountId = null;
   let focalTeamId = null;
   for (const [id, info] of roster) {
-    if ((accountKey && id === accountKey) || (lowerName && lower(info.name) === lowerName)) {
+    if (isFocalActor({ accountId: id, name: info.name }, accountKey, lowerName)) {
       focalAccountId = id;
       focalTeamId = info.teamId ?? null;
       break;

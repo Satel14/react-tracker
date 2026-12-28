@@ -499,3 +499,9 @@ test("a kill at an unknown range says so, and a fall is not a punch", () => {
   assert.equal(zone.dist, null);
   assert.deepEqual([fall.w, fall.wi, fall.dist], ["Falling", null, null]);
 });
+
+test("an id and a name of two different players follow the id", () => {
+  const r = parseReplayTelemetry(telemetry, { matchAttributes, accountId: "account.foe", playerName: "Me" });
+  assert.equal(r.focalAccountId, "account.foe");
+  assert.deepEqual(r.players.filter((p) => p.isFocal).map((p) => p.name), ["Foe"]);
+});

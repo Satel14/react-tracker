@@ -164,3 +164,8 @@ test("a blank damage block loses to the one that names the weapon", () => {
   assert.equal(kill.weapon, "WeapHK416_C");
   assert.equal(kill.distance, 50);
 });
+
+test("somebody else's kills are not added because the name in the request is theirs", () => {
+  const events = extractHeatmapEvents(telemetry, { matchStartMs: 0, accountId: "account.me", playerName: "X" });
+  assert.deepEqual(events.map((e) => e.type), ["drop", "kill", "death"]);
+});
