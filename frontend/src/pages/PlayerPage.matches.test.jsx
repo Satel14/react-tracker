@@ -166,13 +166,20 @@ test("renders an exact gain in the up colour and a loss in the down colour", asy
   expect(card.querySelector(".player-rp-summary")).toBeNull();
 });
 
-test("starts loading replay data when the user shows intent to open it", async () => {
-  const card = await renderMatchesCard([matchItem()]);
-  const replay = within(card).getByRole("link", { name: en.pages.replay.open });
+// A finger that starts a scroll on the link, the Tab key or a resting mouse is
+// no click.
+test("asks for no replay before the link is clicked", async () => {
+  const card = await renderMatchesCard([matchItem({ id: "m-1" }), matchItem({ id: "m-2" })]);
 
-  fireEvent.focus(replay);
+  for (const link of within(card).getAllByRole("link", { name: new RegExp(`${en.pages.replay.open}|${en.pages.player.matches.lobby}`) })) {
+    fireEvent.touchStart(link);
+    fireEvent.focus(link);
+    fireEvent.mouseEnter(link);
+    fireEvent.pointerDown(link);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
 
-  expect(prefetchMatchReplay).toHaveBeenCalledWith("m-1", "steam", "account.PlayerA", "PlayerA");
+  expect(prefetchMatchReplay).not.toHaveBeenCalled();
 });
 
 test("states a grouped gain in words, and keeps the rows themselves at a dash", async () => {

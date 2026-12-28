@@ -20,7 +20,7 @@ import {
   HomeOutlined,
 } from "@ant-design/icons";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { getPlayerData, getPlayerReports, getPlayerExtras, prefetchMatchReplay } from "../api/player";
+import { getPlayerData, getPlayerReports, getPlayerExtras } from "../api/player";
 import { resolveAbsoluteApiUrl } from "../api/config";
 import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from "../cookie/store";
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
@@ -53,6 +53,12 @@ const PerformanceTrendChart = lazy(() =>
 const PlacementDistributionChart = lazy(() =>
   import("../component/charts/MatchCharts").then((mod) => ({ default: mod.PlacementDistributionChart }))
 );
+
+// Only the code of the page behind the link. The replay itself waits for the
+// click.
+const preloadMatchPage = () => {
+  import("./MatchReplayPage").catch(() => {});
+};
 
 const ChartFallback = () => (
   <div className="player-chart-empty" style={{ minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -424,7 +430,6 @@ const INITIAL_SESSION = {
   isFavorited: false,
   favoriteLoading: false,
 };
-const REPLAY_HOVER_DELAY_MS = 150;
 
 // The backend records at most one rank reading a minute per player, so a faster
 // return trip asks PUBG for something nobody can store.
@@ -457,37 +462,6 @@ const PlayerPage = ({ t }) => {
   const reportsRequestRef = useRef(null);
   const dataRequestRef = useRef(null);
   const lastFetchAtRef = useRef(0);
-  const replayWarmTimerRef = useRef(null);
-
-  const warmReplay = useCallback((matchId) => {
-    // Match telemetry is much larger than the route chunk. Start both as soon
-    // as the user signals intent; getMatchReplay reuses this same promise after
-    // navigation instead of issuing a second request.
-    void import("./MatchReplayPage");
-    void prefetchMatchReplay(
-      matchId,
-      platform,
-      data?.platformInfo?.platformUserId || "",
-      data?.platformInfo?.platformUserHandle || gameId || ""
-    ).catch(() => {});
-  }, [data, gameId, platform]);
-
-  const cancelReplayWarmup = useCallback(() => {
-    if (replayWarmTimerRef.current !== null) {
-      window.clearTimeout(replayWarmTimerRef.current);
-      replayWarmTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleReplayWarmup = useCallback((matchId) => {
-    cancelReplayWarmup();
-    replayWarmTimerRef.current = window.setTimeout(() => {
-      replayWarmTimerRef.current = null;
-      warmReplay(matchId);
-    }, REPLAY_HOVER_DELAY_MS);
-  }, [cancelReplayWarmup, warmReplay]);
-
-  useEffect(() => cancelReplayWarmup, [cancelReplayWarmup]);
 
   const routeKey = `${platform || ""}|${gameId || ""}`;
   const [loadedRouteKey, setLoadedRouteKey] = useState(routeKey);
@@ -1490,10 +1464,9 @@ const PlayerPage = ({ t }) => {
                 <Link
                   className="player-match-item__replay"
                   to={`/match/${platform}/${encodeURIComponent(match.id)}/replay${matchQuery}`}
-                  onMouseEnter={() => scheduleReplayWarmup(match.id)}
-                  onMouseLeave={cancelReplayWarmup}
-                  onFocus={() => warmReplay(match.id)}
-                  onTouchStart={() => warmReplay(match.id)}
+                  onMouseEnter={preloadMatchPage}
+                  onFocus={preloadMatchPage}
+                  onTouchStart={preloadMatchPage}
                 >
                   {t("pages.replay.open")}
                 </Link>
