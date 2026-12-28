@@ -1,5 +1,6 @@
 const { isConfigured, getPool, createPool, __setPool } = require("../db/pool");
 const { recordDbError, recordDbOk } = require("../db/health");
+const { buildFallbackAvatarDataUri } = require("../playerRank/avatar");
 const { normalizeRecentEntry } = require("./normalize");
 
 const CREATE_TABLE_SQL = `
@@ -59,13 +60,16 @@ function ensureTable() {
   return ensureTablePromise;
 }
 
+// The generated picture is a kilobyte of SVG that the name alone gives back.
+const isGenerated = (avatar) => typeof avatar === "string" && avatar.startsWith("data:");
+
 function rowToEntry(row = {}) {
   return {
     id: row.id,
     gameId: row.game_id,
     platform: row.platform,
     nickname: row.nickname,
-    avatar: row.avatar,
+    avatar: row.avatar || buildFallbackAvatarDataUri(row.nickname || row.game_id),
     rankIconUrl: row.rank_icon_url,
     rankLabel: row.rank_label,
     rating: row.rating,
@@ -73,18 +77,18 @@ function rowToEntry(row = {}) {
   };
 }
 
+// Both calls reject when Postgres does, so that a failure cannot be taken for an
+// empty table.
 async function getRecentSearches(limit) {
   try {
     await ensureTable();
-    const safeLimit = Number(limit);
-    const effectiveLimit = Number.isFinite(safeLimit) && safeLimit > 0 ? safeLimit : null;
-    const { rows } = await getPool().query(SELECT_SQL, [effectiveLimit]);
+    const { rows } = await getPool().query(SELECT_SQL, [limit]);
     recordDbOk("recent-searches");
     return rows.map(rowToEntry).map(normalizeRecentEntry).filter(Boolean);
   } catch (e) {
     console.log(`[RECENT] Postgres read failed: ${e.message}`);
     recordDbError("recent-searches", e.message);
-    return [];
+    throw e;
   }
 }
 
@@ -97,19 +101,18 @@ async function addRecentSearch(normalized, maxItems) {
       normalized.gameId,
       normalized.platform,
       normalized.nickname,
-      normalized.avatar,
+      isGenerated(normalized.avatar) ? null : normalized.avatar,
       normalized.rankIconUrl,
       normalized.rankLabel,
       rating,
-      Date.now(),
+      normalized.searchedAt,
     ]);
     await getPool().query(TRIM_SQL, [maxItems]);
     recordDbOk("recent-searches");
-    return await getRecentSearches(maxItems);
   } catch (e) {
     console.log(`[RECENT] Postgres write failed: ${e.message}`);
     recordDbError("recent-searches", e.message);
-    return [];
+    throw e;
   }
 }
 

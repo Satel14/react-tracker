@@ -18,6 +18,9 @@ const { locatePlayer } = require("../modules/locatePlayer");
 const { checkPcLauncher } = require("../modules/pcLauncher");
 const { sendFailure } = require("../modules/failure");
 
+// Lookups nobody asked for: an overlay polling, an open page refreshing itself.
+const NOT_A_SEARCH = new Set(["overlay", "refresh"]);
+
 module.exports.getPlayerData = async (req, res) => {
   try {
     const error = validationResult(req);
@@ -27,7 +30,7 @@ module.exports.getPlayerData = async (req, res) => {
         .status(422)
         .json({ status: 422, message: MESSAGE.VALIDATOR.ERROR });
     }
-    const { platform, gameId, seasonId } = req.body;
+    const { platform, gameId, seasonId, source } = req.body;
     const data = await parsePlayerRank(platform, gameId, { seasonId });
 
     if (!seasonId && data?.data?.platformInfo) {
@@ -46,16 +49,18 @@ module.exports.getPlayerData = async (req, res) => {
         platformInfo.platformUserHandle = canonicalHandle;
       }
 
-      const rankedInfo = data?.data?.season?.rankedInfo || null;
-      await addRecentSearch({
-        gameId: canonicalHandle,
-        platform: platform || platformInfo.platformSlug || "steam",
-        nickname: canonicalHandle,
-        avatar: platformInfo.avatarUrl || null,
-        rating: rankedInfo?.currentRankPoint ?? null,
-        rankIconUrl: rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || null,
-        rankLabel: rankedInfo?.label || null,
-      });
+      if (!NOT_A_SEARCH.has(source)) {
+        const rankedInfo = data?.data?.season?.rankedInfo || null;
+        addRecentSearch({
+          gameId: canonicalHandle,
+          platform: platform || platformInfo.platformSlug || "steam",
+          nickname: canonicalHandle,
+          avatar: platformInfo.avatarUrl || null,
+          rating: rankedInfo?.currentRankPoint ?? null,
+          rankIconUrl: rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || null,
+          rankLabel: rankedInfo?.label || null,
+        }).catch((e) => console.log(`[RECENT] ${e.stack}`));
+      }
     }
 
     return res.status(200).json({ status: 200, data: data });
@@ -126,10 +131,7 @@ module.exports.getLiveSnapshot = async (_req, res) => {
 module.exports.getRecentSearches = async (_req, res) => {
   try {
     const data = await getRecentSearches();
-    // Deliberately not cacheable by the browser. This list changes as a direct
-    // result of the visitor's own search, so a positive max-age hides their own
-    // entry from them until it expires. The 30s in-process cache already keeps
-    // this endpoint off Postgres, and it is invalidated on write.
+    // A visitor's own search changes this list, so a browser must not keep it.
     res.set("Cache-Control", "no-cache");
     return res.status(200).json({ status: 200, data });
   } catch (e) {
