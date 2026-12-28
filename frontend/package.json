@@ -16,11 +16,11 @@
     "recharts": "^3.8.1"
   },
   "scripts": {
-    "start": "vite",
-    "build": "vite build",
-    "preview": "vite preview --port 4173",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "start": "vite --configLoader bundle",
+    "build": "vite build --configLoader bundle",
+    "preview": "vite preview --port 4173 --configLoader bundle",
+    "test": "vitest run --configLoader bundle",
+    "test:watch": "vitest --configLoader bundle",
     "lint": "eslint ."
   },
   "browserslist": {
