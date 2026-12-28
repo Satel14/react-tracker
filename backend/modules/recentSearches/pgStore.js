@@ -86,8 +86,8 @@ async function getRecentSearches(limit) {
     recordDbOk("recent-searches");
     return rows.map(rowToEntry).map(normalizeRecentEntry).filter(Boolean);
   } catch (e) {
-    console.log(`[RECENT] Postgres read failed: ${e.message}`);
-    recordDbError("recent-searches", e.message);
+    console.log(`[RECENT] Postgres read failed: ${e.message || e.code}`);
+    recordDbError("recent-searches", e);
     throw e;
   }
 }
@@ -110,8 +110,8 @@ async function addRecentSearch(normalized, maxItems) {
     await getPool().query(TRIM_SQL, [maxItems]);
     recordDbOk("recent-searches");
   } catch (e) {
-    console.log(`[RECENT] Postgres write failed: ${e.message}`);
-    recordDbError("recent-searches", e.message);
+    console.log(`[RECENT] Postgres write failed: ${e.message || e.code}`);
+    recordDbError("recent-searches", e);
     throw e;
   }
 }
