@@ -43,3 +43,18 @@ test("parseDamage excludes vehicle-hit damage but keeps molotov (Rondo case: 104
   const vehicle = d.dealtByWeapon.find((w) => w.weaponKey === "BP_Motorglider_C");
   assert.equal(vehicle, undefined, "vehicle-hit damage must not appear in the per-weapon breakdown");
 });
+
+test("damage taken counts what somebody dealt, not storms, trains and crashes", () => {
+  const hit = (damage, damageTypeCategory, attacker) => ({
+    _T: "LogPlayerTakeDamage", attacker, victim: { accountId: "account.me", name: "Me" }, damage, damageReason: "NonSpecific", damageTypeCategory, damageCauserName: "x",
+  });
+  const foe = { accountId: "account.foe", name: "Foe" };
+  const d = parseDamage([
+    hit(30, "Damage_Gun", foe),
+    hit(20, "Damage_Explosion_Grenade", { accountId: "account.me", name: "Me" }),
+    hit(60, "Damage_SandStorm", null),
+    hit(40, "Damage_Blizzard", { accountId: "", name: "" }),
+    hit(50, "Damage_TrainHit", null),
+  ], { accountId: "account.me" });
+  assert.equal(d.taken.total, 50, "an enemy and the player's own grenade");
+});

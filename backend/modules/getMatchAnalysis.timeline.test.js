@@ -212,3 +212,42 @@ test("kill and damage times use the same clock as the replay", () => {
   const feed = parseKillFeed(telemetry, { accountId: "account.me" });
   assert.equal(feed[0].t, 20);
 });
+
+const hitBy = (elapsedTime, attacker, extra = {}) => ({
+  _T: "LogPlayerTakeDamage", elapsedTime, attacker, victim: { accountId: "account.me", name: "Me", teamId: 1 },
+  damage: 10, damageReason: "TorsoShot", damageTypeCategory: "Damage_Gun", damageCauserName: "WeapHK416_C", ...extra,
+});
+const me = { accountId: "account.me", name: "Me", teamId: 1 };
+const mate = { accountId: "account.mate", name: "Mate", teamId: 1 };
+const enemy = (team, n = 1) => ({ accountId: `account.t${team}p${n}`, name: `T${team}P${n}`, teamId: team });
+const roster = {
+  _T: "LogMatchStart",
+  characters: [me, mate, enemy(2), enemy(2, 2), enemy(3), enemy(4)].map((character) => ({ character })),
+};
+const thirdParties = (hits) => parseTimeline([roster, ...hits], { accountId: "account.me" }).thirdParties;
+
+test("a third party is a second enemy team, never the player or a teammate", () => {
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(305, me, { damageCauserName: "ProjGrenade_C" })]), []);
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(305, mate)]), []);
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(305, enemy(2, 2))]), []);
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(305, null, { damageTypeCategory: "Damage_BlueZone" })]), []);
+});
+
+test("two teams within fifteen seconds are one third party, wherever the clock stands", () => {
+  assert.deepEqual(thirdParties([hitBy(316, enemy(3)), hitBy(314, enemy(2))]), [{ t: 316, teamCount: 2 }]);
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(315, enemy(3))]), [{ t: 315, teamCount: 2 }]);
+  assert.deepEqual(thirdParties([hitBy(300, enemy(2)), hitBy(316, enemy(3))]), []);
+});
+
+test("one long fight is flagged once and counts every team in it", () => {
+  const fight = [[300, 2], [308, 3], [318, 2], [330, 4], [500, 2], [504, 3]].map(([t, team]) => hitBy(t, enemy(team)));
+  assert.deepEqual(thirdParties(fight), [{ t: 308, teamCount: 3 }, { t: 504, teamCount: 2 }]);
+});
+
+test("damage a player did to himself names no opponent", () => {
+  const { events } = parseTimeline([hitBy(300, me, { damageCauserName: "ProjGrenade_C" }), hitBy(310, enemy(2))], { accountId: "account.me" });
+  assert.deepEqual(events.map((e) => [e.kind, e.opponent, Boolean(e.self), e.weapon]), [
+    ["taken", null, true, "Frag Grenade"],
+    ["taken", "T2P1", false, "M416"],
+  ]);
+});

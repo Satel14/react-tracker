@@ -177,7 +177,8 @@ function parseDamage(telemetry, { accountId = null, playerName = null } = {}) {
       entry.hits += 1;
       byWeapon.set(key, entry);
     }
-    if (meTaken) {
+    // A sandstorm, a train or a crash has nobody behind it.
+    if (meTaken && attacker?.accountId) {
       if (region) taken[region] += amount;
       taken.total += amount;
       taken.hitCount += 1;
@@ -277,6 +278,29 @@ function parseMeds(telemetry, { accountId = null, playerName = null } = {}) {
   };
 }
 
+const THIRD_PARTY_SECONDS = 15;
+
+// Moments when a second enemy team joined: hits from two teams within fifteen
+// seconds. Joins that follow each other that closely are one fight.
+function findThirdParties(hits) {
+  const found = [];
+  let fight = null;
+  let from = 0;
+  hits.sort((a, b) => a.t - b.t);
+  hits.forEach((hit, i) => {
+    while (hit.t - hits[from].t > THIRD_PARTY_SECONDS) from += 1;
+    const teams = new Set(hits.slice(from, i + 1).map((h) => h.team));
+    if (teams.size < 2) return;
+    if (!fight || hit.t - fight.last > THIRD_PARTY_SECONDS) {
+      fight = { t: hit.t, teams };
+      found.push(fight);
+    }
+    teams.forEach((team) => fight.teams.add(team));
+    fight.last = hit.t;
+  });
+  return found.map(({ t, teams }) => ({ t, teamCount: teams.size }));
+}
+
 function parseTimeline(telemetry, { clock, accountId = null, playerName = null } = {}) {
   // Callable on its own: build the clock here when nobody handed one in,
   // rather than making every caller remember to.
@@ -286,7 +310,7 @@ function parseTimeline(telemetry, { clock, accountId = null, playerName = null }
   const events = [];
   const shotsByWeapon = new Map(); // canonical item key -> shots
   const hitsByWeapon = new Map();  // canonical item key -> hits
-  const takenTeamsByBucket = new Map(); // 15s bucket -> Set(teamId)
+  const enemyHits = []; // { t, team } for every hit taken from another team
 
   for (const ev of Array.isArray(telemetry) ? telemetry : []) {
     const type = ev?._T;
@@ -310,13 +334,11 @@ function parseTimeline(telemetry, { clock, accountId = null, playerName = null }
         events.push({ t, kind: "dealt", opponent: ev.victim?.name || null, weapon: telemetryWeaponName(ev.damageCauserName, ev.damageTypeCategory), amount: Math.round(amount), region: ev.damageReason || null });
       }
       if (meTaken && ev.attacker?.name) {
-        events.push({ t, kind: "taken", opponent: ev.attacker.name, weapon: telemetryWeaponName(ev.damageCauserName, ev.damageTypeCategory), amount: Math.round(amount), region: ev.damageReason || null });
-        const attackerTeam = nameToTeam.get(ev.attacker.name);
-        if (attackerTeam != null) {
-          const bucket = Math.floor((t || 0) / 15);
-          if (!takenTeamsByBucket.has(bucket)) takenTeamsByBucket.set(bucket, new Set());
-          takenTeamsByBucket.get(bucket).add(attackerTeam);
-        }
+        const self = isFocalActor(ev.attacker, accountKey, lowerName);
+        events.push({ t, kind: "taken", opponent: self ? null : ev.attacker.name, self, weapon: telemetryWeaponName(ev.damageCauserName, ev.damageTypeCategory), amount: Math.round(amount), region: ev.damageReason || null });
+        const team = ev.attacker.teamId ?? nameToTeam.get(ev.attacker.name);
+        const ownTeam = ev.victim.teamId ?? nameToTeam.get(ev.victim.name);
+        if (!self && t !== null && team != null && team !== ownTeam) enemyHits.push({ t, team });
       }
     }
   }
@@ -332,12 +354,7 @@ function parseTimeline(telemetry, { clock, accountId = null, playerName = null }
     return { weapon: telemetryWeaponName(key), shots, hits, pct };
   }).sort((a, b) => b.shots - a.shots);
 
-  const thirdParties = [...takenTeamsByBucket.entries()]
-    .filter(([, set]) => set.size >= 2)
-    .map(([bucket, set]) => ({ t: bucket * 15, teamCount: set.size }))
-    .sort((a, b) => a.t - b.t);
-
-  return { events, accuracy, thirdParties };
+  return { events, accuracy, thirdParties: findThirdParties(enemyHits) };
 }
 
 async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }) {
