@@ -104,7 +104,7 @@ app.use((err, req, res, next) => {
   res.status(status).json({ status, message: MESSAGE_FOR[status] || "Something went wrong" });
 });
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`Listening on port ${config.port}`);
   warmRecentSearches();
   warmRankPointHistory();
