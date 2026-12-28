@@ -220,6 +220,18 @@ describe("the season selector", () => {
   });
 });
 
+test("every control and row checkbox says what it is for", async () => {
+  await renderIn("en", async () => {
+    await screen.findByText("Alpha");
+    expect(screen.getByRole("combobox", { name: "Region" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Season" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Mode" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Search player" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Compare Alpha" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Compare Bravo" })).toBeInTheDocument();
+  });
+});
+
 describe("a board that did not load", () => {
   test("shows the error and nothing that reads like an empty board", async () => {
     getLeaderboard.mockResolvedValue({ status: 200, message: "Rate Limit Reached", code: "rate_limited" });

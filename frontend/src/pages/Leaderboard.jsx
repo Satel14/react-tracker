@@ -210,6 +210,7 @@ const Leaderboard = ({ t }) => {
       setSelected(keys.slice(-MAX_COMPARE));
     },
     getCheckboxProps: (row) => ({
+      "aria-label": t("pages.leaderboards.pick", { name: row.name }),
       disabled: !selected.includes(rowKeyOf(row)) && selectionFull,
     }),
     renderCell: (checked, row, index, node) => {
@@ -251,11 +252,14 @@ const Leaderboard = ({ t }) => {
         <Select
           className="leaderboard-page__platform"
           popupClassName="leaderboard-page__dropdown"
+          aria-label={t("pages.leaderboards.region")}
           value={platform}
           onChange={(value) => patchParams({ platform: value })}
           options={REGIONS}
         />
         <Radio.Group
+          role="radiogroup"
+          aria-label={t("pages.leaderboards.mode")}
           value={gameMode}
           onChange={(e) => patchParams({ mode: e.target.value })}
           optionType="button"
@@ -265,6 +269,7 @@ const Leaderboard = ({ t }) => {
         <Select
           className="leaderboard-page__season"
           popupClassName="leaderboard-page__dropdown"
+          aria-label={t("pages.leaderboards.season")}
           placeholder={t("pages.leaderboards.season")}
           value={seasonOptions.some((s) => s.value === season) ? season : undefined}
           onChange={(value) => patchParams({ season: value })}
@@ -272,6 +277,7 @@ const Leaderboard = ({ t }) => {
         />
         <Input
           className="leaderboard-page__search"
+          aria-label={t("pages.leaderboards.search")}
           placeholder={t("pages.leaderboards.search")}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}

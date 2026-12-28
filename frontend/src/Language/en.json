@@ -287,7 +287,7 @@
     "leaderboards": {
       "title": "PUBG ranked leaderboards",
       "subtitle": "Top 500 ranked players by season and mode",
-      "platform": "Platform",
+      "region": "Region",
       "mode": "Mode",
       "season": "Season",
       "seasonOption": "Season #{number}",
@@ -308,6 +308,7 @@
       "showing": "Showing {count} of {total}",
       "updated": "Updated {time}",
       "stale": "This is an older copy: PUBG is not answering right now.",
+      "pick": "Compare {name}",
       "compare": "Compare ({count})",
       "compareLimit": "You can compare up to {max} players",
       "empty": "No leaderboard data for this season and mode.",
