@@ -2,6 +2,7 @@ const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 
 const pubgTelemetry = require("./pubgTelemetry");
+const { failureCode } = require("./failure");
 
 const matchJson = {
   data: { attributes: {}, relationships: { assets: { data: [{ id: "a1" }] } } },
@@ -79,7 +80,7 @@ test("the same match asked for twice takes one place in the line", async () => {
 
 test("a full line turns the next match away at once, and only until it moves", async () => {
   const accepted = Array.from({ length: maxWaiting + 1 }, (_, i) => load(`m${i}`));
-  await assert.rejects(load("late"), (e) => e.status === 503 && /try again/i.test(e.message));
+  await assert.rejects(load("late"), (e) => failureCode(e) === "busy" && /try again/i.test(e.message));
 
   await settle();
   await finishOne();

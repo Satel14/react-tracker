@@ -87,7 +87,7 @@ function store(cacheKey, bundle, rawBytes, at) {
 async function takeTurn(job) {
   if (loading) {
     if (waiting.length >= MAX_WAITING) {
-      throw Object.assign(new Error("Too many matches are being prepared right now. Please try again in a minute."), { status: 503 });
+      throw Object.assign(new Error("Too many matches are being prepared right now. Please try again in a minute."), { status: 503, busy: true });
     }
     await new Promise((resolve) => waiting.push(resolve));
   }
