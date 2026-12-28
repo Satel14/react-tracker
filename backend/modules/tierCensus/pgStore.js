@@ -11,6 +11,7 @@ const { recordDbError, recordDbOk } = require("../db/health");
 // rather than taking the backend down with it.
 
 const { isConfigured, getPool } = require("../db/pool");
+const { BASE_COLUMNS, MATCH_COLUMNS, COLUMNS, insertSql } = require("./columns");
 
 const CREATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS tier_census_observations (
@@ -58,19 +59,11 @@ const ADD_GAME_MODE_SQL = `
   ADD COLUMN IF NOT EXISTS game_mode TEXT
 `;
 
+const MATCH_STAT_COLUMNS = MATCH_COLUMNS.map(({ name }) => name);
+
 // One statement, fifteen columns. Fifteen statements would be fifteen
 // AccessExclusiveLocks on every boot; this is one. No DEFAULT, so Postgres
 // records it in the catalog and never rewrites the table.
-//
-// Five of these are read by the window query. The rest are written and never
-// selected: /samples serves only recent days, so a column not collected today
-// can never be backfilled, while what Neon meters is transfer.
-const MATCH_STAT_COLUMNS = [
-  "damage_dealt", "kills", "time_survived", "win_place", "roster_count",
-  "headshot_kills", "assists", "dbnos", "revives", "walk_distance",
-  "ride_distance", "map_name", "match_duration", "tier_mode", "tier_mode_conflict",
-];
-
 const ADD_MATCH_STATS_SQL = `
   ALTER TABLE tier_census_observations
     ADD COLUMN IF NOT EXISTS damage_dealt   INTEGER,
@@ -111,35 +104,6 @@ const COLUMNS_PRESENT_SQL = `
   WHERE table_schema = current_schema()
     AND table_name = 'tier_census_observations'
     AND column_name = ANY($1::text[])
-`;
-
-// One statement for the whole batch. ON CONFLICT keeps the account's first
-// sighting of the day rather than churning the row for every lobby it turns up
-// in -- a person who plays twenty games is one account, not twenty.
-const INSERT_NARROW_SQL = `
-  INSERT INTO tier_census_observations
-    (shard, season_id, window_date, match_id, account_id, tier, sub_tier, rank_point, observed_at, game_mode)
-  SELECT * FROM UNNEST(
-    $1::text[], $2::text[], $3::date[], $4::text[], $5::text[],
-    $6::text[], $7::int[], $8::int[], $9::bigint[], $10::text[]
-  )
-  ON CONFLICT (shard, season_id, window_date, account_id) DO NOTHING
-`;
-
-const INSERT_WIDE_SQL = `
-  INSERT INTO tier_census_observations
-    (shard, season_id, window_date, match_id, account_id, tier, sub_tier, rank_point, observed_at, game_mode,
-     damage_dealt, kills, time_survived, win_place, roster_count,
-     headshot_kills, assists, dbnos, revives, walk_distance, ride_distance, map_name, match_duration,
-     tier_mode, tier_mode_conflict)
-  SELECT * FROM UNNEST(
-    $1::text[], $2::text[], $3::date[], $4::text[], $5::text[],
-    $6::text[], $7::int[], $8::int[], $9::bigint[], $10::text[],
-    $11::int[], $12::int[], $13::int[], $14::int[], $15::int[],
-    $16::int[], $17::int[], $18::int[], $19::int[], $20::int[], $21::int[], $22::text[], $23::int[],
-    $24::text[], $25::boolean[]
-  )
-  ON CONFLICT (shard, season_id, window_date, account_id) DO NOTHING
 `;
 
 // DISTINCT ON collapses an account seen on several days in the window down to
@@ -332,38 +296,8 @@ async function recordObservations(observations) {
 
   try {
     await ensureTable();
-    const columns = [
-      rows.map((r) => r.shard),
-      rows.map((r) => r.seasonId),
-      rows.map((r) => r.windowDate),
-      rows.map((r) => r.matchId),
-      rows.map((r) => r.accountId),
-      rows.map((r) => r.tier ?? null),
-      rows.map((r) => (Number.isFinite(r.subTier) ? r.subTier : null)),
-      rows.map((r) => (Number.isFinite(r.rankPoint) ? r.rankPoint : null)),
-      rows.map((r) => r.observedAt),
-      rows.map((r) => r.gameMode ?? null),
-    ];
-    if (hasMatchStats) {
-      columns.push(
-        rows.map((r) => (Number.isFinite(r.damageDealt) ? r.damageDealt : null)),
-        rows.map((r) => (Number.isFinite(r.kills) ? r.kills : null)),
-        rows.map((r) => (Number.isFinite(r.timeSurvived) ? r.timeSurvived : null)),
-        rows.map((r) => (Number.isFinite(r.winPlace) ? r.winPlace : null)),
-        rows.map((r) => (Number.isFinite(r.rosterCount) ? r.rosterCount : null)),
-        rows.map((r) => (Number.isFinite(r.headshotKills) ? r.headshotKills : null)),
-        rows.map((r) => (Number.isFinite(r.assists) ? r.assists : null)),
-        rows.map((r) => (Number.isFinite(r.dbnos) ? r.dbnos : null)),
-        rows.map((r) => (Number.isFinite(r.revives) ? r.revives : null)),
-        rows.map((r) => (Number.isFinite(r.walkDistance) ? r.walkDistance : null)),
-        rows.map((r) => (Number.isFinite(r.rideDistance) ? r.rideDistance : null)),
-        rows.map((r) => r.mapName ?? null),
-        rows.map((r) => (Number.isFinite(r.matchDuration) ? r.matchDuration : null)),
-        rows.map((r) => r.tierMode ?? null),
-        rows.map((r) => (typeof r.tierModeConflict === "boolean" ? r.tierModeConflict : null)),
-      );
-    }
-    const result = await getPool().query(hasMatchStats ? INSERT_WIDE_SQL : INSERT_NARROW_SQL, columns);
+    const columns = hasMatchStats ? COLUMNS : BASE_COLUMNS;
+    const result = await getPool().query(insertSql(columns), columns.map(({ of }) => rows.map(of)));
     // A write proves the database is answering just as well as a read does, and
     // a collection can run on a day nobody opens /ranks -- without this the run
     // could only ever push /healthz towards "failing" and never clear it.
