@@ -1,6 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createRankPointHistoryService, createNoopRankPointHistoryService, READ_TIMEOUT_MS } = require("./index");
+const { __resetRankPointStore } = require("./pgStore");
+const { __setPool } = require("../db/pool");
 const { getRuntimeStats, __resetRuntimeStats } = require("../runtimeStats");
 
 // The write is fire-and-forget, so the counter moves a tick after annotate
@@ -19,7 +21,7 @@ const MATCHES = {
   items: [{ id: "m", createdAt: new Date(T0 + H).toISOString(), matchType: "competitive" }],
 };
 
-function fakeStore({ configured = true, series = [BASELINE], loadError = null, recordError = null, hang = false } = {}) {
+function fakeStore({ configured = true, series = [BASELINE], loadError = null, recordError = null, refusal = null, hang = false } = {}) {
   const calls = { load: [], record: [] };
   return {
     calls,
@@ -33,6 +35,7 @@ function fakeStore({ configured = true, series = [BASELINE], loadError = null, r
     recordReading: async (key, reading, options) => {
       calls.record.push({ key, reading, options });
       if (recordError) throw recordError;
+      if (refusal) return { changed: false, error: refusal };
       return { changed: true };
     },
   };
@@ -158,10 +161,164 @@ test("a stored reading is counted where /healthz can see it", async () => {
 // Postgres refused every row -- the silent-failure shape /healthz is for.
 test("a write that is rejected is not counted as a reading", async () => {
   __resetRuntimeStats();
-  const store = fakeStore({ recordError: new Error("data transfer quota exceeded") });
+  // The way the real store reports it: it catches the error and says so.
+  const store = fakeStore({ refusal: "data transfer quota exceeded" });
 
   await annotateWith(store);
   await settle();
 
   assert.equal(getRuntimeStats().rankPointReadings.count, 0);
+});
+
+// The table behind the real store, as far as its five statements go.
+function fakeTable() {
+  const table = { rows: [], statements: [], refuse: null };
+  let nextId = 1;
+  table.query = async (text, params) => {
+    const verb = text.trim().split(/\s+/)[0];
+    table.statements.push(verb);
+    if (table.refuse === verb) throw new Error("refused");
+    const mine = (row) => row.shard === params[0] && row.account_id === params[1] && row.season_id === params[2];
+    if (verb === "SELECT") {
+      return { rows: table.rows.filter(mine).sort((a, b) => b.first_seen_at - a.first_seen_at).slice(0, params[3]) };
+    }
+    if (verb === "INSERT") {
+      const [shard, account_id, season_id, rank_point, rounds_played, tier, modes, seen] = params;
+      const row = { id: String(nextId++), shard, account_id, season_id, rank_point, rounds_played, tier, modes, first_seen_at: seen, last_seen_at: seen };
+      table.rows.push(row);
+      return { rows: /RETURNING id/.test(text) ? [{ id: row.id }] : [] };
+    }
+    if (verb === "UPDATE") {
+      const row = table.rows.find((candidate) => String(candidate.id) === String(params[0]));
+      if (row) row.last_seen_at = Math.max(row.last_seen_at, params[1]);
+    }
+    return { rows: [] };
+  };
+  table.count = (verb) => table.statements.filter((seen) => seen === verb).length;
+  return table;
+}
+
+const onTable = (t, table) => {
+  __setPool(table);
+  __resetRankPointStore();
+  t.after(() => { __setPool(null); __resetRankPointStore(); });
+};
+
+const MINUTE = 60 * 1000;
+const readingAt = (rankPoint, roundsPlayed) => ({
+  "squad-fpp": { currentRankPoint: rankPoint, roundsPlayed, currentTier: { tier: "Gold", subTier: "1" } },
+});
+
+// One page left open on a ranked player for an hour, two matches in it.
+async function hourOfReadings(service, clock) {
+  const answers = [];
+  for (let minute = 0; minute < 60; minute += 1) {
+    clock.now = T0 + minute * MINUTE;
+    const stats = readingAt(3000 + (minute > 20 ? 25 : 0) - (minute > 45 ? 18 : 0), 50 + (minute > 20) + (minute > 45));
+    answers.push(await service.annotate({
+      ...KEY,
+      rankedGameModeStats: stats,
+      rankedInfo: RANKED_INFO,
+      matches: {
+        summary: {},
+        complete: true,
+        fetchedAt: clock.now,
+        items: [[2, 1], [27, 2]]
+          .filter(([start]) => minute > start + 18)
+          .map(([start, id]) => ({ id, matchType: "competitive", createdAt: new Date(T0 + start * MINUTE).toISOString(), duration: 1080, survivalTime: 1000 })),
+      },
+    }));
+    await settle();
+  }
+  return answers;
+}
+
+test("an hour on one player's page reads his series once and answers the same as reading it every minute", async (t) => {
+  const clock = { now: T0 };
+  const run = async (options) => {
+    const table = fakeTable();
+    __setPool(table);
+    __resetRankPointStore();
+    return { table, answers: await hourOfReadings(createRankPointHistoryService({ now: () => clock.now, ...options }), clock) };
+  };
+  t.after(() => { __setPool(null); __resetRankPointStore(); });
+
+  const everyMinute = await run({ seriesInMemory: 0 });
+  const once = await run({});
+
+  assert.equal(everyMinute.table.count("SELECT"), 60);
+  assert.equal(once.table.count("SELECT"), 1);
+  assert.deepEqual(once.answers, everyMinute.answers);
+  assert.deepEqual(once.table.rows, everyMinute.table.rows, "and Postgres ends up holding the same");
+  assert.equal(once.table.rows.length, 3);
+  assert.equal(once.table.rows.at(-1).last_seen_at, T0 + 59 * MINUTE, "the last sighting is still written");
+});
+
+test("a write Postgres refused is forgotten, not remembered as if it were stored", async (t) => {
+  const table = fakeTable();
+  onTable(t, table);
+  const clock = { now: T0 };
+  const service = createRankPointHistoryService({ now: () => clock.now });
+  const read = async (rankPoint, roundsPlayed) => {
+    clock.now += MINUTE;
+    const result = await service.annotate({ ...KEY, rankedGameModeStats: readingAt(rankPoint, roundsPlayed), rankedInfo: RANKED_INFO, matches: MATCHES });
+    await settle();
+    return result;
+  };
+
+  await read(3000, 50);
+  table.refuse = "INSERT";
+  await read(3025, 51);
+  table.refuse = null;
+  await read(3025, 51);
+
+  assert.deepEqual(table.rows.map((row) => row.rank_point), [3000, 3025]);
+  assert.equal(table.rows[0].last_seen_at, T0 + MINUTE, "the older row was not touched in the new one's place");
+  assert.equal(table.count("SELECT"), 2, "read again after the refusal");
+});
+
+test("readings that arrive together are written in order, each against the one before", async (t) => {
+  const table = fakeTable();
+  onTable(t, table);
+  const service = createRankPointHistoryService({ now: () => NOW });
+  const read = (rankPoint, roundsPlayed) =>
+    service.annotate({ ...KEY, rankedGameModeStats: readingAt(rankPoint, roundsPlayed), rankedInfo: RANKED_INFO, matches: MATCHES });
+
+  await Promise.all([read(3000, 50), read(3025, 51), read(3025, 51)]);
+  await settle();
+  assert.equal(table.count("SELECT"), 1);
+  assert.deepEqual(table.rows.map((row) => row.rounds_played), [50, 51]);
+  assert.equal(table.count("UPDATE"), 1);
+});
+
+test("a series that arrives after the wait is used for the next reading", async () => {
+  let release;
+  const store = fakeStore();
+  store.loadSeries = async (key) => {
+    store.calls.load.push(key);
+    await new Promise((resolve) => { release = resolve; });
+    return [BASELINE];
+  };
+  const service = createRankPointHistoryService({ store, now: () => NOW, readTimeoutMs: 10 });
+  const ask = () => service.annotate({ ...KEY, rankedGameModeStats: RANKED, rankedInfo: RANKED_INFO, matches: MATCHES });
+
+  assert.equal(await ask(), MATCHES);
+  release();
+  await settle();
+  assert.deepEqual((await ask()).items[0].rpDelta, { kind: "exact", value: 23 });
+  assert.equal(store.calls.load.length, 1);
+});
+
+test("players and seasons are kept apart, and only so many of them", async (t) => {
+  const table = fakeTable();
+  onTable(t, table);
+  const service = createRankPointHistoryService({ now: () => NOW, seriesInMemory: 2 });
+  const read = (change) =>
+    service.annotate({ ...KEY, ...change, rankedGameModeStats: RANKED, rankedInfo: RANKED_INFO, matches: MATCHES });
+  for (const change of [{ shard: "steam" }, { shard: "kakao" }, { shard: "kakao" }, { seasonId: "s43" }, { shard: "steam" }]) {
+    await read(change);
+    await settle();
+  }
+  assert.equal(table.count("SELECT"), 4, "the second kakao reading came from memory, the first player had been dropped");
+  assert.equal(table.rows.length, 3);
 });

@@ -25,7 +25,7 @@ const CREATE_INDEX_SQL = `
 `;
 
 const SELECT_SQL = `
-  SELECT id, rank_point, rounds_played, tier, modes, first_seen_at, last_seen_at
+  SELECT id, rank_point, rounds_played, tier, first_seen_at, last_seen_at
   FROM rank_point_snapshots
   WHERE shard = $1 AND account_id = $2 AND season_id = $3
   ORDER BY first_seen_at DESC
@@ -36,6 +36,7 @@ const INSERT_SQL = `
   INSERT INTO rank_point_snapshots
     (shard, account_id, season_id, rank_point, rounds_played, tier, modes, first_seen_at, last_seen_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+  RETURNING id
 `;
 
 // GREATEST, not assignment: a reading captured earlier can be written later,
@@ -83,7 +84,6 @@ function rowToSnapshot(row = {}) {
     rankPoint: toNumber(row.rank_point),
     roundsPlayed: toNumber(row.rounds_played) ?? 0,
     tier: row.tier ?? null,
-    modes: row.modes && typeof row.modes === "object" ? row.modes : {},
     firstSeenAt: toNumber(row.first_seen_at),
     lastSeenAt: toNumber(row.last_seen_at),
   };
@@ -112,7 +112,7 @@ async function recordReading({ shard, accountId, seasonId }, reading, { latest =
       await getPool().query(TOUCH_SQL, [latest.id, now]);
       return { changed: false };
     }
-    await getPool().query(INSERT_SQL, [
+    const { rows } = await getPool().query(INSERT_SQL, [
       shard,
       accountId,
       seasonId,
@@ -123,7 +123,7 @@ async function recordReading({ shard, accountId, seasonId }, reading, { latest =
       now,
     ]);
     await getPool().query(TRIM_SQL, [shard, accountId, seasonId, SNAPSHOT_LIMIT]);
-    return { changed: true };
+    return { changed: true, id: toNumber(rows[0]?.id) };
   } catch (e) {
     console.log(`[RP] Postgres write failed: ${e.message}`);
     recordDbError("rank-point-history", e.message);

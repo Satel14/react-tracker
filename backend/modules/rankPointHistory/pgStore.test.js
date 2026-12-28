@@ -44,14 +44,13 @@ test("loadSeries creates the table and index once, then returns rows oldest-firs
 
   assert.deepEqual(first.map((s) => s.id), [1, 2]);
   assert.deepEqual(first[1], {
-    id: 2, rankPoint: 3153, roundsPlayed: 10, tier: "Diamond",
-    modes: { "squad-fpp": { rankPoint: 3153, roundsPlayed: 10, tier: "Diamond" } },
-    firstSeenAt: 2000, lastSeenAt: 2500,
+    id: 2, rankPoint: 3153, roundsPlayed: 10, tier: "Diamond", firstSeenAt: 2000, lastSeenAt: 2500,
   });
   assert.equal(pool.calls.filter((c) => c.text.includes("CREATE TABLE")).length, 1);
   assert.equal(pool.calls.filter((c) => c.text.includes("CREATE INDEX")).length, 1);
   const select = pool.calls.find((c) => c.text.includes("SELECT"));
   assert.deepEqual(select.params, [KEY.shard, KEY.accountId, KEY.seasonId, SNAPSHOT_LIMIT]);
+  assert.doesNotMatch(select.text, /modes/, "nobody reads that column back, and transfer is metered");
 });
 
 test("loadSeries keeps a NULL rank_point as null", async () => {
@@ -91,14 +90,14 @@ test("recordReading treats null === null as unchanged", async () => {
   assert.equal(pool.calls.some((c) => c.text.includes("INSERT")), false);
 });
 
-test("recordReading inserts and trims per key when the values changed", async () => {
-  const pool = createFakePool(async () => ({ rows: [] }));
+test("recordReading inserts and trims per key when the values changed, and names the new row", async () => {
+  const pool = createFakePool(async (text) => ({ rows: text.includes("RETURNING id") ? [{ id: "8" }] : [] }));
   __setPool(pool);
   const latest = { id: 7, rankPoint: 3153, roundsPlayed: 10, tier: "Diamond", modes: {}, firstSeenAt: 1000, lastSeenAt: 1000 };
 
   const result = await recordReading(KEY, READING, { latest, now: 5000 });
 
-  assert.deepEqual(result, { changed: true });
+  assert.deepEqual(result, { changed: true, id: 8 });
   const insert = pool.calls.find((c) => c.text.includes("INSERT"));
   assert.deepEqual(insert.params, [
     KEY.shard, KEY.accountId, KEY.seasonId, 3176, 11, "Diamond", JSON.stringify(READING.modes), 5000,
@@ -109,10 +108,10 @@ test("recordReading inserts and trims per key when the values changed", async ()
 });
 
 test("recordReading inserts when there is no latest row", async () => {
-  const pool = createFakePool(async () => ({ rows: [] }));
+  const pool = createFakePool(async (text) => ({ rows: text.includes("RETURNING id") ? [{ id: "1" }] : [] }));
   __setPool(pool);
   const result = await recordReading(KEY, READING, { latest: null, now: 5000 });
-  assert.deepEqual(result, { changed: true });
+  assert.deepEqual(result, { changed: true, id: 1 });
   assert.equal(pool.calls.some((c) => c.text.includes("INSERT")), true);
 });
 
