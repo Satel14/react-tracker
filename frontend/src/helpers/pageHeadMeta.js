@@ -7,11 +7,7 @@
 //   2. /player/, /match/, /overlay/ -- one URL per player and per match, so
 //      their heads can only be built at request time. See playerHeadMeta.
 //   3. Anything else. Cloudflare Pages answers every unmatched path with the
-//      homepage's file, which means a typo used to answer 200 declaring
-//      "index, follow" and a canonical pointing at the homepage. That was
-//      survivable while the file held no prose. It stopped being survivable
-//      when the homepage got a body, because the body rides along to every one
-//      of them.
+//      homepage's file at 200, so the edge has to say that there is no page.
 //
 // Pure and dependency-light: the Pages Function imports it and runs it on
 // every HTML request. It must never reach for the PUBG API -- that budget is
@@ -29,6 +25,16 @@ const NOT_FOUND = {
   description:
     "There is no page at this address. Search for a PUBG player by nickname or Steam URL from the homepage.",
   robots: "noindex, follow",
+  heading: "Page not found",
+  status: 404,
+};
+
+// The router ignores letter case; the built files and the head tables do not.
+// A player's name keeps its own case: PUBG tells Shroud from shroud.
+export const properCase = (pathname) => {
+  const lower = pathname.toLowerCase();
+  if (routeMetaFor(lower.replace(/(.)\/+$/, "$1"))) return lower;
+  return pathname.replace(/^\/(?:player|match|overlay)\/[^/]+/i, (head) => head.toLowerCase());
 };
 
 export const pageHeadMeta = (pathname) => {

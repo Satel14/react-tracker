@@ -19,12 +19,17 @@ const MAX_NAME = 18;
 
 const PLAYER_SUFFIX = " - PUBG stats, ranked RP and match history";
 
+// `heading` is the one line the page shows until the app starts.
 const GENERIC = {
   title: "PUBG player stats",
   description:
     "Look up any PUBG player for season stats, ranked RP, recent matches and a replay of each one.",
   robots: "noindex, follow",
+  heading: "Loading player stats",
 };
+
+// Under one of these prefixes, but in a shape the router has no page for.
+const UNROUTED = { ...GENERIC, heading: "Page not found", status: 404 };
 
 const decode = (segment) => {
   try {
@@ -76,10 +81,11 @@ export const playerHeadMeta = (pathname) => {
   const platform = lowered === "xbl" ? "xbox" : lowered;
 
   if (prefix === "match") {
-    // Four segments ending in "replay" -- anything else under /match/ is not a
-    // page the router serves.
-    if (segments.length !== 4 || segments[3] !== "replay" || !PLATFORMS.has(platform)) {
-      return { ...GENERIC, title: "PUBG match replay" };
+    if (segments.length !== 4 || segments[3].toLowerCase() !== "replay") {
+      return { ...UNROUTED, title: "PUBG match replay" };
+    }
+    if (!PLATFORMS.has(platform)) {
+      return { ...GENERIC, title: "PUBG match replay", heading: "Loading the replay" };
     }
     return {
       title: "PUBG match replay - map, drops and the final circle",
@@ -89,14 +95,19 @@ export const playerHeadMeta = (pathname) => {
       // types, and the URL space grows by one per match forever.
       robots: "noindex, follow",
       canonical: `${SITE_ORIGIN}/match/${platform}/${segments[2]}/replay`,
+      heading: "Loading the replay",
     };
   }
 
+  if (segments.length !== 3) return UNROUTED;
+
   if (prefix === "overlay") {
     // A transparent panel meant to be a browser source in OBS. It is chrome for
-    // a stream, not a page, and it should never be a search result.
+    // a stream, not a page: never a search result, and nothing on it until the
+    // stats are there.
     return {
       ...GENERIC,
+      heading: null,
       title: "PUBG stats overlay for OBS",
       description:
         "A compact live stats panel meant to be used as a browser source in OBS while streaming PUBG.",
@@ -104,7 +115,7 @@ export const playerHeadMeta = (pathname) => {
     };
   }
 
-  if (segments.length !== 3 || !PLATFORMS.has(platform)) return GENERIC;
+  if (!PLATFORMS.has(platform)) return GENERIC;
 
   const name = readName(rawName);
   if (!name) return GENERIC;
@@ -118,6 +129,7 @@ export const playerHeadMeta = (pathname) => {
     // through to the pages that are worth indexing.
     robots: "noindex, follow",
     canonical: `${SITE_ORIGIN}/player/${platform}/${encodeURIComponent(name)}`,
+    heading: GENERIC.heading,
   };
 };
 
