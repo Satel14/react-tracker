@@ -44,7 +44,7 @@
         },
         "ranked": {
           "heading": "Ranked, RP and where you stand",
-          "p1": "Since Season 36 there is a single RP number rather than one per party type and perspective, so the tier on a profile is the tier for everything the player queues. Eight tiers run from Bronze to Survivor, and the top one needs both an RP threshold and a slot in its region.",
+          "p1": "Since Season 36 there is a single RP number rather than one per party type and perspective, so the tier on a profile is the tier for everything the player queues. The Demolition mode is separate: it has its own RP, which this site does not read. Eight tiers run from Bronze to Survivor, and the top one needs both an RP threshold and a slot in its region.",
           "p2": "The ranks guide explains how the ladder works, while the regional leaderboards show its leading players. The RP page linked above helps put a rank point total in context."
         },
         "data": {
@@ -683,7 +683,7 @@
         },
         "rankedRp": {
           "q": "What is RP, and why is there only one number?",
-          "a": "RP is the rating the ranked ladder is ordered by. Since Season 36 there is a single RP number per account rather than one per party type and perspective, so the tier on a profile is the tier for everything that player queues. The ranks page covers the eight tiers in order, how RP is earned and lost, and what Survivor actually requires."
+          "a": "RP is the rating the ranked ladder is ordered by. Since Season 36 there is a single RP number per account rather than one per party type and perspective, so the tier on a profile is the tier for everything that player queues. The Demolition mode is separate: it has its own RP, which this site does not read. The ranks page covers the eight tiers in order, how RP is earned and lost, and what Survivor actually requires."
         },
         "limits": {
           "q": "What does “Rate Limit Reached” mean?",
