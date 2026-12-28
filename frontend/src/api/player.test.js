@@ -10,7 +10,7 @@ vi.mock("./fetch", () => ({
   adoptResponse: (...args) => adoptResponse(...args),
 }));
 
-import { getMatchReplay, getPlayerData, prefetchMatchReplay } from "./player";
+import { getMatchAnalysis, getMatchReplay, getMatchScoreboard, getPlayerData, prefetchMatchReplay } from "./player";
 import { API_TIMEOUT_MS } from "./apiBase";
 import { RANK_PRELOAD_GLOBAL } from "./rankPreload";
 
@@ -48,7 +48,7 @@ describe("replay request cache", () => {
     });
 
     expect(get).toHaveBeenCalledTimes(2);
-    expect(get.mock.calls[1][1]).toBe(true);
+    expect(get.mock.calls[1][1]).toBe(false);
   });
 
   it("asks again after an answer that carries only a message", async () => {
@@ -62,6 +62,37 @@ describe("replay request cache", () => {
     });
 
     expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the scoreboard of a match", () => {
+  const notThere = () => Object.assign(new Error("Not found"), { status: 404 });
+
+  it("has a request of its own", async () => {
+    get.mockResolvedValue({ data: { scoreboard: { teams: [] } } });
+    await getMatchScoreboard("board-1", "steam", "account.me", "Me");
+    expect(get.mock.calls).toEqual([
+      ["/match/board-1/scoreboard?shard=steam&accountId=account.me&playerName=Me", false],
+    ]);
+  });
+
+  it("comes from the analysis on a server that has no such address, and is not fetched twice", async () => {
+    const analysis = { data: { scoreboard: { teams: [] }, killFeed: [] } };
+    get.mockImplementation((url) => (url.includes("/scoreboard") ? Promise.reject(notThere()) : Promise.resolve(analysis)));
+
+    await expect(getMatchScoreboard("board-2", "steam", null, null)).resolves.toBe(analysis);
+    await expect(getMatchAnalysis("board-2", "steam", null, null)).resolves.toBe(analysis);
+
+    expect(get.mock.calls.map(([url]) => url)).toEqual([
+      "/match/board-2/scoreboard?shard=steam",
+      "/match/board-2/analysis?shard=steam",
+    ]);
+  });
+
+  it("does not hide any other failure behind the analysis", async () => {
+    get.mockRejectedValue(Object.assign(new Error("Too many"), { status: 429 }));
+    await expect(getMatchScoreboard("board-3", "steam", null, null)).rejects.toMatchObject({ status: 429 });
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });
 
