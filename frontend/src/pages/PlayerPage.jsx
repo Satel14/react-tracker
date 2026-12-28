@@ -407,14 +407,13 @@ const getSurvivalMasteryTierMeta = (survivalMastery, t) => {
   };
 };
 
-const INITIAL_REPORTS = { loading: false, error: null, data: null, filter: "all" };
+const INITIAL_REPORTS = { status: "idle", data: null, filter: "all" };
 function reportsReducer(state, action) {
   switch (action.type) {
     case "reset": return INITIAL_REPORTS;
-    case "loadStart": return { ...state, loading: true, error: null };
-    case "loadResult": return { ...state, loading: false, error: null, data: action.data };
-    case "loadError": return { ...state, loading: false, error: action.error };
-    case "clearData": return { ...state, data: null };
+    case "again": return { ...state, status: "idle" };
+    case "loading": return { ...state, status: "loading" };
+    case "loaded": return { ...state, status: action.data ? "ready" : "failed", data: action.data };
     case "setFilter": return { ...state, filter: action.filter };
     default: return state;
   }
@@ -452,10 +451,10 @@ const PlayerPage = ({ t }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [reports, reportsDispatch] = useReducer(reportsReducer, INITIAL_REPORTS);
-  const { loading: reportsLoading, error: reportsError, data: reportsData, filter: reportsFilter } = reports;
+  const { status: reportsStatus, data: reportsData, filter: reportsFilter } = reports;
   const [session, sessionDispatch] = useReducer(sessionReducer, INITIAL_SESSION);
   const { activeTabKey, isFavorited, favoriteLoading } = session;
-  const reportsRequestKeyRef = useRef(null);
+  const reportsRequestRef = useRef(null);
   const dataRequestRef = useRef(null);
   const lastFetchAtRef = useRef(0);
   const replayWarmTimerRef = useRef(null);
@@ -501,7 +500,7 @@ const PlayerPage = ({ t }) => {
     setError(null);
     setLoading(true);
     dataRequestRef.current = null;
-    reportsRequestKeyRef.current = null;
+    reportsRequestRef.current = null;
     reportsDispatch({ type: "reset" });
     sessionDispatch({ type: "reset" });
   }
@@ -568,23 +567,18 @@ const PlayerPage = ({ t }) => {
     );
   }, [platform, gameId]);
 
-  const fetchReports = useCallback(async (accountId, playerName, requestKey) => {
-    if (!accountId && !playerName) {
-      reportsDispatch({ type: "clearData" });
-      return;
-    }
-
-    reportsRequestKeyRef.current = requestKey;
-    reportsDispatch({ type: "loadStart" });
+  const fetchReports = useCallback(async (accountId, playerName) => {
+    const request = {};
+    reportsRequestRef.current = request;
+    reportsDispatch({ type: "loading" });
+    let clips = null;
     try {
       const response = await getPlayerReports(accountId, playerName);
-      if (reportsRequestKeyRef.current !== requestKey) return;
-      const payload = response?.data?.data ?? response?.data ?? null;
-      reportsDispatch({ type: "loadResult", data: payload });
-    } catch (err) {
-      if (reportsRequestKeyRef.current !== requestKey) return;
-      reportsDispatch({ type: "loadError", error: { message: err.message } });
+      clips = response?.data ?? null;
+    } catch (_e) {
+      // Same as an answer without data: the clips are unknown, not absent.
     }
+    if (reportsRequestRef.current === request) reportsDispatch({ type: "loaded", data: clips });
   }, []);
 
   const syncFavoriteState = useCallback(async () => {
@@ -647,22 +641,16 @@ const PlayerPage = ({ t }) => {
     return () => document.removeEventListener("visibilitychange", onReturn);
   }, [data, loading, fetchData]);
 
-  // A boolean, not `data` itself: this has to wait for the payload without
-  // firing again every time something merges into it, like the profile extras.
-  const playerResolved = Boolean(data);
-
-  // Running on mount as well cost a second round trip to a third-party host on
-  // every profile: the mount pass knows only the name in the URL, and the pass
-  // that follows it -- carrying the account id -- discards that answer anyway.
+  // The clips come from another site and only their own tab shows them. A
+  // boolean, not `data` itself: extras merging into it must not ask again.
+  const reportsWanted = activeTabKey === "reports" && reportsStatus === "idle" && Boolean(data);
   useEffect(() => {
-    if (!playerResolved) return;
-
-    const accountId = data?.platformInfo?.platformUserId || null;
-    const playerName = data?.platformInfo?.platformUserHandle || gameId || null;
-
-    if (!accountId && !playerName) return;
-    fetchReports(accountId, playerName, `${routeKey}|${accountId || ""}`);
-  }, [playerResolved, data?.platformInfo?.platformUserId, data?.platformInfo?.platformUserHandle, gameId, routeKey, fetchReports]);
+    if (!reportsWanted) return;
+    fetchReports(
+      data?.platformInfo?.platformUserId || null,
+      data?.platformInfo?.platformUserHandle || gameId || null
+    );
+  }, [reportsWanted, data?.platformInfo?.platformUserId, data?.platformInfo?.platformUserHandle, gameId, fetchReports]);
 
   useEffect(() => {
     if (data?.profile?.status !== "deferred") return undefined;
@@ -685,6 +673,11 @@ const PlayerPage = ({ t }) => {
       cancelled = true;
     };
   }, [data?.profile?.status, platform, gameId]);
+
+  const handleUpdate = () => {
+    fetchData(pastSeasonOf(data), { refresh: true });
+    reportsDispatch({ type: "again" });
+  };
 
   const askForExtrasAgain = () => {
     setData((prev) => (prev ? { ...prev, profile: { ...prev.profile, status: "deferred" } } : prev));
@@ -1521,7 +1514,7 @@ const PlayerPage = ({ t }) => {
     reportsFilter === "all" ? reportItems : reportItems.filter((item) => item.type === reportsFilter);
 
   const renderReportsCard = () => {
-    if (reportsLoading) {
+    if (reportsStatus === "idle" || reportsStatus === "loading") {
       return (
         <section className="player-card player-card--empty">
           <div className="player-empty">
@@ -1531,8 +1524,10 @@ const PlayerPage = ({ t }) => {
       );
     }
 
-    if (reportsError) {
-      return renderEmptyCard(t("pages.player.tabs.reports"), reportsError.message || t("pages.player.reports.fetchError"));
+    if (reportsStatus === "failed") {
+      return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.reports.fetchError"), {
+        action: <Button size="small" onClick={() => reportsDispatch({ type: "again" })}>{t("pages.playerError.retry")}</Button>,
+      });
     }
 
     if (!reportItems.length) {
@@ -1710,7 +1705,7 @@ const PlayerPage = ({ t }) => {
   return (
     <div className="playerpage playerpage--compact">
       <div className="playerpage-buttons">
-        <Button type="link" icon={<SyncOutlined />} size="small" onClick={() => fetchData(pastSeasonOf(data), { refresh: true })}>
+        <Button type="link" icon={<SyncOutlined />} size="small" onClick={handleUpdate}>
           {t("other.words.update")}
         </Button>
         <Button

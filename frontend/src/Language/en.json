@@ -230,7 +230,7 @@
         "noMap": "Map n/a",
         "openClip": "Open Clip",
         "openVod": "Open Twitch VOD",
-        "fetchError": "Failed to fetch PUBG Report data"
+        "fetchError": "The Twitch clips did not load. Try again in a minute."
       },
       "mastery": {
         "survival": "Survival Mastery",

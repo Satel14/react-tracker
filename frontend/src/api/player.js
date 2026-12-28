@@ -98,7 +98,7 @@ export const getPlayerReports = (accountId, playerName) =>
       accountId,
       playerName,
     },
-    true
+    false
   );
 
 export const getPlayerExtras = (platform, gameId) =>
