@@ -2,7 +2,9 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
-const { seasonForWindow, previousSeasonId, seasonStartDate, seasonEndDate } = require("./seasonWindow");
+const {
+  seasonForWindow, seasonDay, previousSeasonId, seasonStartDate, seasonEndDate,
+} = require("./seasonWindow");
 
 const S42 = "division.bro.official.pc-2018-42";
 const S43 = "division.bro.official.pc-2018-43";
@@ -156,6 +158,26 @@ test("a start date that does not parse is treated as unknown", () => {
     }),
     S43,
   );
+});
+
+// --- how old the season was on that day ---
+
+test("counts a sample day from the day its season opened", () => {
+  assert.equal(seasonDay({ windowDate: "2026-09-10", startDate: START_43 }), 0);
+  assert.equal(seasonDay({ windowDate: "2026-09-13", startDate: START_43 }), 3);
+  assert.equal(seasonDay({ windowDate: "2026-11-03", startDate: START_43 }), 54);
+});
+
+// The first weeks are when the number matters, and also when nobody may have
+// recorded the start yet.
+test("counts from the previous season's end while the start is unknown", () => {
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: null, previousEndDate: END_43 }), 3);
+});
+
+test("has no answer without a date on either side", () => {
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: null }), null);
+  assert.equal(seasonDay({ windowDate: null, startDate: START_43 }), null);
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: "soon" }), null);
 });
 
 // --- the file the rule reads from ---

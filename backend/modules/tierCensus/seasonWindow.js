@@ -78,4 +78,12 @@ const seasonForWindow = ({
   return previous ?? null;
 };
 
-module.exports = { seasonForWindow, previousSeasonId, seasonStartDate, seasonEndDate };
+// How many days into its season a sample day falls, the opening day being 0.
+const seasonDay = ({ windowDate, startDate, previousEndDate = null }) => {
+  const day = dayOf(windowDate);
+  const startDay = dayOf(startDate) ?? dayOf(previousEndDate);
+  if (!day || !startDay) return null;
+  return (Date.parse(day) - Date.parse(startDay)) / (24 * 3600 * 1000);
+};
+
+module.exports = { seasonForWindow, seasonDay, previousSeasonId, seasonStartDate, seasonEndDate };

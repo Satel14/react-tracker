@@ -756,6 +756,46 @@ test("does not fall back onto the season it is already serving", async () => {
   assert.equal(coverageCalls, 1, "the same season must not be read twice");
 });
 
+// --- how old the season was when it was measured ---
+
+const measuredTo = (lastDate, over = {}) => build({
+  currentSeason: async () => "division.bro.official.pc-2018-45",
+  readCoverage: async () => coverage({ windows: 7, matches: 900, firstDate: "2027-01-07", lastDate }),
+  ...over,
+});
+
+test("says how many days into the season the newest sample is", async () => {
+  const body = await bodyOf(measuredTo("2027-01-13", { startDateOf: () => "2027-01-06T08:30:00Z" }));
+  // Of the sample, not of today: a number that moved by itself would make the
+  // nightly job commit an unchanged reading every day.
+  assert.equal(body.data.seasonDay, 7);
+});
+
+test("counts a new season nobody has recorded yet from the old one's end", async () => {
+  const body = await bodyOf(measuredTo("2027-01-13", {
+    previousSeason: async () => "division.bro.official.pc-2018-44",
+    endDateOf: (id) => (id === "division.bro.official.pc-2018-44" ? "2027-01-06T00:00:00Z" : null),
+  }));
+  assert.equal(body.data.seasonDay, 7);
+});
+
+test("leaves the season's age out rather than guess it", async () => {
+  assert.equal((await bodyOf(measuredTo("2027-01-13"))).data.seasonDay, null);
+  assert.equal((await bodyOf(measuredTo("2027-01-13", {
+    previousSeason: async () => { throw new Error("PUBG API error: 503"); },
+  }))).data.seasonDay, null);
+
+  // An older season on the page: the season below the current one is this one.
+  const body = await bodyOf(measuredTo("2027-01-05", {
+    readCoverage: async ({ seasonId }) => (seasonId.endsWith("45") ? coverage({ windows: 1 }) : coverage({ windows: 7, lastDate: "2027-01-05" })),
+    readLatestSeason: async () => "division.bro.official.pc-2018-44",
+    previousSeason: async () => "division.bro.official.pc-2018-44",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  }));
+  assert.equal(body.data.current, false);
+  assert.equal(body.data.seasonDay, null);
+});
+
 // --- the RP table the player page reads ---
 
 const ladder = (n = 400) => Array.from({ length: n }, (_, i) => 1000 + i * 6);

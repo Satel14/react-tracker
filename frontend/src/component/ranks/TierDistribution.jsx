@@ -8,6 +8,7 @@ import {
   CENSUS_SNAPSHOT,
   UNRANKED,
   effectiveReadings,
+  isSettling,
   publishableReading,
   usableSnapshot,
 } from "../../helpers/censusSnapshot";
@@ -152,6 +153,9 @@ const TierDistribution = ({
         <p className="ranks-page__share-stale">
           {t("pages.ranks.distribution.finished", { season: seasonNumber(data.seasonId) })}
         </p>
+      )}
+      {isSettling(data) && (
+        <p className="ranks-page__share-stale">{t("pages.ranks.distribution.settling")}</p>
       )}
       <ol className="ranks-page__share-list">
         {ROWS.map((key) => {

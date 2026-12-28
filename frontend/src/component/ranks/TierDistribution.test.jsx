@@ -261,6 +261,43 @@ test("does not caveat the season being played right now", async () => {
   expect(container.querySelector(".ranks-page__share-stale")).toBeNull();
 });
 
+// A true measurement that reads wrong: on day three of Season 44 the page said
+// Platinum was 7% of players, and it settled near 27%.
+test("says a young season is still settling, and stops saying it after four weeks", async () => {
+  const note = en.pages.ranks.distribution.settling;
+
+  const young = show({ ...SAMPLE, current: true, seasonDay: 5 });
+  await waitFor(() => expect(rows(young.container).length).toBeGreaterThan(0));
+  expect(young.container.textContent).toContain(note);
+  young.unmount();
+
+  const settled = show({ ...SAMPLE, current: true, seasonDay: 40 });
+  await waitFor(() => expect(rows(settled.container).length).toBeGreaterThan(0));
+  expect(settled.container.textContent).not.toContain(note);
+});
+
+test("a reading without the season's age still draws the table", async () => {
+  const { container } = show(SAMPLE);
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+  expect(container.textContent).not.toContain(en.pages.ranks.distribution.settling);
+  expect(container.textContent).toContain("31.1%");
+});
+
+test("the season on show while a new one gathers is not called young", async () => {
+  const next = {
+    ...SAMPLE,
+    seasonId: "division.bro.official.pc-2018-43",
+    current: true,
+    seasonDay: 1,
+    windows: 1,
+  };
+  const { container } = render(
+    <TierDistribution t={t} load={async () => ({ status: 200, data: next })} snapshot={{ ...SAMPLE, seasonDay: 20 }} />
+  );
+  await screen.findByText(/just started/i);
+  expect(container.textContent).not.toContain(en.pages.ranks.distribution.settling);
+});
+
 // An older deploy of the API does not send the flag at all. Silence must not
 // be read as "this season is over".
 test("treats a missing flag as the current season", async () => {

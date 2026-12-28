@@ -212,6 +212,7 @@ jobs:
           {
             seasonId: .data.seasonId,
             current: .data.current,
+            seasonDay: .data.seasonDay,
             shard: .data.shard,
             days: .data.days,
             accounts: .data.accounts,

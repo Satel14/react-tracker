@@ -7,7 +7,7 @@ const {
 } = require("../modules/tierCensus/pgStore");
 const { getCurrentSeasonId, getSeasonCatalog } = require("../modules/getSeasonCatalog");
 const {
-  seasonForWindow, previousSeasonId, seasonStartDate, seasonEndDate,
+  seasonForWindow, seasonDay, previousSeasonId, seasonStartDate, seasonEndDate,
 } = require("../modules/tierCensus/seasonWindow");
 const { estimateIcc, PER_MATCH } = require("../modules/tierCensus/sampling");
 const { tierShare, rpThresholds } = require("../modules/tierCensus/stats");
@@ -26,12 +26,11 @@ const RUN_DEADLINE_MS = 80 * 60_000;
 // carries a useful one.
 const DEFAULT_DAYS = 7;
 
-// Ranked resets roughly every three months, and for the first days after one
-// the current season's rows say only that almost nobody has placed yet. That is
-// a true measurement of a transient state and a misleading answer to "where do
-// players sit", so the finished season stands until the new one has three days
-// behind it -- by which point placement has largely settled and the pooled
-// interval means something.
+// For the first days after a reset the rows say only that almost nobody has
+// placed yet, so the finished season stands until the new one has three days
+// behind it. Three days end the noise of a single day, not the climb back: in
+// Seasons 43 and 44 that took four to seven weeks, which is what seasonDay lets
+// the page say.
 const MIN_WINDOWS = 3;
 
 // The collector runs once a day, and until 2026-09-10 this endpoint read the raw
@@ -123,6 +122,16 @@ const createCensusController = ({
     }
     return { season: FALLBACK_SEASON, guessed: true };
   };
+
+  const seasonBefore = async () => {
+    try {
+      return await previousSeason();
+    } catch (error) {
+      console.log(`[census] could not resolve the previous season: ${error.message}`);
+      return null;
+    }
+  };
+
   // Which season a given sample day should be measured against, decided once
   // per run. The collector cannot decide it: PUBG names the window, and it
   // only does that once the run's first call has already been spent.
@@ -131,13 +140,7 @@ const createCensusController = ({
     // a day the rule below declines to attribute gets backfilled by hand.
     if (process.env.PUBG_CENSUS_SEASON) return () => season;
 
-    let previous = null;
-    try {
-      previous = await previousSeason();
-    } catch (error) {
-      console.log(`[census] could not resolve the previous season: ${error.message}`);
-    }
-
+    const previous = await seasonBefore();
     const startDate = startDateOf(season);
     const previousEndDate = previous ? endDateOf(previous) : null;
     const endDate = guessed ? endDateOf(season) : null;
@@ -301,6 +304,16 @@ const createCensusController = ({
       })
       .sort((a, b) => b.count - a.count);
 
+    // The age at the newest sample, not today's: one that grew by itself would
+    // have the nightly job commit an unchanged reading every day.
+    const startDate = startDateOf(season);
+    const before = !startDate && season === currentSeasonId ? await seasonBefore() : null;
+    const age = seasonDay({
+      windowDate: coverage.lastDate,
+      startDate,
+      previousEndDate: before ? endDateOf(before) : null,
+    });
+
     const body = {
       status: 200,
       data: {
@@ -309,6 +322,7 @@ const createCensusController = ({
         // page is showing a finished season while the new one fills up, and
         // it has to say so rather than pass it off as current.
         current: season === currentSeasonId,
+        seasonDay: age,
         shard: SHARD,
         days,
         // Everything the page needs to show its working rather than just a

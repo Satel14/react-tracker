@@ -770,6 +770,7 @@
         "loading": "Reading the latest sample…",
         "unavailable": "The sample is not reachable right now. The rest of this page is unaffected.",
         "finished": "Season {season} has ended. These are its final numbers — collection for the new season is under way, and the page switches over once it has enough days behind it.",
+        "settling": "This season is still young. Players are climbing back after the reset, so the top tiers look smaller here than they will in a few weeks.",
         "gathering": "Collection for Season {season} has only just started, so no tier has enough observations to publish yet.",
         "seeRankPoints": "What a rank point total is worth, at nine cuts of the ladder",
         "seeRankedLobbies": "Who actually shares a ranked lobby with each tier"

@@ -6,6 +6,7 @@ const SNAPSHOT = {
   current: true,
   shard: "steam",
   days: 7,
+  seasonDay: 80,
   accounts: 12509,
   matches: 845,
   windows: 7,
@@ -53,6 +54,7 @@ describe("censusJson", () => {
         "current",
         "shard",
         "days",
+        "seasonDay",
         "accounts",
         "matches",
         "windows",
@@ -75,6 +77,10 @@ describe("censusJson", () => {
     expect(parsed.method).toMatch(/rpPercentiles/);
     expect(parsed.method).toMatch(/index 0.{0,20}top of the ladder/i);
   });
+});
+
+it("documents what seasonDay counts", () => {
+  expect(JSON.parse(censusJson(SNAPSHOT)).method).toMatch(/seasonDay/);
 });
 
 describe("censusCsv", () => {
