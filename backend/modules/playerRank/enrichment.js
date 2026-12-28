@@ -6,6 +6,7 @@ const {
 const { isAccountIdentifier } = require("../playerIdentity");
 const { fetchTelemetryHead, findTelemetryUrl } = require("../pubgTelemetry");
 const { readRegionFromTelemetryHead } = require("../matchContext");
+const { getMapMeta } = require("../mapMeta");
 const { buildPartyOverlap } = require("./party");
 const { encodeSegment } = require("../pubgUrlSafety");
 
@@ -20,20 +21,6 @@ const PARTY_MAX_BATCHES = 2;
 // A match's region never changes, so these entries never go stale -- they only
 // need a ceiling so a long-lived process cannot grow one match at a time.
 const MATCH_REGION_CACHE_LIMIT = 500;
-
-const MAP_LABELS = {
-  Baltic_Main: "Erangel",
-  Desert_Main: "Miramar",
-  DihorOtok_Main: "Vikendi",
-  Erangel_Main: "Erangel",
-  Heaven_Main: "Haven",
-  Kiki_Main: "Deston",
-  Neon_Main: "Rondo",
-  Range_Main: "Camp Jackal",
-  Savage_Main: "Sanhok",
-  Summerland_Main: "Karakin",
-  Tiger_Main: "Taego",
-};
 
 function toNumber(value, fallback = 0) {
   const parsed = Number(value);
@@ -68,11 +55,6 @@ function formatMode(value) {
     .split("-")
     .map((part) => part.toUpperCase())
     .join(" ");
-}
-
-function formatMapName(value) {
-  const raw = normalizeString(value);
-  return MAP_LABELS[raw] || raw.replace(/_Main$/i, "") || "Unknown";
 }
 
 // Only the header numbers are real. Every metric under `stats` reads 0 on every
@@ -184,7 +166,7 @@ function mapMatch(matchPayload, accountId, playerName) {
   return {
     id: normalizeString(match.id),
     createdAt: createdAt || null,
-    mapName: formatMapName(attributes.mapName),
+    mapName: getMapMeta(normalizeString(attributes.mapName)).displayName,
     rawMapName: normalizeString(attributes.mapName),
     gameMode: normalizeString(attributes.gameMode),
     gameModeLabel: formatMode(attributes.gameMode),

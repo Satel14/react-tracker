@@ -864,3 +864,24 @@ test("an enrichment URL escapes its path segments", async () => {
     assert.ok(!url.includes("/../"), `a raw path segment reached the URL: ${url}`);
   });
 });
+
+// --- one list of map names -------------------------------------------------
+
+test("a match card names a map the way its replay does", async () => {
+  const { MAP_META } = require("../mapMeta");
+  const maps = Object.keys(MAP_META);
+  assert.ok(maps.includes("Chimera_Main"));
+
+  for (const rawMapName of maps) {
+    const service = createService(async (url) => {
+      const payload = matchWithLobby(url.split("/matches/")[1], {});
+      payload.data.attributes.mapName = rawMapName;
+      return payload;
+    });
+    const { matches } = await service.getMatchExtras({
+      shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: profileWithMatches(1).data,
+    });
+    assert.equal(matches.items[0].mapName, MAP_META[rawMapName].displayName, rawMapName);
+    assert.equal(matches.items[0].rawMapName, rawMapName);
+  }
+});
