@@ -3,4 +3,6 @@
 export const didNotAnswer = (data, part) =>
   Array.isArray(data?.unanswered) && data.unanswered.includes(part);
 
+export const gapsIn = (data) => (Array.isArray(data?.unanswered) ? data.unanswered.length : 0);
+
 export const matchesNotLoaded = (data) => Math.max(0, Number(data?.matches?.missing) || 0);

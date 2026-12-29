@@ -66,7 +66,7 @@ const PlayerPageSkeleton = ({ label, overviewTiles = 8, advancedTiles = 15, stat
         </div>
 
         <div className="player-quick">
-          {quickScope ? <p className="player-quick__scope">{quickScope}</p> : null}
+          {quickScope ? <p className="player-quick__scope" aria-hidden="true">{quickScope}</p> : null}
           <div className="player-quick-grid">
             {Array.from({ length: 5 }, (_, index) => (
               <div className="player-quick-stat" key={index}>

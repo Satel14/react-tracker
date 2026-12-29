@@ -157,6 +157,7 @@ const Bench = () => {
         <button key={name} type="button" onClick={() => navigate(`/player/steam/${name}`)}>{`go ${name}`}</button>
       ))}
       <button type="button" onClick={() => navigate(-1)}>go back</button>
+      <button type="button" onClick={() => navigate("/help")}>leave</button>
     </>
   );
 };

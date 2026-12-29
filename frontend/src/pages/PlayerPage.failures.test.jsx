@@ -5,7 +5,7 @@ import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import openNotification from "../component/Notification";
 import {
-  S43, browserStubs, comeBackAfter, found, gate, goTo, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
+  S43, S44, browserStubs, comeBackAfter, found, gate, goTo, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
 } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -199,6 +199,40 @@ test("a past season that is not updated is not said to be closed", async () => {
   await waitFor(() => expect(openNotification).toHaveBeenCalledWith(
     "error", en.pages.player.refresh.failed, texts.network.description
   ));
+});
+
+test("a refresh nobody asked for does not trade a known rank for an unknown one", async () => {
+  const withoutRank = { unanswered: ["ranked"], season: seasonOf(S44, { rankedInfo: null }) };
+  const api = stubApi();
+  await openProfile();
+  api.answers.rank = () => found(profileOf("PlayerA", withoutRank));
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("rank")).toHaveLength(2));
+  await settle();
+  expect(screen.getAllByText("Gold 3").length).toBeGreaterThan(0);
+  expect(screen.queryByText(en.pages.player.unanswered.rank)).not.toBeInTheDocument();
+
+  // Asked for, it is shown with what it lacks; the next refresh may fill it in.
+  pressUpdate();
+  expect((await screen.findAllByText(en.pages.player.unanswered.rank)).length).toBeGreaterThan(0);
+  api.answers.rank = () => found(profileOf("PlayerA"));
+  comeBackAfter(clock, 61_000);
+  expect((await screen.findAllByText("Gold 3")).length).toBeGreaterThan(0);
+});
+
+test("an Update that fails after the visitor has left says nothing on the next page", async () => {
+  const api = stubApi();
+  await openProfile("/player/steam/PlayerB");
+  goTo("PlayerA");
+  await screen.findByText("PlayerA");
+  const update = gate();
+  api.answers.rank = () => update.promise;
+  pressUpdate();
+  fireEvent.click(screen.getByRole("button", { name: "leave" }));
+  expect(await screen.findByText("another page")).toBeInTheDocument();
+  update.fail(new TypeError("Failed to fetch"));
+  await settle();
+  expect(openNotification).not.toHaveBeenCalled();
 });
 
 test("a refresh that works puts the new numbers on the page", async () => {

@@ -55,6 +55,12 @@ describe("PlayerPageSkeleton", () => {
     expect(renderSkeleton().container.querySelector(".player-rank-standing")).toBeNull();
   });
 
+  it("repeats the line above the quick stats without reading it out", () => {
+    const { container } = renderSkeleton({ quickScope: "Normal matches, all seasons." });
+    expect(container.querySelector(".player-quick .player-quick__scope")).toHaveTextContent("Normal matches, all seasons.");
+    expect(container.querySelector(".player-quick__scope")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("reserves the tab bar that sits between the hero card and the first stat card", () => {
     const { container } = renderSkeleton();
     expect(container.querySelector(".player-tabs--loading")).not.toBeNull();

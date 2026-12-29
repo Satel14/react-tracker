@@ -26,7 +26,7 @@ import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from 
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
-import { didNotAnswer, matchesNotLoaded } from "../helpers/profileGaps";
+import { didNotAnswer, gapsIn, matchesNotLoaded } from "../helpers/profileGaps";
 import { getCurrentLocale } from "../helpers/locale";
 import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
@@ -525,6 +525,7 @@ const PlayerPage = ({ t }) => {
   // neither may restart the lookup by changing.
   const shownRef = useRef(null);
   shownRef.current = data;
+  useEffect(() => () => { shownRef.current = null; }, []);
   const tRef = useRef(t);
   tRef.current = t;
 
@@ -559,14 +560,16 @@ const PlayerPage = ({ t }) => {
     if (track) {
       trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
     }
+    const shown = shownRef.current;
     if (payload) {
+      // Nobody asked for a silent refresh, so it may not take a part away.
+      if (silent && gapsIn(payload) > gapsIn(shown)) return;
       setData((previous) => keepProfileExtras(previous, payload));
       setError(null);
       return;
     }
 
     if (silent) return;
-    const shown = shownRef.current;
     if (!shown) {
       setError(failure);
       return;
