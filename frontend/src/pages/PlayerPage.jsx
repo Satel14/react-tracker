@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
 import { Button, Spin, Tabs, Select, Tooltip } from "antd";
-import { translate } from "react-switch-lang";
+import { getLanguage, translate } from "react-switch-lang";
 import {
   SyncOutlined,
   HeartOutlined,
@@ -1716,7 +1716,8 @@ const PlayerPage = ({ t }) => {
           icon={<VideoCameraOutlined />}
           size="small"
           onClick={async () => {
-            const url = `${window.location.origin}/overlay/${platform}/${encodeURIComponent(gameId)}`;
+            const language = getLanguage() === "ua" ? "?lang=ua" : "";
+            const url = `${window.location.origin}/overlay/${platform}/${encodeURIComponent(gameId)}${language}`;
             try {
               await navigator.clipboard.writeText(url);
               openNotification("success", t("pages.overlay.copyTitle"), url);

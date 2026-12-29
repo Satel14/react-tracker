@@ -40,11 +40,6 @@ const REVIEWED = [
     why: 'Held from translationFor(pathname, key), which returns either null or a `path` string read straight out of the ROUTE_META table in helpers/routeMeta.js -- every one of them a literal written in that file. The call site navigates only when it is not null, and nothing user-supplied reaches it.',
   },
   {
-    file: "pages/Main.jsx",
-    target: "url",
-    why: 'Both branches are "/player/" + platform + "/" + name; the search box only ever fills the last segment.',
-  },
-  {
     file: "pages/PlayerPage.jsx",
     target: "to",
     why: 'Held from profilePath() or profilePathByName(), both of which return either null or `/player/${shard}/...`, and the link renders only when it is not null.',
