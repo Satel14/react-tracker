@@ -1,6 +1,6 @@
 import { classifyPlayerError } from "./playerError";
 
-const KINDS = ["not_found", "rate_limit", "busy", "unavailable", "network"];
+const KINDS = ["not_found", "rate_limit", "busy", "daily_limit", "unavailable", "network"];
 
 // Which text under pages.match.failure explains why an answer did not come;
 // null when none fits. Takes a body without data or a thrown Error.

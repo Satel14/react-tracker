@@ -13,7 +13,6 @@ vi.mock("../api/player", () => ({
   getPlayerData: (...args) => getPlayerData(...args),
   getPlayerReports: () => Promise.resolve({ data: { summary: {}, encounters: [] } }),
   getPlayerExtras: () => Promise.resolve({ data: null }),
-  prefetchMatchReplay: () => Promise.resolve({ data: {} }),
   locatePlayer: (...args) => locatePlayer(...args),
 }));
 

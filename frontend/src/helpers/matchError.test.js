@@ -12,6 +12,7 @@ describe("matchFailureKind", () => {
     ["rate_limited", "rate_limit"],
     ["unavailable", "unavailable"],
     ["busy", "busy"],
+    ["daily_limit", "daily_limit"],
   ])("reads the code %s the server sends", (code, kind) => {
     expect(matchFailureKind({ status: 200, message: "anything", code })).toBe(kind);
   });
@@ -49,7 +50,7 @@ describe("matchFailureKind", () => {
 it("has a text for every kind in both languages", () => {
   for (const dictionary of [en, ua]) {
     expect(Object.keys(dictionary.pages.match.failure).sort()).toEqual(
-      ["busy", "network", "no_replay", "not_found", "rate_limit", "unavailable"]
+      ["busy", "daily_limit", "network", "no_replay", "not_found", "rate_limit", "unavailable"]
     );
   }
 });

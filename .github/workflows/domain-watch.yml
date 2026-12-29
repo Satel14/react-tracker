@@ -1,0 +1,46 @@
+name: Domain watch
+
+# When the name runs out, the site and the API go dark together, and the
+# registrar's reminder is one mail among many. This asks the registry of .top
+# itself, so it keeps working after a move to another registrar.
+#
+# A failed run is what sends the mail. Once a week, so that it stays a reminder.
+
+on:
+  schedule:
+    - cron: "20 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the registry when the domain runs out
+        run: |
+          set -u
+
+          # The address comes from IANA's list, https://data.iana.org/rdap/dns.json
+          ends=""
+          for attempt in 1 2 3; do
+            answer=$(curl -fsS -m 60 "https://rdap.zdnsgtld.com/top/domain/pubgtracker.top" || echo "")
+            ends=$(printf '%s' "$answer" | jq -r '[.events[] | select(.eventAction == "expiration") | .eventDate][0] // ""' 2>/dev/null || echo "")
+            if [ -n "$ends" ]; then break; fi
+            echo "attempt $attempt: no date in the answer"
+            if [ "$attempt" -lt 3 ]; then sleep 60; fi
+          done
+
+          # Silence says nothing about the domain. The next week asks again.
+          if [ -z "$ends" ]; then
+            echo "::warning::the registry did not say when pubgtracker.top runs out. If this repeats, its address has changed: see IANA's list."
+            exit 0
+          fi
+
+          days=$(( ($(date -u -d "$ends" +%s) - $(date -u +%s)) / 86400 ))
+          echo "pubgtracker.top is paid until ${ends%T*}, $days day(s) from now."
+          if [ "$days" -lt 35 ]; then
+            echo "::error::pubgtracker.top runs out on ${ends%T*}, in $days day(s). Renew it or finish its transfer: after that day neither the site nor the API can be reached."
+            exit 1
+          fi

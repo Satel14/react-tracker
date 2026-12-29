@@ -3,7 +3,7 @@ import { matchFailureKind } from "../../helpers/matchError";
 import RetryAlert from "../RetryAlert";
 
 // Asking again cannot bring these.
-const FINAL = ["not_found", "no_replay"];
+const FINAL = ["not_found", "no_replay", "daily_limit"];
 
 const MatchFailure = ({ failure, fallback, onRetry, t }) => {
   const kind = matchFailureKind(failure);

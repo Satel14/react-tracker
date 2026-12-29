@@ -4,6 +4,7 @@ const BY_ANSWER = {
   rate_limited: "rate_limit",
   unavailable: "unavailable",
   busy: "busy",
+  daily_limit: "daily_limit",
   error: "generic",
 };
 

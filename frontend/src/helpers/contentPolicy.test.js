@@ -74,7 +74,8 @@ describe("the content policy", () => {
       "img-src": ["'self'", "data:", "blob:", "https://*.steamstatic.com", "https://*.google-analytics.com", "https://www.googletagmanager.com"],
       "connect-src": [
         "'self'", "https://*.google-analytics.com", "https://*.analytics.google.com",
-        "https://analytics.google.com", "https://www.googletagmanager.com", "https://cloudflareinsights.com",
+        "https://analytics.google.com", "https://www.google.com/g/collect", "https://www.googletagmanager.com",
+        "https://cloudflareinsights.com",
       ],
       "manifest-src": ["'self'"],
     };

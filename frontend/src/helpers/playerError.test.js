@@ -43,6 +43,7 @@ test("the code in an answer decides, whatever its message says", () => {
     ["rate_limited", "rate_limit"],
     ["unavailable", "unavailable"],
     ["busy", "busy"],
+    ["daily_limit", "daily_limit"],
     ["error", "generic"],
   ];
   for (const [code, expected] of cases) {
@@ -89,7 +90,7 @@ test("a refused request is told by its status when it names no code", () => {
 });
 
 test("every code has its texts in both languages", () => {
-  for (const code of ["not_found", "rate_limit", "private", "network", "unavailable", "busy", "generic"]) {
+  for (const code of ["not_found", "rate_limit", "private", "network", "unavailable", "busy", "daily_limit", "generic"]) {
     for (const [language, dictionary] of [["en", en], ["ua", ua]]) {
       for (const part of ["title", "description", "tips"]) {
         expect(dictionary.pages.playerError[code]?.[part], `${language} ${code}.${part}`).toEqual(expect.any(String));
@@ -99,7 +100,7 @@ test("every code has its texts in both languages", () => {
 });
 
 test("the texts of a failure are written for a player, not for a programmer", () => {
-  for (const code of ["not_found", "rate_limit", "private", "network", "unavailable", "busy", "generic"]) {
+  for (const code of ["not_found", "rate_limit", "private", "network", "unavailable", "busy", "daily_limit", "generic"]) {
     const texts = [en, ua].flatMap((dictionary) => Object.values(dictionary.pages.playerError[code] || {})).join(" ");
     expect(texts, code).not.toMatch(/\bAPI\b|cache|backend|кеш|бекенд/i);
   }

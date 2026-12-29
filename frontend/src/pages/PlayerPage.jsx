@@ -770,7 +770,7 @@ const PlayerPage = ({ t }) => {
     const code = error?.code || "generic";
     const errorIcon =
       code === "not_found" ? <UserOutlined /> :
-      code === "rate_limit" || code === "busy" ? <ClockCircleOutlined /> :
+      code === "rate_limit" || code === "busy" || code === "daily_limit" ? <ClockCircleOutlined /> :
       code === "private" || code === "network" || code === "unavailable" ? <WarningOutlined /> :
       <QuestionCircleOutlined />;
 

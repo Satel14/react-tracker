@@ -9,13 +9,11 @@ import PlayerPage from "./PlayerPage";
 const getPlayerData = vi.fn();
 const getPlayerReports = vi.fn();
 const getPlayerExtras = vi.fn();
-const prefetchMatchReplay = vi.fn();
 
 vi.mock("../api/player", () => ({
   getPlayerData: (...args) => getPlayerData(...args),
   getPlayerReports: (...args) => getPlayerReports(...args),
   getPlayerExtras: (...args) => getPlayerExtras(...args),
-  prefetchMatchReplay: (...args) => prefetchMatchReplay(...args),
 }));
 
 vi.mock("../cookie/store", () => ({
@@ -39,10 +37,8 @@ beforeEach(() => {
   getPlayerData.mockReset();
   getPlayerReports.mockReset();
   getPlayerExtras.mockReset();
-  prefetchMatchReplay.mockReset();
   getPlayerReports.mockResolvedValue({ data: { summary: {}, encounters: [] } });
   getPlayerExtras.mockResolvedValue({ data: null });
-  prefetchMatchReplay.mockResolvedValue({ data: {} });
   nowSpy = vi.spyOn(Date, "now").mockReturnValue(T0);
   window.matchMedia = window.matchMedia || ((query) => ({
     matches: false, media: query, onchange: null,

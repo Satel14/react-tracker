@@ -70,12 +70,12 @@ test("is written in Ukrainian as well", () => {
     "Оновлено щойно. Нові числа — через 30 хвилин."
   );
   expect(line({ asOf: NOW - 35 * MINUTE, nextUpdateAt: NOW - 1 }, "ua")).toBe(
-    "Оновлено 35 хвилин тому. Натисніть «Оновити», щоб отримати нові числа."
+    "Оновлено 35 хвилин тому. Натисни «Оновити», щоб отримати нові числа."
   );
   const older = { asOf: NOW - 40 * MINUTE, stale: true };
   const sentence = "Це давніші числа, оновлені 40 хвилин тому: щойно PUBG не відповів.";
-  expect(line({ ...older, nextUpdateAt: NOW + 2 * MINUTE }, "ua")).toBe(`${sentence} Спробуйте ще раз через 2 хвилини.`);
-  expect(line({ ...older, nextUpdateAt: NOW - 1000 }, "ua")).toBe(`${sentence} Натисніть «Оновити», щоб спробувати ще раз.`);
+  expect(line({ ...older, nextUpdateAt: NOW + 2 * MINUTE }, "ua")).toBe(`${sentence} Спробуй ще раз через 2 хвилини.`);
+  expect(line({ ...older, nextUpdateAt: NOW - 1000 }, "ua")).toBe(`${sentence} Натисни «Оновити», щоб спробувати ще раз.`);
 });
 
 test("the words follow the clock while the page stays open", () => {

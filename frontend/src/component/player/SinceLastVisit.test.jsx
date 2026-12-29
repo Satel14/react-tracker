@@ -142,6 +142,6 @@ test("renders in Ukrainian with Ukrainian plurals", () => {
   show(payload()).unmount();
   show(payload({ matches: 105, wins: 7, kills: 101, rp: 2450 }), { at: T0 + 3 * DAY, language: "ua" });
   expect(screen.getByRole("status")).toHaveTextContent(
-    "З вашого минулого перегляду 3 дні тому: RP більше на 50 · 5 матчів · 2 перемоги · 21 кіл"
+    "З твого минулого перегляду 3 дні тому: RP більше на 50 · 5 матчів · 2 перемоги · 21 кіл"
   );
 });

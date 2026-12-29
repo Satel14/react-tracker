@@ -455,6 +455,11 @@
         "description": "Too many matches are being prepared at once. Try again in a minute.",
         "tips": "Try again in a minute."
       },
+      "daily_limit": {
+        "title": "Today's limit is used up",
+        "description": "This site may send only so much data a day, and today's share is gone. Come back tomorrow.",
+        "tips": "Nothing is lost: everything opens again within a day."
+      },
       "generic": {
         "title": "Could not load player",
         "description": "Something went wrong while loading the profile. Try again in a moment.",
@@ -622,6 +627,7 @@
         "no_replay": "There is no replay for this map.",
         "rate_limit": "Too many requests right now. Try again in a minute.",
         "busy": "Matches are taking longer than usual to prepare. Try again in a minute.",
+        "daily_limit": "This site may send only so much data a day, and today's share is gone. Come back tomorrow.",
         "unavailable": "PUBG is not answering right now. Try again a little later.",
         "network": "The site did not answer. Check your internet and try again."
       },
