@@ -148,6 +148,29 @@ test("never requests reports with the previous player's identity after navigatin
   expect(callsAfterNavigation).toEqual([["account.PlayerB", "PlayerB"]]);
 });
 
+test("the clips of one player never stand on the next one's page", async () => {
+  const next = deferred();
+  getPlayerData.mockImplementation((_platform, gameId) => Promise.resolve(rankPayload(gameId)));
+  getPlayerReports.mockImplementation((_accountId, playerName) =>
+    playerName === "PlayerA" ? Promise.resolve(reportsPayload("AlphaKiller")) : next.promise
+  );
+
+  renderAt();
+  await screen.findByText("PlayerA");
+  openReportsTab();
+  await screen.findByText("AlphaKiller");
+
+  fireEvent.click(screen.getByTestId("go-b"));
+  await screen.findByText("PlayerB");
+  openReportsTab();
+  await waitFor(() => expect(getPlayerReports).toHaveBeenLastCalledWith("account.PlayerB", "PlayerB"));
+  expect(screen.queryByText("AlphaKiller")).not.toBeInTheDocument();
+
+  next.reject(new Error("no clips today"));
+  expect(await screen.findByText(en.pages.player.reports.fetchError)).toBeInTheDocument();
+  expect(screen.queryByText("AlphaKiller")).not.toBeInTheDocument();
+});
+
 test("ignores a late reports response for the previous player", async () => {
   const stale = deferred();
   getPlayerData.mockImplementation((_platform, gameId) => Promise.resolve(rankPayload(gameId)));

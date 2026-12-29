@@ -439,7 +439,7 @@ function reportsReducer(state, action) {
     case "reset": return INITIAL_REPORTS;
     case "again": return { ...state, status: "idle" };
     case "loading": return { ...state, status: "loading" };
-    case "loaded": return { ...state, status: action.data ? "ready" : "failed", data: action.data };
+    case "loaded": return { ...state, status: action.data ? "ready" : "failed", data: action.data || state.data };
     case "setFilter": return { ...state, filter: action.filter };
     default: return state;
   }
@@ -1587,7 +1587,16 @@ const PlayerPage = ({ t }) => {
     reportsFilter === "all" ? reportItems : reportItems.filter((item) => item.type === reportsFilter);
 
   const renderReportsCard = () => {
-    if (reportsStatus === "idle" || reportsStatus === "loading") {
+    // Clips that are here stay, whatever becomes of the request for newer ones.
+    if (!reportItems.length) {
+      if (reportsStatus === "ready") {
+        return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.empty.reports"));
+      }
+      if (reportsStatus === "failed") {
+        return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.reports.fetchError"), {
+          action: <Button size="small" onClick={() => reportsDispatch({ type: "again" })}>{t("pages.playerError.retry")}</Button>,
+        });
+      }
       return (
         <section className="player-card player-card--empty">
           <div className="player-empty">
@@ -1595,16 +1604,6 @@ const PlayerPage = ({ t }) => {
           </div>
         </section>
       );
-    }
-
-    if (reportsStatus === "failed") {
-      return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.reports.fetchError"), {
-        action: <Button size="small" onClick={() => reportsDispatch({ type: "again" })}>{t("pages.playerError.retry")}</Button>,
-      });
-    }
-
-    if (!reportItems.length) {
-      return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.empty.reports"));
     }
 
     return (
@@ -1621,6 +1620,7 @@ const PlayerPage = ({ t }) => {
             />
           </div>
         </div>
+        {reportsStatus === "failed" ? <p className="player-card__note">{t("pages.player.reports.notUpdated")}</p> : null}
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
