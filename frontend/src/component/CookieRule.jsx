@@ -13,7 +13,7 @@ const CookieRule = ({ t }) => {
   useEffect(() => {
     whenKnown(() => {
       applyChoice();
-      // Some browsers know it only now. A question opened from the footer meanwhile stays.
+      // Open already, unless the edge had to be asked. One opened from the footer meanwhile stays.
       if (hasToAsk()) setBanner((now) => (now.isOpen ? now : { isOpen: true, opener: null }));
     });
     const onOpened = () => setBanner({ isOpen: true, opener: document.activeElement });
