@@ -44,7 +44,7 @@ jobs:
       API: https://api.pubgtracker.top
       SNAPSHOT: frontend/src/data/tierCensus.json
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Ask the API to collect the oldest missing day
         id: census
@@ -181,7 +181,7 @@ jobs:
           echo "$WINDOW: $lobbies lobbies"
           echo "file=$file" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.export.outputs.file != ''
         continue-on-error: true
         with:
@@ -493,12 +493,12 @@ jobs:
     steps:
       # The branch rather than the commit this run started from, which is the one
       # before the snapshot.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
