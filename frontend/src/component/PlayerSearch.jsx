@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import { EnterOutlined, LoadingOutlined } from "@ant-design/icons";
 import { Input } from "antd";
 import { useNavigate } from "react-router-dom";
@@ -50,8 +50,11 @@ const PlayerSearch = ({ t }) => {
   const navigate = useNavigate();
   const [platform, setPlatform] = useState("steam");
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
+  const [isReading, setIsReading] = useState(false);
+  // From the search until the profile is there or the visitor has turned back.
+  const [isOpening, startOpening] = useTransition();
+  const busy = isReading || isOpening;
   // The Steam link being read. An edit or leaving the page clears it, and an
   // answer about a link that is no longer here is dropped.
   const pendingLink = useRef(null);
@@ -60,16 +63,16 @@ const PlayerSearch = ({ t }) => {
 
   const startOver = () => {
     pendingLink.current = null;
-    setBusy(false);
+    setIsReading(false);
     setProblem(null);
   };
 
   const open = (name) => {
     const player = `${platform}/${encodeURIComponent(name)}`;
-    setBusy(true);
     // The address changes before the profile's code has arrived, and this page
     // stays on screen in between.
-    if (window.location.pathname !== `/player/${player}`) navigate(`/player/${player}`);
+    if (window.location.pathname === `/player/${player}`) return;
+    startOpening(() => navigate(`/player/${player}`));
   };
 
   const search = async () => {
@@ -81,19 +84,18 @@ const PlayerSearch = ({ t }) => {
       return;
     }
 
-    const asked = {};
+    const asked = { pathname: window.location.pathname };
     pendingLink.current = asked;
     setProblem(null);
-    setBusy(true);
+    setIsReading(true);
     const target = await readSteamLink(query);
     if (pendingLink.current !== asked) return;
     pendingLink.current = null;
+    setIsReading(false);
+    setProblem(target.problem || null);
 
-    if (target.problem) {
-      setBusy(false);
-      setProblem(target.problem);
-      return;
-    }
+    // The visitor may have chosen another page, whose code is still loading.
+    if (target.problem || window.location.pathname !== asked.pathname) return;
     open(target.name);
     openNotification(
       "info",

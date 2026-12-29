@@ -70,35 +70,78 @@ const pressEnter = (node = box()) => {
   fireEvent.keyUp(node, ENTER);
 };
 
-// In the browser the router keeps the old page on screen until the code of the
-// new one is there, so the box can still take an Enter after the address moved.
-test("one search is one step in the history while the profile's code is loading", async () => {
-  const Slow = lazy(() => new Promise(() => {}));
-  window.history.pushState({}, "", "/");
-  const before = window.history.length;
-  render(
-    <BrowserRouter>
-      <Suspense fallback={null}>
-        <Routes>
-          <Route path="/" element={<Main />} />
-          <Route path="/player/:platform/:gameId" element={<Slow />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>,
-  );
-  type("Neo#1");
-  pressEnter();
-  await act(async () => {});
-  pressEnter();
-  pressEnter();
-  expect(window.location.pathname).toBe("/player/steam/Neo%231");
-  expect(window.history.length).toBe(before + 1);
-  window.history.pushState({}, "", "/");
-});
-
 const LINK = "https://steamcommunity.com/id/kolya_ua";
 const NUMBER = "76561198000000001";
 const settle = () => act(async () => { await Promise.resolve(); });
+const isBusy = () => screen.getByRole("button", { name: en.other.words.viewStats }).getAttribute("aria-busy") === "true";
+const askSlowly = () => {
+  let answer;
+  getPlayerSteamName.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  return () => act(async () => { answer({ status: 200, data: "kolya_ua" }); });
+};
+
+// Until the code of the new page is there React keeps the old one, on screen or
+// hidden as the router is set, so the box lives on after the address moved.
+describe.each([
+  ["pages change in a transition", undefined],
+  ["pages change at once", false],
+])("while the code of the next page is loading, %s", (_name, useTransitions) => {
+  const Slow = lazy(() => new Promise(() => {}));
+
+  beforeEach(() => {
+    window.history.pushState({}, "", "/");
+    render(
+      <BrowserRouter useTransitions={useTransitions}>
+        <Link to="/">home</Link>
+        <Link to="/leaderboards">to the leaderboards</Link>
+        <Suspense fallback={null}>
+          <Routes>
+            <Route path="/" element={<Main />} />
+            <Route path="*" element={<Slow />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>,
+    );
+  });
+  afterEach(() => window.history.pushState({}, "", "/"));
+
+  test("one search is one step in the history", async () => {
+    const before = window.history.length;
+    type("Neo#1");
+    pressEnter();
+    await settle();
+    pressEnter();
+    pressEnter();
+    expect(window.location.pathname).toBe("/player/steam/Neo%231");
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  test.each([
+    ["Back", () => new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+      window.history.back();
+    })],
+    ["the logo", async () => { fireEvent.click(screen.getByText("home")); }],
+  ])("the button stops waiting for a profile the visitor gave up with %s", async (_way, giveUp) => {
+    type("Neo");
+    pressEnter();
+    await settle();
+    expect(isBusy()).toBe(true);
+    await act(giveUp);
+    expect(window.location.pathname).toBe("/");
+    expect(isBusy()).toBe(false);
+  });
+
+  test("a Steam link does not pull the visitor back from the page they chose", async () => {
+    const answer = askSlowly();
+    type(LINK);
+    pressEnter();
+    fireEvent.click(screen.getByText("to the leaderboards"));
+    await answer();
+    expect(window.location.pathname).toBe("/leaderboards");
+    expect(openNotification).not.toHaveBeenCalled();
+  });
+});
 
 const PAGES = [["the home page", "/", Main], ["the player page", "/player", Player]];
 
@@ -172,6 +215,7 @@ describe.each(PAGES)("a Steam link pasted on %s", (_name, path, Page) => {
     expect(place()).toBe(path);
     expect(screen.getByRole("alert")).toHaveTextContent(en.pages.playerError.elsewhere.steamId);
     expect(box()).toHaveValue(`https://steamcommunity.com/profiles/${NUMBER}`);
+    expect(isBusy()).toBe(false);
   });
 
   test("with no profile behind it says so", async () => {
@@ -212,12 +256,11 @@ describe.each(PAGES)("a Steam link pasted on %s", (_name, path, Page) => {
   });
 
   test("does not move a visitor who has already left", async () => {
-    let answer;
-    getPlayerSteamName.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const answer = askSlowly();
     renderAt(path, Page);
     await search(LINK);
     fireEvent.click(screen.getByText("to help"));
-    await act(async () => { answer({ status: 200, data: "kolya_ua" }); });
+    await answer();
     expect(place()).toBe("/help");
     expect(openNotification).not.toHaveBeenCalled();
   });
