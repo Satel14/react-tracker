@@ -91,6 +91,8 @@ test("another site's pages cannot use the API through a visitor's browser", asyn
 
   assert.equal((await json("/api/seasons/nowhere", from("cross-site", "image"))).status, 403);
   assert.equal((await json("/api/seasons/nowhere", from("cross-site", "empty"))).status, 403);
+  const ahead = { headers: { "Sec-Fetch-Site": "none", "Sec-Fetch-Dest": "document", "Sec-Purpose": "prefetch" } };
+  assert.equal((await json("/api/seasons/nowhere", ahead)).status, 403, "fetched ahead on a foreign page's word");
 
   assert.equal((await json("/api/census/distribution", from("same-site", "empty"))).status, 200, "the site itself");
   assert.equal((await json("/api/census/distribution", from("none", "document"))).status, 200, "a typed address");
@@ -128,6 +130,27 @@ test("/healthz counts what leaves, and boards and files apart", async () => {
   assert.equal(pages.heavyKb, before.heavyKb);
   for (let i = 0; i < 12; i += 1) await json("/api/leaderboard/nowhere/squad");
   assert.ok((await egress()).heavyKb > pages.heavyKb);
+});
+
+// The daily allowance is reckoned in compressed bytes, a twelfth of a replay.
+// This one is too short to be worth it, and still says that it could have been.
+test("answers leave compressed", async () => {
+  assert.match((await json("/healthz")).headers.get("vary"), /accept-encoding/i);
+});
+
+test("a loop gets empty answers on every address, and only the one who runs it", async () => {
+  const ask = (url, visitor) => fetch(base + url, { headers: visitor ? { "cf-connecting-ip": visitor } : {} });
+  const counted = (await json("/healthz")).body.egress.totalKb;
+  for (let i = 0; i < 170; i += 1) await (await ask(i % 2 ? "/healthz" : "/nothing", "203.0.113.77")).arrayBuffer();
+  const refused = await ask("/healthz", "203.0.113.77");
+  assert.equal(refused.status, 429);
+  assert.equal(await refused.text(), "");
+  assert.equal(refused.headers.get("content-security-policy"), null);
+
+  assert.equal((await ask("/healthz", "203.0.113.78")).status, 200);
+  const healthz = await ask("/healthz");
+  assert.equal(healthz.status, 200, "the host's own check");
+  assert.ok((await healthz.json()).egress.totalKb > counted + 50, "these addresses count towards the day as well");
 });
 
 test("security headers and the origin list are in force", async () => {
