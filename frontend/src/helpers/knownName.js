@@ -13,5 +13,6 @@ export const withKnownName = (payload, platform, shown = null) => {
     before?.platformUserId === info.platformUserId ? before.platformUserHandle : null,
     savedNickname(platform, info.platformUserId),
   ].find((known) => known && !isAccountIdentifier(known));
-  return name ? { ...payload, platformInfo: { ...info, platformUserHandle: name } } : payload;
+  // The picture in the answer is made of the letters of the id.
+  return name ? { ...payload, platformInfo: { ...info, platformUserHandle: name, avatarUrl: null } } : payload;
 };

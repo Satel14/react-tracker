@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { getLanguage } from "react-switch-lang";
 import { getRankDistribution } from "../../api/census";
 import { RANK_LADDER } from "../../helpers/rankLadder";
+import { fixed } from "../../helpers/locale";
 import CensusChartDownload from "./CensusChartDownload";
 import { canExportCensusChart } from "../../helpers/censusChart";
 import {
@@ -38,11 +39,11 @@ const tierName = (key) => key.charAt(0).toUpperCase() + key.slice(1);
 
 // A published share that rounds to nothing was still seen, so it must not read
 // as nobody.
-const percent = (share) => (share < 0.0005 ? "<0.1%" : `${(share * 100).toFixed(1)}%`);
+const percent = (share) => (share < 0.0005 ? `<${fixed(0.1, 1)}%` : `${fixed(share * 100, 1)}%`);
 
 // Half the interval's width, in percentage points -- the "give or take" a
 // reader expects, rather than two bounds they have to subtract themselves.
-const margin = ({ low, high }) => (((high - low) / 2) * 100).toFixed(1);
+const margin = ({ low, high }) => ((high - low) / 2) * 100;
 
 // Only the shard the census is drawn from has a label. A second one would be
 // copy for a measurement that does not exist -- the collector pins
@@ -208,8 +209,8 @@ const TierDistribution = ({
               {known ? (
                 <>
                   <b className="ranks-page__share-value">{percent(row.share)}</b>
-                  {margin(row) !== "0.0" && (
-                    <span className="ranks-page__share-margin">±{margin(row)}</span>
+                  {margin(row) >= 0.05 && (
+                    <span className="ranks-page__share-margin">±{fixed(margin(row), 1)}</span>
                   )}
                 </>
               ) : (

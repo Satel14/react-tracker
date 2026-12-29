@@ -54,6 +54,7 @@ test("a name PUBG did not send is the saved one, or said to be unknown, never an
   await settle();
   expect(shownName()).toBe("Neo");
   expect(document.title, "the address has only the id").toBe("Neo - PUBG stats, ranked RP and match history");
+  expect(document.querySelector('link[rel="canonical"]').href).toBe("https://www.pubgtracker.top/player/steam/Neo");
   openTab("Twitch Reports");
   await waitFor(() => expect(api.to("reports")[0].body.playerName).toBe("Neo"));
 });

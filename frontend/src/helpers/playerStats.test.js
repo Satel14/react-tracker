@@ -25,6 +25,8 @@ describe("localNumber", () => {
     expect(["2,723", "7.5%", "2.60", "1,727 km", "1,234,567.8 m", "0", "-12.5"].map(ua)).toEqual(
       ["2 723", "7,5%", "2,60", "1 727 km", "1 234 567,8 m", "0", "-12,5"],
     );
+    // Distances come without the comma.
+    expect(["2749.6 km", "14838"].map(ua)).toEqual(["2 749,6 km", "14 838"]);
     expect(["2,723", "7.5%", "2.60"].map((text) => localNumber(text, "en-US"))).toEqual(["2,723", "7.5%", "2.60"]);
   });
   it("leaves what is not a plain number alone", () => {

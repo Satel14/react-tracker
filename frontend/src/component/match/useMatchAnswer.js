@@ -14,13 +14,14 @@ export const useMatchAnswer = ({ wanted, matchKey, load }) => {
   loadRef.current = load;
 
   const ask = useCallback(() => {
+    visit.current = new AbortController();
+    const { signal } = visit.current;
     const settle = (part) => {
-      if (askedFor.current === matchKey) setAnswer({ ...NOTHING, matchKey, ...part });
+      if (!signal.aborted) setAnswer({ ...NOTHING, matchKey, ...part });
     };
     askedFor.current = matchKey;
-    visit.current = new AbortController();
     setAnswer(NOTHING);
-    loadRef.current(visit.current.signal).then(
+    loadRef.current(signal).then(
       (response) => settle(response?.data ? { data: response.data } : { failure: response || {} }),
       (error) => settle({ failure: error })
     );

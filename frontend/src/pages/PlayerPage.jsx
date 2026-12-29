@@ -27,7 +27,7 @@ import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } fr
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
 import { didNotAnswer, matchesNotLoaded, takesAway } from "../helpers/profileGaps";
-import { getCurrentLocale } from "../helpers/locale";
+import { fixed, getCurrentLocale } from "../helpers/locale";
 import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
@@ -35,7 +35,8 @@ import { resolveHistoryCandidate } from "../helpers/playerHistory";
 import { statNumber, statDisplay } from "../helpers/playerStats";
 import { withKnownName } from "../helpers/knownName";
 import { countWord } from "../helpers/countWord";
-import { playerTitle } from "../helpers/playerHeadMeta";
+import { playerAddress, playerTitle } from "../helpers/playerHeadMeta";
+import { setCanonical } from "../router/useDocumentTitle";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
@@ -266,7 +267,7 @@ const formatRankPlacement = (rankedInfo, t) => {
 const formatAvgPlacement = (value, t) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return t("pages.player.rank.avgPlace", { place: parsed.toFixed(1) });
+  return t("pages.player.rank.avgPlace", { place: fixed(parsed, 1) });
 };
 
 const getStatValue = (stats, key, fallback = 0) => statNumber(stats, key) ?? fallback;
@@ -324,7 +325,7 @@ const rpSummaryLine = (rankPoints, shown, t) => {
 
   if (kind !== "group") return null;
   const counted = Number(matches) || 0;
-  // The rank is read more often than the list, so its matches may not be there yet.
+  // No row here belongs to the change: the rank is read more often than the list.
   const form = !shown ? "Unlisted" : counted > shown ? "Partial" : counted === 1 ? "One" : "";
   return {
     kind,
@@ -711,8 +712,10 @@ const PlayerPage = ({ t }) => {
   // has no name for one.
   const handle = data?.platformInfo?.platformUserHandle;
   useEffect(() => {
-    if (isAccountIdentifier(gameId) && handle && !isAccountIdentifier(handle)) document.title = playerTitle(handle);
-  }, [gameId, handle]);
+    if (!isAccountIdentifier(gameId) || !handle || isAccountIdentifier(handle)) return;
+    document.title = playerTitle(handle);
+    setCanonical(playerAddress(normalizePlatform(platform), handle));
+  }, [platform, gameId, handle]);
 
   const handleUpdate = () => {
     fetchData(pastSeasonOf(data), { refresh: true });
@@ -971,6 +974,7 @@ const PlayerPage = ({ t }) => {
     <Select
       className="player-season-select"
       size="small"
+      aria-label={t("other.words.season")}
       value={activeSeasonId || undefined}
       options={seasonOptions}
       onChange={(value) => fetchData(value)}
@@ -1325,7 +1329,7 @@ const PlayerPage = ({ t }) => {
         key: "recentAvgKills",
         labelKey: "pages.player.charts.recentAvgKills",
         value: Number(matchSummary.avgKills || 0),
-        displayValue: recent(Number(matchSummary.avgKills || 0).toFixed(2)),
+        displayValue: recent(fixed(matchSummary.avgKills || 0, 2)),
         max: 5,
       },
       {
@@ -1394,7 +1398,9 @@ const PlayerPage = ({ t }) => {
 
     const tooltipKey = RP_TOOLTIP_KEYS[delta?.kind] || "pages.player.matches.rpTooltipDefault";
     const tooltipParams =
-      delta?.kind === "group" ? { value: formatSignedRp(delta.value), count: delta.matches } : undefined;
+      delta?.kind === "group"
+        ? { value: formatSignedRp(delta.value), count: delta.matches, matches: pluralUa(delta.matches, RP_MATCH_FORMS) }
+        : undefined;
     return (
       <div className="player-rp-delta player-rp-delta--none">
         <span>

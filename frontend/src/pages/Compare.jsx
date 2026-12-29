@@ -281,7 +281,7 @@ const Compare = ({ t }) => {
                       }}
                     />
                     <div>
-                      <strong>{displayName}</strong>
+                      <strong>{isAccountIdentifier(displayName) ? t("pages.favorites.nameless") : displayName}</strong>
                       <span>{slot.platform.toUpperCase()}</span>
                     </div>
                     {rankUnknown ? null : (
