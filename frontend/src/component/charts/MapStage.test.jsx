@@ -148,6 +148,18 @@ describe("MapStage", () => {
     expect(cams.length).toBe(before);
   });
 
+  it("measures again when the browser zoom changes the density", () => {
+    let changed;
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("matchMedia", () => ({ addEventListener: (_type, cb) => { changed = cb; }, removeEventListener() {} }));
+    const { container } = mount();
+    const canvas = container.querySelector(".map-stage__fx");
+    expect(canvas.width).toBe(600);
+    vi.stubGlobal("devicePixelRatio", 2);
+    changed();
+    expect(canvas.width).toBe(1200);
+  });
+
   it("steps in on a double-click, and back out to the fit on the next one", () => {
     const { stage, cams } = mount();
     fireEvent.doubleClick(stage, { clientX: 300, clientY: 300 });

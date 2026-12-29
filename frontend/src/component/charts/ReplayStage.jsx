@@ -9,6 +9,7 @@ import {
 } from "../../helpers/replayLayers";
 import { clampCamera, fitCamera, followCamera, zoomAt, MIN_ZOOM } from "../../helpers/replayCamera";
 import { claimPinch, createGestures, pointIn, wheelZoom } from "../../helpers/replayGestures";
+import { watchDensity } from "../../helpers/replayDensity";
 import { buildAtlas } from "./replaySprites";
 import { zoneAt } from "./replayEngine";
 
@@ -296,6 +297,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     ro.observe(wrapRef.current);
     return () => ro.disconnect();
   }, [measure]);
+  useEffect(() => watchDensity(measure), [measure]);
 
   // --accent et al. live on .app.<theme>, so a theme swap (which only ever
   // toggles that class) needs its own watcher to avoid stale canvas colours.

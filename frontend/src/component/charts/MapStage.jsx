@@ -3,6 +3,7 @@ import { getMapMeta, highResUrl, HIGH_RES_SIZES, wantedRasterTier } from "../../
 import { drawBackground } from "../../helpers/replayScene";
 import { clampCamera, fitCamera, zoomAt, MIN_ZOOM } from "../../helpers/replayCamera";
 import { claimPinch, createGestures, pointIn, wheelZoom } from "../../helpers/replayGestures";
+import { watchDensity } from "../../helpers/replayDensity";
 
 // A pannable, zoomable map with a canvas over it, for the surfaces that are not
 // the replay.
@@ -155,6 +156,7 @@ const MapStage = ({ rawMapName, paint, className = "", bandColor = "rgb(16,25,40
     ro.observe(wrapRef.current);
     return () => ro.disconnect();
   }, [measure]);
+  useEffect(() => watchDensity(measure), [measure]);
 
   // The caller's paint changes between renders -- a new time range, a new
   // filter -- and the picture has to follow it.

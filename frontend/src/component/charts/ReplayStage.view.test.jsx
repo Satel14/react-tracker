@@ -277,3 +277,23 @@ describe("sharing the page with the map", () => {
     expect(stage.hasAttribute("data-zoomed")).toBe(false);
   });
 });
+
+it("redraws at the new density when the browser zoom changes and the size does not", () => {
+  const listeners = [];
+  vi.stubGlobal("devicePixelRatio", 1);
+  vi.stubGlobal("matchMedia", (query) => ({
+    media: query,
+    addEventListener: (_type, cb) => listeners.push([query, cb]),
+    removeEventListener: (_type, cb) => { const i = listeners.findIndex((l) => l[1] === cb); if (i >= 0) listeners.splice(i, 1); },
+  }));
+  const { container, unmount } = mount();
+  const canvas = container.querySelector(".replay-stage__layer--fx");
+  expect(canvas.width).toBe(800);
+  vi.stubGlobal("devicePixelRatio", 1.5);
+  act(() => listeners[0][1]());
+  run();
+  expect(canvas.width).toBe(1200);
+  expect(listeners.map((l) => l[0])).toEqual(["(resolution: 1.5dppx)"]);
+  unmount();
+  expect(listeners).toEqual([]);
+});
