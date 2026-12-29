@@ -23,7 +23,7 @@ import { playerHeadMeta } from "./playerHeadMeta.js";
 const NOT_FOUND = {
   title: "Page not found - PUBG Tracker",
   description:
-    "There is no page at this address. Search for a PUBG player by nickname or Steam URL from the homepage.",
+    "There is no page at this address. Search for a PUBG player by in-game nickname from the homepage.",
   robots: "noindex, follow",
   heading: "Page not found",
   status: 404,

@@ -57,7 +57,7 @@ export const ROUTE_META = [
     file: "help.html",
     title: "How to look up PUBG stats",
     description:
-      "Answers to the questions we get most: finding a player by nickname or Steam URL, what each number means, and why a profile can come back empty.",
+      "Answers to the questions we get most: finding a player by nickname, when a Steam URL works, what each number means, and why a profile can be empty.",
     h1: "How to look up PUBG stats",
     intro:
       "Short answers to the questions we get most: finding a player, reading the numbers, and what to do when a profile will not load.",
@@ -227,10 +227,10 @@ export const ROUTE_META = [
     file: "player.html",
     title: "Find a PUBG player",
     description:
-      "Search any PUBG profile by nickname or Steam URL for season stats, ranked progress, recent matches and a replay of each one.",
+      "Search any PUBG profile by in-game nickname on Steam, Xbox or PlayStation: season stats, ranked progress, recent matches and replays.",
     h1: "Find a PUBG player",
     intro:
-      "Enter a nickname or paste a Steam profile URL to pull up the current season.",
+      "Enter the nickname exactly as it is written in the game to pull up the current season.",
     robots: "noindex, follow",
     body: true,
   },
