@@ -150,6 +150,7 @@ const FavoritesList = ({ t }) => {
           </Button>
           {compareOn && selectedIds.length >= 2 ? (
             <Button
+              className="brand-btn"
               type="primary"
               size="small"
               onClick={startCompare}

@@ -380,6 +380,8 @@ describe("table cells", () => {
   ])("%s %s reads as %s", async (tier, subTier, expected) => {
     const cell = await rowText({ tier, subTier });
     expect(cell("tier")).toBe(expected);
+    // The picture stands beside its name; reading both out says it twice.
+    expect(document.querySelector(".leaderboard-page__tier-icon")).toHaveAttribute("alt", "");
   });
 
   test("an unknown ratio is a dash", async () => {

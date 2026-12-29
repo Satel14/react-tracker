@@ -170,7 +170,7 @@ const Leaderboard = ({ t }) => {
               <img
                 className="leaderboard-page__tier-icon"
                 src={row.tierIconUrl || row.tierIconFallbackUrl || "/images/ranks/opgg/unranked.webp"}
-                alt={label}
+                alt=""
                 loading="lazy"
                 onError={(e) => {
                   if (row.tierIconFallbackUrl && e.currentTarget.src.indexOf(row.tierIconFallbackUrl) === -1) {
