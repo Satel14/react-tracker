@@ -4688,9 +4688,8 @@ body {
     text-align: right;
   }
 
-  // Shown only while the page is standing on a finished season. Reads as a
-  // caveat rather than a warning: the numbers under it are sound, they just
-  // belong to the season before this one.
+  // A caveat rather than a warning: the numbers under it are sound, but they
+  // belong to a finished season or to one that has only just begun.
   &__share-stale {
     margin: 0 0 8px;
     padding: 8px 12px;
@@ -5313,9 +5312,9 @@ body {
   padding-bottom: 4px;
 }
 
-// The two numbers in every metric cell: the tier's median, and the middle 50%
-// under it. Both state their own colour -- the body is black and an omitted
-// one renders invisible text that no test can see.
+// The three lines of every metric cell: the median match, the middle half of the
+// matches, and the average. Each states its own colour -- the body is black and
+// an omitted one renders invisible text that no test can see.
 .stats-by-rank__median {
   display: block;
   color: var(--text-strong);
@@ -5333,7 +5332,16 @@ body {
   white-space: nowrap;
 }
 
-// The sentence that makes the pair above readable. Not a tooltip: a phone
+.stats-by-rank__average {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// The sentence that makes the numbers above readable. Not a tooltip: a phone
 // cannot hover, and this page has shipped that mistake once already.
 .stats-by-rank__spread-note {
   margin: 0.5rem 0 0;

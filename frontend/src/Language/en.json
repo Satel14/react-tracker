@@ -844,6 +844,7 @@
         "loading": "Reading the latest sample…",
         "unavailable": "The sample is not reachable right now. The rest of this page is unaffected.",
         "finished": "Season {season} has ended. These are its final numbers — collection for the new season is under way, and the page switches over once it has enough days behind it.",
+        "settling": "This season is still young. Players are climbing back after the reset, so the top tiers look smaller here than they will in a few weeks.",
         "gathering": "Collection for Season {season} has only just started, so no tier has enough observations to publish yet.",
         "seeRankPoints": "What a rank point total is worth, at nine cuts of the ladder",
         "seeRankedLobbies": "Who actually shares a ranked lobby with each tier"
@@ -1020,7 +1021,7 @@
     },
     "statsByRank": {
       "h1": "What does a PUBG player of your rank actually do?",
-      "intro": "Damage, kills, minutes alive and finishing position for a typical player of each ranked tier — measured from a daily random sample of ranked lobbies, not estimated.",
+      "intro": "What players of each ranked tier do in a single match: damage, kills, minutes alive and teams beaten, measured from a daily random sample of ranked lobbies.",
       "gathering": "These numbers are still being collected. The table appears once three daily samples stand behind it.",
       "tier": {
         "bronze": "Bronze",
@@ -1039,7 +1040,8 @@
         "minutesAlive": "Minutes alive",
         "placement": "Teams beaten",
         "noKillShare": "Matches with no kills",
-        "spread": "The large number is the typical player of that tier — half do more, half do less. The smaller range under it is the middle 50%, so it shows how much players of one tier differ. It is a description of the sample, not an estimate with a margin of error.",
+        "spread": "The large number is the match in the middle: half of that tier's sampled matches came out higher, half lower. The range under it holds the middle half of those matches. It would be wide even for a single player, because matches differ that much. Your profile shows averages, so compare yourself with the average.",
+        "average": "average {mean}",
         "cellTitle": "Average {mean} ({low} – {high})"
       },
       "lookup": {
@@ -1048,7 +1050,7 @@
         "between": "That sits between the measured averages for",
         "above": "That is above every tier average measured here, the highest being",
         "below": "That is below every tier average measured here, the lowest being",
-        "note": "This compares your number against each tier's average. It does not tell you which tier you belong in: players inside one tier vary far more than the tier averages differ from each other."
+        "note": "This compares your number against each tier's average. It does not tell you which tier you belong in: matches inside one tier differ far more than the tier averages do."
       },
       "gated": "Not enough of a sample to publish yet:",
       "gatedEntry": "{tier} ({accounts} sampled)",
@@ -1067,7 +1069,7 @@
         "p2": "Finishing position is published as the share of teams a player finished above, not as an average place. A place number means different things in different modes — in squad it is the team's place out of about sixteen, in solo the player's place out of about sixty — so averaging the raw numbers would measure nothing.",
         "p3": "Ranked modes are pooled into one table. Squad, duo and their first-person variants are all ranked, and a separate table for each would rest on a third of the sample, so most of its rows could not be published at all. Normalising the finishing position is what makes pooling them honest.",
         "p4": "Pooling the modes leaves a real difference inside every column except the last two. Normalising the finishing position makes places comparable across modes, but it does nothing about damage and kills: a squad match lasts longer and offers more people to shoot than a solo one, so a tier whose players queue more squad will read higher on both counts than one that does not. Read the damage and kill columns as a comparison between tiers under the mix of modes people actually play, not as a per-mode figure.",
-        "p5": "Averages hide a skew: most matches end with no kills at all, and a few end with many. That is why the last column is there. Every figure in the table carries a range the sample supports behind it, 95% and adjusted for the fact that players sampled in one lobby are not independent draws."
+        "p5": "Averages hide a skew: most matches end with no kills at all, and a few end with many. That is why the last column is there. Only the averages and the last column carry a margin of error, 95% and adjusted for the fact that players sampled in one lobby are not independent draws. The match in the middle and the range under it simply describe the matches in the sample."
       },
       "seeRanks": "How the ranked system works: tiers, rank points and Survivor",
       "seeRankedLobbies": "Who actually shares your ranked lobby? The measured tier mix",

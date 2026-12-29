@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { collect, sampleWindowStart } = require("./collector");
+const { collect, collectNext } = require("./collector");
 
 const SEASON = "division.bro.official.pc-2018-42";
 const account = (i) => `account.${String(i).padStart(32, "0")}`;
@@ -11,6 +11,7 @@ const fakeApi = (options = {}) => {
   const {
     matchTypes = [], ranked = () => "gold", fail = () => null, rankedStats,
     stats = () => ({}), rosters = 16, mapName = "Baltic_Main", duration = 1834,
+    servesAskedDay = false,
   } = options;
   // A destructuring default fires on `undefined` whether or not the key was
   // passed at all, so `gameMode: undefined` (used to simulate a match payload
@@ -27,12 +28,13 @@ const fakeApi = (options = {}) => {
       if (forced) return forced;
 
       if (url.includes("/samples")) {
+        const day = servesAskedDay ? decodeURIComponent(url).match(/=(\d{4}-\d{2}-\d{2})T/)[1] : "2026-08-30";
         return {
           status: 200,
           headers: new Map(),
           json: async () => ({
             data: {
-              attributes: { createdAt: "2026-08-30T00:00:00Z" },
+              attributes: { createdAt: `${day}T00:00:00Z` },
               relationships: { matches: { data: ids.map((id) => ({ id })) } },
             },
           }),
@@ -78,6 +80,7 @@ const run = (api, over = {}) =>
     shard: "steam",
     seasonId: SEASON,
     apiKey: "k",
+    day: "2026-08-30",
     fetch: api.fetch,
     sleep: async () => {},
     now: () => 0,
@@ -225,6 +228,7 @@ test("waits a full fallback window before retrying a 429 without a reset header"
     shard: "steam",
     seasonId: SEASON,
     apiKey: "k",
+    day: "2026-08-30",
     now: () => at,
     sleep: async (ms) => { slept.push(ms); at += ms; },
     fetch: async () => {
@@ -344,77 +348,552 @@ test("reports progress as it goes so a stuck run is visible", async () => {
 
 const at = (iso) => Date.parse(iso);
 
-test("the window is a fixed calendar day, not an offset from now", () => {
-  assert.equal(sampleWindowStart(at("2026-09-01T05:04:00Z")), "2026-08-30T12:00:00Z");
+// What a run that fires at this moment asks PUBG for, oldest first: a sample
+// that will not load sends it on through every day in reach.
+const windowsAsked = async (fired) => {
+  const api = fakeApi({ fail: (url) => (url.includes("/samples") ? { status: 404, headers: new Map() } : null) });
+  await collectNext({ shard: "steam", seasonId: SEASON, apiKey: "k", fetch: api.fetch, sleep: async () => {}, now: () => at(fired) });
+  return api.asked.map((url) => decodeURIComponent(url).match(/\[createdAt-start\]=(.+)$/)[1]);
+};
+
+test("the windows are fixed calendar days, not offsets from now", async () => {
+  assert.deepEqual(await windowsAsked("2026-09-01T05:04:00Z"), [
+    "2026-08-28T12:00:00Z", "2026-08-29T12:00:00Z", "2026-08-30T12:00:00Z",
+  ]);
 });
 
-test("the hour the run fires does not move the window", () => {
-  const early = sampleWindowStart(at("2026-09-01T00:10:00Z"));
-  const late = sampleWindowStart(at("2026-09-01T05:04:00Z"));
-  const latest = sampleWindowStart(at("2026-09-01T23:50:00Z"));
+test("the hour the run fires does not move the windows", async () => {
+  const early = await windowsAsked("2026-09-01T00:10:00Z");
+  const late = await windowsAsked("2026-09-01T05:04:00Z");
+  const latest = await windowsAsked("2026-09-01T23:50:00Z");
 
-  assert.equal(early, late, "a run delayed by five hours must ask for the same day");
-  assert.equal(late, latest, "even a run delayed most of a day must ask for the same day");
+  assert.deepEqual(early, late, "a run delayed by five hours must ask for the same days");
+  assert.deepEqual(late, latest, "even a run delayed most of a day must ask for the same days");
 });
 
-test("the window never sits inside PUBG's 24-hour cutoff", () => {
+test("no window sits inside PUBG's 24-hour cutoff", async () => {
   // Asking for anything under a day old answers HTTP 400. The earliest a run
   // can fire is midnight, and that is the case with the least margin.
   for (const hour of ["00:00:00", "06:00:00", "12:00:00", "23:59:59"]) {
-    const fired = at(`2026-09-01T${hour}Z`);
-    const hoursBack = (fired - Date.parse(sampleWindowStart(fired))) / 3600e3;
+    const fired = `2026-09-01T${hour}Z`;
+    const newest = (await windowsAsked(fired)).pop();
+    const hoursBack = (at(fired) - at(newest)) / 3600e3;
     assert.ok(hoursBack >= 36, `fired at ${hour}, window only ${hoursBack}h back`);
     assert.ok(hoursBack <= 60, `fired at ${hour}, window ${hoursBack}h back is needlessly stale`);
   }
 });
 
-test("the window steps back across a month boundary", () => {
-  assert.equal(sampleWindowStart(at("2026-09-01T12:00:00Z")), "2026-08-30T12:00:00Z");
-  assert.equal(sampleWindowStart(at("2026-03-01T12:00:00Z")), "2026-02-27T12:00:00Z");
+test("the windows step back across a month boundary", async () => {
+  assert.equal((await windowsAsked("2026-09-01T12:00:00Z")).pop(), "2026-08-30T12:00:00Z");
+  assert.equal((await windowsAsked("2026-03-01T12:00:00Z")).pop(), "2026-02-27T12:00:00Z");
 });
 
 
-// --- the guard against re-reading a day ---
+// --- which lobbies of the day are still to read ---
 //
-// The store keeps one row per account per window, so a second run over a day
-// already collected can only add players from lobbies we already sampled. That
-// costs a full hour of quota and buys almost nothing: the extra rows sit inside
-// the same clusters, so the design effect rises about as fast as the count.
-// Better to spend the run on a day we do not have.
+// A day is finished when its lobbies are read, not when one row of it exists.
+// Reading a lobby again only adds players from a cluster we already hold, so a
+// run goes for the lobbies that are not read yet and leaves the rest alone.
 
-test("skips a window that is already collected, before spending anything", async () => {
+const lobbiesRead = (api) => {
+  const drawn = api.asked.filter((u) => u.includes("/ranked")).map((u) => Number(u.match(/account\.0*(\d+)\//)?.[1] ?? 0));
+  return [...new Set(drawn.map((id) => `match-${Math.floor(id / 100)}`))].sort();
+};
+
+const keepAll = async (rows) => rows.length;
+
+// What the store answers about lobbies an earlier run has read.
+const read = (ids, players = 15) => ids.map((matchId) => ({ matchId, players }));
+
+test("a day whose lobbies are all in the store costs no player read", async () => {
   const api = fakeApi({ matchTypes: competitive(4) });
-  const result = await run(api, { windowCollected: async () => true });
+  const result = await run(api, { lobbiesHeld: async () => read(api.ids) });
 
   assert.equal(result.skipped, true);
+  assert.equal(result.finished, true);
   assert.equal(result.windowDate, "2026-08-30", "the window still has to be reported");
-  assert.equal(result.observations.length, 0);
-  assert.equal(api.asked.filter((u) => u.includes("/matches/")).length, 0, "no match was classified");
-  assert.equal(api.asked.filter((u) => u.includes("/ranked")).length, 0, "no player was read");
+  assert.equal(result.calls, 1, "only the sample itself is metered");
+  assert.deepEqual(lobbiesRead(api), []);
+});
+
+test("a day cut short goes on with the lobbies that have no row", async () => {
+  const api = fakeApi({ matchTypes: competitive(6) });
+  const result = await run(api, {
+    lobbiesHeld: async () => read(["match-0", "match-1", "match-3"]),
+    onObservations: keepAll,
+  });
+
+  assert.deepEqual(lobbiesRead(api), ["match-2", "match-4", "match-5"]);
+  assert.equal(result.skipped, false);
+  assert.equal(result.stored, 45);
+  assert.equal(result.lobbies, 6);
+  assert.equal(result.finished, true);
+});
+
+// PUBG refuses some reads, and a few players say little about their lobby. The
+// rest of the draw is read, not a new one on top: a lobby has to weigh the same
+// whichever way it was collected.
+test("a lobby with less than half of its draw stored is read up to a whole one", async () => {
+  const api = fakeApi({ matchTypes: competitive(3) });
+  const result = await run(api, {
+    lobbiesHeld: async () => [...read(["match-0"], 8), ...read(["match-1"], 7), ...read(["match-2"], 1)],
+    onObservations: keepAll,
+  });
+
+  assert.deepEqual(lobbiesRead(api), ["match-1", "match-2"]);
+  assert.equal(result.observations.filter(({ matchId }) => matchId === "match-1").length, 8);
+  assert.equal(result.observations.filter(({ matchId }) => matchId === "match-2").length, 14);
+  assert.equal(result.lobbies, 3);
+  assert.equal(result.finished, true);
 });
 
 test("asks about the window PUBG returned, not the one we asked for", async () => {
   const api = fakeApi({ matchTypes: competitive(1) });
   const seen = [];
-  await run(api, { windowCollected: async (windowDate) => { seen.push(windowDate); return false; } });
+  await run(api, { lobbiesHeld: async (windowDate) => { seen.push(windowDate); return []; } });
 
   assert.deepEqual(seen, ["2026-08-30"]);
 });
 
 test("collects as usual when the window is new", async () => {
   const api = fakeApi({ matchTypes: competitive(2) });
-  const result = await run(api, { windowCollected: async () => false });
+  const result = await run(api, { lobbiesHeld: async () => [] });
 
   assert.equal(result.skipped, false);
   assert.equal(result.observations.length, 30);
 });
 
-test("collects as usual when no guard is attached", async () => {
+test("collects as usual when nothing says what is stored", async () => {
   const api = fakeApi({ matchTypes: competitive(2) });
   const result = await run(api);
 
   assert.equal(result.skipped, false);
   assert.equal(result.observations.length, 30);
+});
+
+// --- when a day counts as finished ---
+
+test("a day is finished once its lobbies are in the store", async () => {
+  const api = fakeApi({ matchTypes: competitive(7) });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.finished, true);
+  assert.equal(result.lobbies, 7);
+  assert.equal(result.seasonId, SEASON);
+});
+
+test("batches the store lost leave the day open", async () => {
+  const api = fakeApi({ matchTypes: competitive(14) });
+  let batch = 0;
+  const result = await run(api, {
+    onObservations: async (rows) => { batch += 1; return batch === 1 ? 0 : rows.length; },
+  });
+
+  // 210 readings in batches of 100, 100 and 10. The lost one held lobbies 0-5
+  // whole and two thirds of lobby 6.
+  assert.equal(result.lobbies, 7);
+  assert.equal(result.finished, false);
+});
+
+test("PUBG refusing most player reads leaves the day open", async () => {
+  let reads = 0;
+  const api = fakeApi({
+    matchTypes: competitive(7),
+    fail: (url) => {
+      if (!url.includes("/ranked")) return null;
+      reads += 1;
+      return reads > 30 ? { status: 503, headers: new Map(), json: async () => ({}) } : null;
+    },
+  });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.lobbies, 2);
+  assert.equal(result.finished, false);
+});
+
+// Every lobby has a row then, whatever the share.
+test("PUBG refusing reads here and there leaves the day open once most of a draw is missing", async () => {
+  const refusing = (outOfFive) => {
+    let reads = 0;
+    return fakeApi({
+      matchTypes: competitive(10),
+      fail: (url) => {
+        if (!url.includes("/ranked")) return null;
+        reads += 1;
+        return reads % 5 < outOfFive ? { status: 503, headers: new Map(), json: async () => ({}) } : null;
+      },
+    });
+  };
+
+  const most = await run(refusing(3), { onObservations: keepAll });
+  assert.equal(most.stored, 60);
+  assert.equal(most.lobbies, 0);
+  assert.equal(most.finished, false);
+
+  const some = await run(refusing(2), { onObservations: keepAll });
+  assert.equal(some.stored, 90);
+  assert.equal(some.lobbies, 10);
+  assert.equal(some.finished, true);
+});
+
+// An unreadable match may have been a ranked one, so the lobbies we know about
+// are not all there were.
+test("many matches that would not load leave the day open", async () => {
+  const lost = (share) => fakeApi({
+    matchTypes: competitive(20),
+    fail: (url) => (Number(url.match(/match-(\d+)$/)?.[1] ?? 99) < share ? { status: 503, headers: new Map() } : null),
+  });
+
+  assert.equal((await run(lost(3), { onObservations: keepAll })).finished, false);
+  assert.equal((await run(lost(2), { onObservations: keepAll })).finished, true);
+});
+
+// PUBG always drops a few calls. Waiting for the very last lobby would keep the
+// day open for good and hold up the ones behind it.
+test("one lobby in twenty lost to failed calls does not keep the day open", async () => {
+  const api = fakeApi({
+    matchTypes: competitive(20),
+    fail: (url) => (/account\.0+\d{1,2}\/.*ranked/.test(url) ? { status: 500, headers: new Map() } : null),
+  });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.lobbies, 19);
+  assert.equal(result.finished, true);
+});
+
+test("a run that gave up early leaves the day open", async () => {
+  const api = fakeApi({ matchTypes: competitive(3) });
+  const result = await run(api, { deadlineMs: 1, onObservations: keepAll });
+
+  assert.equal(result.aborted, true);
+  assert.equal(result.finished, false);
+});
+
+test("a sample with no ranked lobby in it finishes nothing", async () => {
+  const api = fakeApi({ matchTypes: ["official", "airoyale"] });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.skipped, false);
+  assert.equal(result.finished, false);
+});
+
+// The busiest days come right after a reset. One lobby too many used to end the
+// run before its first player read, and the next run did the same.
+test("a day with more lobbies than the time allows is read in part, not given up", async () => {
+  let clock = 0;
+  const api = fakeApi({ matchTypes: competitive(320) });
+  const result = await run(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    deadlineMs: 80 * 60_000,
+    onObservations: keepAll,
+  });
+
+  assert.equal(result.aborted, false);
+  assert.equal(result.rankedMatches, 320);
+  assert.equal(result.lobbies, 264, "nine tenths of what 80 minutes hold");
+  assert.equal(result.stored, 264 * 15, "whole lobbies, not a cut through all of them");
+  assert.equal(result.finished, true, "the part it set out to read is all there");
+  const last = Math.max(...lobbiesRead(api).map((id) => Number(id.slice("match-".length))));
+  assert.ok(last >= 264, "took the head of the list instead of a random part");
+});
+
+// What a day needs is measured by a whole run. A run that lost its time on slow
+// match reads used to settle for the little that still fitted in, and no later
+// run looked at that day again.
+test("a run short of time leaves the day open", async () => {
+  let clock = 0;
+  const api = fakeApi({ matchTypes: competitive(126) });
+  const result = await run(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    fetch: async (url) => {
+      if (url.includes("/matches/")) clock += 30_000;
+      return api.fetch(url);
+    },
+    deadlineMs: 80 * 60_000,
+    onObservations: keepAll,
+  });
+
+  assert.equal(result.lobbies, 56, "what the 17 minutes left could hold");
+  assert.equal(result.aborted, false);
+  assert.equal(result.finished, false);
+});
+
+// --- a sample that does not fit its season ---
+//
+// The season of a sample day comes from a date typed by hand. When that date was
+// wrong, both times, nobody in the sample had a tier; on a real day at least
+// nineteen in twenty do.
+
+const unplaced = (share) => (url) => (Number(url.match(/account\.0*(\d+)\//)?.[1] ?? 0) % 100 < share * 100 ? null : "gold");
+
+test("a day where most players have no tier is not stored", async () => {
+  const api = fakeApi({ matchTypes: competitive(20), ranked: () => null });
+  const batches = [];
+  const result = await run(api, { onObservations: async (rows) => { batches.push(rows); return rows.length; } });
+
+  assert.deepEqual(batches, [], "rows went into the table before the check");
+  assert.equal(result.refused, true);
+  assert.equal(result.skipped, true);
+  assert.equal(result.finished, false);
+  assert.equal(result.stored, 0);
+  assert.match(result.skipReason, /no tier/);
+  assert.equal(api.asked.filter((u) => u.includes("/ranked")).length, FLUSH_EVERY, "and the rest of the day costs no quota");
+});
+
+test("a small day is checked too, at its only write", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), ranked: () => null });
+  const batches = [];
+  const result = await run(api, { onObservations: async (rows) => { batches.push(rows); return rows.length; } });
+
+  assert.deepEqual(batches, []);
+  assert.equal(result.refused, true);
+});
+
+test("a real opening day, with a few players still unplaced, is stored", async () => {
+  const api = fakeApi({ matchTypes: competitive(20), ranked: unplaced(0.1) });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 300);
+});
+
+// Only the first batch is judged: by then the day is known to fit its season.
+test("a late run of unplaced players does not undo a day already under way", async () => {
+  let reads = 0;
+  const api = fakeApi({ matchTypes: competitive(20), ranked: () => { reads += 1; return reads > 100 ? null : "gold"; } });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 300);
+});
+
+// A handful of answers from a run PUBG mostly refused says nothing either way.
+test("a few unplaced readings are too little to refuse a day", async () => {
+  let reads = 0;
+  const api = fakeApi({
+    matchTypes: competitive(7),
+    ranked: () => null,
+    fail: (url) => {
+      if (!url.includes("/ranked")) return null;
+      reads += 1;
+      return reads > 5 ? { status: 503, headers: new Map() } : null;
+    },
+  });
+  const result = await run(api, { onObservations: keepAll });
+
+  assert.equal(result.refused, false);
+  assert.equal(result.stored, 5);
+  assert.equal(result.finished, false);
+});
+
+// --- which day a run reads ---
+//
+// PUBG still serves buckets four days old. A run used to ask for the day two
+// back and nothing else, so a schedule that slipped past midnight UTC lost the
+// day in between.
+
+const RUN_AT = at("2026-12-04T01:02:00Z");
+const D4 = "2026-11-30";
+const D3 = "2026-12-01";
+const D2 = "2026-12-02";
+
+const runNext = (api, over = {}) =>
+  collectNext({
+    shard: "steam",
+    seasonId: SEASON,
+    seasonFor: () => SEASON,
+    apiKey: "k",
+    fetch: api.fetch,
+    sleep: async () => {},
+    now: () => RUN_AT,
+    deadlineMs: 90 * 60_000,
+    onObservations: keepAll,
+    ...over,
+  });
+
+const daysAsked = (api) =>
+  api.asked.filter((u) => u.includes("/samples")).map((u) => decodeURIComponent(u).match(/=(\d{4}-\d{2}-\d{2})T/)[1]);
+
+test("reads the oldest day in reach that is not finished", async () => {
+  const api = fakeApi({ matchTypes: competitive(2), servesAskedDay: true });
+  const result = await runNext(api, { closedDays: async () => [D4] });
+
+  assert.equal(result.windowDate, D3, "the day the late schedule jumped over");
+  assert.equal(result.stored, 30);
+  assert.deepEqual(daysAsked(api), [D3], "one run reads one day");
+});
+
+test("asks the ledger about the three days in reach, oldest first", async () => {
+  const seen = [];
+  await runNext(fakeApi({ servesAskedDay: true }), { closedDays: async (days) => { seen.push(days); return days; } });
+  assert.deepEqual(seen, [[D4, D3, D2]]);
+});
+
+test("spends no call when every day in reach is finished", async () => {
+  const api = fakeApi({ matchTypes: competitive(2), servesAskedDay: true });
+  const result = await runNext(api, { closedDays: async (days) => days });
+
+  assert.deepEqual(api.asked, []);
+  assert.equal(result.skipped, true);
+  assert.equal(result.windowDate, D2, "the job fails on a run that names no window");
+  assert.match(result.skipReason, /nothing in reach/);
+  assert.equal(result.calls, 0);
+});
+
+// Days stored before the ledger existed have rows and no ledger row.
+test("a complete day the ledger does not know costs one metered call and is written down", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), servesAskedDay: true });
+  const closed = [];
+  const result = await runNext(api, {
+    closedDays: async () => [],
+    lobbiesHeld: async (day) => (day === D2 ? [] : read(api.ids)),
+    closeDay: async (day) => closed.push(day),
+  });
+
+  assert.deepEqual(daysAsked(api), [D4, D3, D2], "and leaves the run free for the next day");
+  assert.equal(result.windowDate, D2);
+  assert.equal(result.stored, 45);
+  assert.equal(result.calls, 3 + 45, "every sample asked for is counted");
+  assert.deepEqual(closed.map((day) => day.windowDate), [D4, D3, D2]);
+  assert.deepEqual(closed[0], { windowDate: D4, seasonId: SEASON, lobbies: 3, refused: false });
+});
+
+test("a day that is not finished is not written down", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), servesAskedDay: true });
+  const closed = [];
+  const result = await runNext(api, { onObservations: async () => 0, closeDay: async (day) => closed.push(day) });
+
+  assert.equal(result.finished, false);
+  assert.deepEqual(closed, []);
+});
+
+test("passes over a day no season owns without asking PUBG for it", async () => {
+  const api = fakeApi({ matchTypes: competitive(1), servesAskedDay: true });
+  const result = await runNext(api, { seasonFor: (day) => (day === D4 ? null : SEASON) });
+
+  assert.equal(result.windowDate, D3);
+  assert.deepEqual(daysAsked(api), [D3]);
+});
+
+test("a day PUBG will not serve does not hold up the ones behind it", async () => {
+  const api = fakeApi({
+    matchTypes: competitive(1),
+    servesAskedDay: true,
+    fail: (url) => (url.includes(D4) ? { status: 404, headers: new Map(), json: async () => ({}) } : null),
+  });
+  const result = await runNext(api);
+
+  assert.equal(result.windowDate, D3);
+  assert.equal(result.stored, 15);
+});
+
+test("a run PUBG gave no sample at all says which day it last asked for", async () => {
+  const api = fakeApi({
+    servesAskedDay: true,
+    fail: (url) => (url.includes("/samples") ? { status: 503, headers: new Map() } : null),
+  });
+  const result = await runNext(api);
+
+  assert.equal(result.windowDate, null);
+  assert.equal(result.skipReason, `PUBG did not serve the sample of ${D2}`);
+  assert.equal(result.skipped, false);
+});
+
+test("a ledger that cannot be read opens every day, and one that cannot be written stops nothing", async () => {
+  const api = fakeApi({ matchTypes: competitive(1), servesAskedDay: true });
+  const result = await runNext(api, {
+    closedDays: async () => { throw new Error("connection terminated unexpectedly"); },
+    closeDay: async () => { throw new Error("connection terminated unexpectedly"); },
+  });
+
+  assert.equal(result.windowDate, D4);
+  assert.equal(result.stored, 15);
+});
+
+// Read again two days later, more of these players would have placed in the new
+// season and the wrong day would slip through. So it is written down at once,
+// and the run stops there: the job has to fail and name the date.
+test("a refused day is written down as refused and ends the run", async () => {
+  const api = fakeApi({ matchTypes: competitive(3), servesAskedDay: true, ranked: () => null });
+  const closed = [];
+  const result = await runNext(api, { closeDay: async (day) => closed.push(day) });
+
+  assert.equal(result.windowDate, D4);
+  assert.equal(result.refused, true);
+  assert.deepEqual(daysAsked(api), [D4]);
+  assert.deepEqual(closed, [{ windowDate: D4, seasonId: SEASON, lobbies: 0, refused: true }]);
+});
+
+test("a run that is out of time stops classifying matches", async () => {
+  let clock = RUN_AT;
+  const api = fakeApi({ matchTypes: competitive(100), servesAskedDay: true });
+  const result = await runNext(api, {
+    now: () => clock,
+    deadlineMs: 5 * 60_000,
+    fetch: async (url) => {
+      if (url.includes("/matches/")) clock += 60_000;
+      return api.fetch(url);
+    },
+  });
+
+  assert.equal(result.matchesSeen, 5);
+  assert.equal(result.aborted, true);
+  assert.equal(result.finished, false);
+
+  // Even with every lobby it got to already stored: it did not see them all.
+  clock = RUN_AT;
+  const closed = [];
+  await runNext(api, {
+    now: () => clock,
+    deadlineMs: 5 * 60_000,
+    lobbiesHeld: async () => read(api.ids),
+    closeDay: async (day) => closed.push(day),
+    fetch: async (url) => {
+      if (url.includes("/matches/")) clock += 60_000;
+      return api.fetch(url);
+    },
+  });
+  assert.deepEqual(closed, []);
+});
+
+test("the time spent checking earlier days comes off the run's deadline", async () => {
+  let clock = RUN_AT;
+  const api = fakeApi({ matchTypes: competitive(2), servesAskedDay: true });
+  const result = await runNext(api, {
+    now: () => clock,
+    deadlineMs: 10 * 60_000,
+    lobbiesHeld: async (day) => {
+      if (day !== D4) return [];
+      clock += 10 * 60_000;
+      return read(api.ids);
+    },
+  });
+
+  assert.equal(result.windowDate, D3);
+  assert.equal(result.aborted, true, "the second day was given a fresh deadline");
+});
+
+test("what an earlier day left of the run is not what the next one needs", async () => {
+  let clock = RUN_AT;
+  const api = fakeApi({ matchTypes: competitive(126), servesAskedDay: true });
+  const closed = [];
+  const result = await runNext(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    deadlineMs: 80 * 60_000,
+    lobbiesHeld: async (day) => {
+      if (day !== D4) return [];
+      clock += 70 * 60_000;
+      return read(api.ids);
+    },
+    closeDay: async (day) => closed.push(day.windowDate),
+  });
+
+  assert.equal(result.windowDate, D3);
+  assert.ok(result.lobbies > 0 && result.lobbies < 40, `${result.lobbies} lobbies in ten minutes`);
+  assert.deepEqual(closed, [D4]);
 });
 
 // --- which season the sample day is measured against ---
@@ -457,23 +936,23 @@ test("spends nothing on a sample day that belongs to no season", async () => {
   assert.equal(api.asked.filter((u) => u.includes("/ranked")).length, 0, "no player was read");
 });
 
-test("asks the collected-guard about the season it would store under", async () => {
+test("asks which lobbies are stored under the season it would store under", async () => {
   const api = fakeApi({ matchTypes: competitive(1) });
   const seen = [];
   await run(api, {
     seasonId: "season-current",
     seasonFor: () => "season-before",
-    windowCollected: async (windowDate, seasonId) => { seen.push({ windowDate, seasonId }); return false; },
+    lobbiesHeld: async (windowDate, seasonId) => { seen.push({ windowDate, seasonId }); return []; },
   });
 
   assert.deepEqual(seen, [{ windowDate: "2026-08-30", seasonId: "season-before" }]);
 });
 
 // Losing a day because the database blinked is worse than reading it twice.
-test("a guard that throws lets the run go ahead", async () => {
+test("a store that cannot say what it holds lets the run go ahead", async () => {
   const api = fakeApi({ matchTypes: competitive(2) });
   const result = await run(api, {
-    windowCollected: async () => { throw new Error("connection terminated unexpectedly"); },
+    lobbiesHeld: async () => { throw new Error("connection terminated unexpectedly"); },
   });
 
   assert.equal(result.skipped, false);
@@ -652,6 +1131,21 @@ test("a match classification that rejects is counted, not fatal", async () => {
   assert.equal(result.matchesSeen, 2);
   assert.equal(result.matchesFailed, 1);
   assert.equal(result.rankedMatches, 1);
+});
+
+test("a request PUBG never answers is given up", { timeout: 5_000 }, async () => {
+  const api = fakeApi({ matchTypes: competitive(2) });
+  const unanswered = (signal) => new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
+  const result = await run(api, {
+    answerWithinMs: 5,
+    fetch: (url, { signal }) => (/match-0$|account\.0*1\d\d\//.test(url) ? unanswered(signal) : api.fetch(url)),
+  });
+
+  assert.equal(result.matchesFailed, 1);
+  assert.equal(result.rankedMatches, 1);
+  assert.equal(result.playersFailed, 15);
 });
 
 test("a body that will not parse is counted, not fatal", async () => {

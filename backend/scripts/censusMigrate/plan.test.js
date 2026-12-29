@@ -1,6 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { COLUMNS, windowsToCopy, chunk, toColumns } = require("./plan");
+const { __setPool } = require("../../modules/db/pool");
+const {
+  recordObservations, MATCH_STAT_COLUMNS, __resetTierCensusStore,
+} = require("../../modules/tierCensus/pgStore");
 
 const count = (windowDate, n, over = {}) => ({
   shard: "steam",
@@ -10,14 +14,38 @@ const count = (windowDate, n, over = {}) => ({
   ...over,
 });
 
-test("the column list matches the collector's insert, id excluded", () => {
-  assert.deepEqual(COLUMNS, [
-    "shard", "season_id", "window_date", "match_id", "account_id",
-    "tier", "sub_tier", "rank_point", "observed_at",
-  ]);
+// Read off the statements the store really issues rather than off the shared
+// list: that is what a column added to one side only would slip past.
+const storeStatements = async () => {
+  const calls = [];
+  __setPool({
+    query: async (text) => {
+      calls.push(text);
+      return text.includes("information_schema") ? { rows: [{ present: MATCH_STAT_COLUMNS.length }] } : { rows: [] };
+    },
+  });
+  try {
+    await recordObservations([{ shard: "steam", seasonId: "s", windowDate: "2026-09-01", matchId: "m", accountId: "a", observedAt: 1 }]);
+  } finally {
+    __setPool(null);
+    __resetTierCensusStore();
+  }
+  return calls;
+};
+
+test("copies every column the collector writes, in the same order", async () => {
+  const insert = (await storeStatements()).find((text) => /INSERT INTO tier_census_observations/.test(text));
+  const written = insert.match(/\(([^)]*)\)\s*SELECT \* FROM UNNEST/)[1].split(",").map((c) => c.trim());
+  assert.deepEqual(COLUMNS, written);
+});
+
+test("copies every column the table has, id excluded", async () => {
+  const ddl = (await storeStatements()).find((text) => /CREATE TABLE IF NOT EXISTS tier_census_observations/.test(text));
+  const declared = [...ddl.matchAll(/^\s+([a-z_]+)\s+[A-Z]+/gm)].map((match) => match[1]);
+  assert.ok(declared.includes("tier_mode_conflict"), "the table definition was not read");
   // The target generates its own BIGSERIAL; carrying the source's ids across
   // would collide with rows the collector already wrote there.
-  assert.equal(COLUMNS.includes("id"), false);
+  assert.deepEqual([...COLUMNS].sort(), declared.filter((name) => name !== "id").sort());
 });
 
 test("copies the windows the target does not have", () => {

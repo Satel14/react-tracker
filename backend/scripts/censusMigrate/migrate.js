@@ -22,11 +22,11 @@
 // Only `tier_census_observations` is copied, because it is the only table whose
 // contents cannot be reproduced: PUBG's /samples endpoint serves recent matches
 // only, so a day that was never collected is gone for good. `recent_searches`
-// refills itself from live traffic within a day, and `rank_point_snapshots`
-// holds readings for a season that has ended -- attribution only ever runs
-// against the current one, so copying them would move dead weight.
+// refills itself within a day. `rank_point_snapshots` stays behind too, so a
+// move in mid-season starts that season's RP history again.
 const { Pool } = require("pg");
 const { windowsToCopy, chunk, toColumns, COLUMNS } = require("./plan");
+const { COLUMNS: CENSUS_COLUMNS, insertSql } = require("../../modules/tierCensus/columns");
 
 const BATCH_ROWS = 500;
 
@@ -44,18 +44,9 @@ const SELECT_WINDOW_SQL = `
   ORDER BY id
 `;
 
-// The collector's own insert, verbatim in shape: UNNEST plus the table's
-// UNIQUE (shard, season_id, window_date, account_id). That constraint is what
-// makes a re-run, or a run resumed after a crash, add nothing twice.
-const INSERT_SQL = `
-  INSERT INTO tier_census_observations
-    (${COLUMNS.join(", ")})
-  SELECT * FROM UNNEST(
-    $1::text[], $2::text[], $3::date[], $4::text[], $5::text[],
-    $6::text[], $7::int[], $8::int[], $9::bigint[]
-  )
-  ON CONFLICT (shard, season_id, window_date, account_id) DO NOTHING
-`;
+// The collector's own insert. Its ON CONFLICT is what makes a re-run, or a run
+// resumed after a crash, add nothing twice.
+const INSERT_SQL = insertSql(CENSUS_COLUMNS);
 
 function requireUrl(name) {
   const value = process.env[name];
