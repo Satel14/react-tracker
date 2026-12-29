@@ -7,6 +7,7 @@ import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
 import { getCurrentLocale } from "../helpers/locale";
 import { RANK_LADDER } from "../helpers/rankLadder";
+import { smallRankIcon } from "../helpers/rankIcons";
 import { LeaderboardHeading, LeaderboardIntro } from "../component/leaderboard/LeaderboardIntro";
 import LeaderboardSkeleton from "../component/skeletons/LeaderboardSkeleton";
 import { PAGE_SIZE } from "../component/leaderboard/leaderboardLayout";
@@ -170,7 +171,7 @@ const Leaderboard = ({ t }) => {
             <span className="leaderboard-page__tier">
               <img
                 className="leaderboard-page__tier-icon"
-                src={row.tierIconUrl || row.tierIconFallbackUrl || "/images/ranks/opgg/unranked.webp"}
+                src={smallRankIcon(row.tierIconUrl || row.tierIconFallbackUrl || "/images/ranks/opgg/unranked.webp")}
                 alt=""
                 loading="lazy"
                 onError={(e) => {
