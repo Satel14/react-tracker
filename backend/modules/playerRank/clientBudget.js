@@ -28,6 +28,12 @@ function spendCall() {
   return true;
 }
 
+// A refusal that came out of a shared request may be about somebody else's share.
+function isShareSpent() {
+  const window = windows.get(currentClient.getStore());
+  return Boolean(window) && window.calls >= CALLS_PER_CLIENT && Date.now() - window.startedAt < WINDOW_MS;
+}
+
 const __resetClientBudget = () => windows.clear();
 
-module.exports = { CALLS_PER_CLIENT, withClient, spendCall, __resetClientBudget };
+module.exports = { CALLS_PER_CLIENT, withClient, spendCall, isShareSpent, __resetClientBudget };
