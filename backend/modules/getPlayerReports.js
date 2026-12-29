@@ -1,12 +1,14 @@
 const PUBG_REPORT_API_BASE = "https://api.pubg.report";
 
 const { BoundedMap } = require("./boundedMap");
+const { isStrictAccountId } = require("./pubgUrlSafety");
 
-// Swept only on a read of the same key, so an entry for a player nobody looks
-// up again is never collected. Each one holds up to MAX_ENCOUNTERS rows.
-const reportsCache = new BoundedMap(1000);
 const REPORTS_CACHE_DURATION = 3 * 60 * 1000;
 const MAX_ENCOUNTERS = 120;
+const REQUEST_TIMEOUT_MS = 8 * 1000;
+// A full entry is about 100 KB, and one is only dropped when the same player is
+// asked for again.
+const reportsCache = new BoundedMap(150);
 
 function normalizeString(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -15,7 +17,7 @@ function normalizeString(value) {
 function normalizeAccountId(accountId) {
   const normalized = normalizeString(accountId);
   if (!normalized) return null;
-  if (normalized.startsWith("account.")) return normalized;
+  if (isStrictAccountId(normalized)) return normalized;
   if (/^[a-f0-9]{32}$/i.test(normalized)) return `account.${normalized}`;
   return null;
 }
@@ -25,6 +27,7 @@ async function doRequest(url) {
     headers: {
       Accept: "application/json",
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {

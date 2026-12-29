@@ -1,4 +1,5 @@
 const { rateLimit } = require("express-rate-limit");
+const { clientKey } = require("./clientKey");
 
 // Each call asks PUBG about up to three platforms, against a key measured at
 // 100 a minute and shared with the live site. A visitor needs one call per
@@ -9,6 +10,7 @@ const createPlayerLocateLimiter = (options = {}) =>
     limit: options.limit ?? 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: clientKey,
     message: { status: 429, message: "Too many lookups from this IP, please try again later." },
   });
 

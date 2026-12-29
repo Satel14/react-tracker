@@ -107,7 +107,8 @@ function calculateDaysLeft(targetDate) {
 
 async function fetchPlayersOnline() {
   const response = await fetch(
-    `https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${STEAM_PUBG_APP_ID}`
+    `https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${STEAM_PUBG_APP_ID}`,
+    { signal: AbortSignal.timeout(8000) }
   );
 
   if (!response.ok) {
@@ -137,6 +138,7 @@ async function fetchCurrentSeason() {
       Authorization: `Bearer ${PUBG_API_KEY}`,
       Accept: "application/vnd.api+json",
     },
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) {

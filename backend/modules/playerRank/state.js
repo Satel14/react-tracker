@@ -6,6 +6,8 @@ const { recordRateLimit } = require("../runtimeStats");
 const PAYLOAD_LIMIT = 500;
 // Per-resource fragments -- a clan, a mastery block, eight match summaries.
 const FRAGMENT_LIMIT = 2000;
+// A board is 500 rows, about 170 KB: the current ones and a few past seasons.
+const BOARD_LIMIT = 60;
 // Strings and timestamps. Cheap enough that the ceiling is only a backstop.
 const LOOKUP_LIMIT = 20000;
 
@@ -24,7 +26,7 @@ const matchSummaryCache = new BoundedMap(FRAGMENT_LIMIT);
 const matchRegionCache = new Map();
 const inFlightRankRequests = new Map();
 const stalePlayerDataCache = new BoundedMap(PAYLOAD_LIMIT);
-const leaderboardCache = new BoundedMap(FRAGMENT_LIMIT);
+const leaderboardCache = new BoundedMap(BOARD_LIMIT);
 const extrasCache = new BoundedMap(PAYLOAD_LIMIT);
 const inFlightExtrasRequests = new Map();
 const inFlightResolveRequests = new Map();

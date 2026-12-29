@@ -9,12 +9,19 @@ const { setRateLimited, isRateLimited } = require("./playerRank/state");
 const bundleCache = new Map();
 const inFlight = new Map();
 const BUNDLE_TTL_MS = 10 * 60 * 1000;
-// Budgeted in telemetry JSON bytes; measured retained heap runs ~1.3x that, so this caps the cache near 125 MB of Render's 512 MB.
-const BUNDLE_CACHE_BYTES = 96 * 1024 * 1024;
+// In bytes of telemetry JSON, which take about 1.3 times that once parsed. Node's
+// whole heap is 259 MB in a 512 MB container and one match runs 19-25 MB, so
+// this is room for one.
+const BUNDLE_CACHE_BYTES = 32 * 1024 * 1024;
 const BUNDLE_CACHE_ENTRIES = 24;
+// Loading holds the text and the parsed copy at once, so matches take turns. The
+// page gives up after 45 s: a longer line would only be work for nobody.
+const MAX_WAITING = 4;
 
 let now = () => Date.now();
 let cachedBytes = 0;
+let loading = false;
+const waiting = [];
 
 function __clearMatchCache() {
   bundleCache.clear();
@@ -33,6 +40,7 @@ function __matchCacheStats() {
     budgetBytes: BUNDLE_CACHE_BYTES,
     ttlMs: BUNDLE_TTL_MS,
     maxEntries: BUNDLE_CACHE_ENTRIES,
+    maxWaiting: MAX_WAITING,
   };
 }
 
@@ -68,10 +76,29 @@ function store(cacheKey, bundle, rawBytes, at) {
   evict(cacheKey);
   bundleCache.set(cacheKey, { bundle, bytes, storedAt: at });
   cachedBytes += bytes;
+  // A timer may fire a little before the clock agrees that the time is up.
+  setTimeout(() => dropExpired(now()), BUNDLE_TTL_MS + 1000).unref();
   while (cachedBytes > BUNDLE_CACHE_BYTES || bundleCache.size > BUNDLE_CACHE_ENTRIES) {
     const leastRecent = bundleCache.keys().next().value;
     if (leastRecent === undefined || leastRecent === cacheKey) break;
     evict(leastRecent);
+  }
+}
+
+async function takeTurn(job) {
+  if (loading) {
+    if (waiting.length >= MAX_WAITING) {
+      throw Object.assign(new Error("Too many matches are being prepared right now. Please try again in a minute."), { status: 503, busy: true });
+    }
+    await new Promise((resolve) => waiting.push(resolve));
+  }
+  loading = true;
+  try {
+    return await job();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else loading = false;
   }
 }
 
@@ -102,9 +129,12 @@ async function loadMatchBundle({ shard, matchId }) {
 
   const run = (async () => {
     try {
-      const { bundle, bytes } = await build({ matchShard, matchId });
-      store(cacheKey, bundle, bytes, now());
-      return bundle;
+      return await takeTurn(async () => {
+        dropExpired(now());
+        const { bundle, bytes } = await build({ matchShard, matchId });
+        store(cacheKey, bundle, bytes, now());
+        return bundle;
+      });
     } finally {
       inFlight.delete(cacheKey);
     }
