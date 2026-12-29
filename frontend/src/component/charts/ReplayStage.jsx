@@ -1,6 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { getMapMeta, highResUrl, HIGH_RES_SIZES, wantedRasterTier } from "../../helpers/mapMeta";
-import { buildTracks, sampleTracks } from "../../helpers/replayTracks";
+import { buildTracks, sampleTracks, STATE } from "../../helpers/replayTracks";
 import { createSweep, pruneFlashes, stretchFor } from "../../helpers/replayEvents";
 import { drawBackground, drawScene, pickIndex, SCREEN } from "../../helpers/replayScene";
 import {
@@ -104,7 +104,7 @@ const resolveColors = (el) => {
 
 const onLink = (e) => !!e.target.closest?.("a");
 
-const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, mapLabel, publish, layers, follow, fullscreenLabel = "Fullscreen", exitFullscreenLabel, children }, ref) => {
+const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, mapLabel, publish, layers, follow, onFollowChange, fullscreenLabel = "Fullscreen", exitFullscreenLabel, children }, ref) => {
   const wrapRef = useRef(null);
   const bgRef = useRef(null);
   const fxRef = useRef(null);
@@ -145,6 +145,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     deselect: null,
     mapGen: 0,
     follow: false,
+    shownDeath: null,
     crateArt: null,
     // Reused every frame by the layer selectors; never reallocated.
     shotBuf: [],
@@ -161,10 +162,13 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     return () => clearTimeout(v.deselect);
   }, [focusedAccountId]);
 
-  // Follow is armed by the caller and disarmed by the viewer: any pan or zoom
-  // means they want to look somewhere else, and a camera that snapped back
-  // would be unusable. Selecting someone re-arms it.
-  useEffect(() => { view.current.follow = !!follow && !!focusedAccountId; }, [follow, focusedAccountId]);
+  // Armed by the caller, disarmed by a drag. Zooming keeps it: at the smallest zoom
+  // the whole map is in view and there is nothing to follow.
+  useEffect(() => {
+    const v = view.current;
+    v.follow = !!follow && !!focusedAccountId;
+    v.shownDeath = null;
+  }, [follow, focusedAccountId]);
 
   // Layer flags are read by the draw loop every frame, so they live in the view
   // ref rather than in state: toggling one must not re-render the tree while
@@ -337,7 +341,6 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       if (zoom === null) return;
       e.preventDefault();
       if (!v.vw) return;
-      v.follow = false;
       const p = pointIn(el, e);
       moveCamera(zoomAt(v.cam, v.vw, v.vh, zoom, p.x, p.y));
     };
@@ -367,11 +370,16 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
 
         if (v.follow && focusedRef.current) {
           const i = tracks.meta.findIndex((m) => m.accountId === focusedRef.current);
-          if (i >= 0 && tracks.outState[i] !== 0) {
-            const next = followCamera(v.cam, tracks.outX[i], tracks.outY[i], v.vw, v.vh);
-            // followCamera returns the same object when nothing moved, so this
-            // only marks the background dirty on a real change.
-            if (next !== v.cam) { v.cam = next; v.bgDirty = true; }
+          if (i >= 0 && tracks.outState[i] !== STATE.ABSENT) {
+            // A death is shown once, and then the camera is the viewer's again.
+            const death = tracks.outState[i] === STATE.DEAD ? tracks.outDied[i] : null;
+            if (death === null || death !== v.shownDeath) {
+              const next = followCamera(v.cam, tracks.outX[i], tracks.outY[i], v.vw, v.vh);
+              // followCamera returns the same object when nothing moved, so this
+              // only marks the background dirty on a real change.
+              if (next !== v.cam) { v.cam = next; v.bgDirty = true; }
+            }
+            v.shownDeath = death;
           }
         }
 
@@ -442,7 +450,10 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     if (next === v.cam) return;
     // Dragging means the viewer wants to look elsewhere; a camera that snapped
     // back to the followed player would be unusable.
-    if (!v.gestures.pinching) v.follow = false;
+    if (v.follow && !v.gestures.pinching) {
+      v.follow = false;
+      onFollowChange?.(false);
+    }
     moveCamera(next);
   };
 
@@ -505,7 +516,6 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     const v = view.current;
     if (!v.vw || v.gestures.dragged || onLink(e)) return;
     clearTimeout(v.deselect);
-    v.follow = false;
     const p = pointIn(wrapRef.current, e);
     moveCamera(zoomAt(v.cam, v.vw, v.vh, v.cam.zoom * DOUBLE_CLICK_ZOOM, p.x, p.y));
   };

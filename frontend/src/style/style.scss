@@ -6496,6 +6496,13 @@ body {
         border-color: var(--accent);
         color: var(--text-strong);
       }
+
+      &[aria-pressed="true"],
+      &[aria-pressed="true"]:not(:disabled):not(.ant-btn-disabled):hover {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--bg);
+      }
     }
     .ant-slider-rail { background: rgba(255, 255, 255, 0.15); }
     .ant-slider-track { background: var(--accent); }

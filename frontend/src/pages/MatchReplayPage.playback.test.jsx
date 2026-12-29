@@ -1,7 +1,7 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import MatchReplayPage from "./MatchReplayPage";
 
 const player = (name, over = {}) => ({
@@ -45,11 +45,37 @@ const open = async () => {
   await screen.findByTestId("stage");
 };
 
+const followButton = () => screen.getByRole("button", { name: "pages.replay.follow" });
+const row = (name) => document.querySelector(`.replay-roster__row[data-account="account.${name}"]`);
 const press = (target, code, over = {}) => fireEvent.keyDown(target, { code, ...over });
 
 beforeEach(() => {
   stage.props = null;
   localStorage.clear();
+});
+
+describe("following", () => {
+  it("shows when a drag switched it off, and choosing a player switches it on again", async () => {
+    await open();
+    expect(followButton()).toHaveAttribute("aria-pressed", "true");
+    act(() => stage.props.onFollowChange(false));
+    expect(followButton()).toHaveAttribute("aria-pressed", "false");
+    expect(stage.props.follow).toBe(false);
+    act(() => stage.props.onSelect(null));
+    expect(followButton()).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(row("foe"));
+    expect(stage.props.focusedAccountId).toBe("account.foe");
+    expect(followButton()).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("stays off when the viewer switched it off himself", async () => {
+    await open();
+    act(() => stage.props.onFollowChange(false));
+    fireEvent.click(followButton());
+    fireEvent.click(followButton());
+    fireEvent.click(row("mate"));
+    expect(followButton()).toHaveAttribute("aria-pressed", "false");
+  });
 });
 
 it("tells the overlay how fast the match runs", async () => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Popover, Slider, Segmented, Tabs } from "antd";
 import { translate } from "react-switch-lang";
@@ -93,6 +93,17 @@ const MatchReplayPage = ({ t }) => {
   const [wantAnalysis, setWantAnalysis] = useState(false);
   const stageRef = useRef(null);
   const [follow, setFollow] = useState(true);
+  // A drag on the map switches Follow off, and choosing a player then switches it
+  // back on. Switched off by the button, it stays off.
+  const freedByDrag = useRef(false);
+  const onFollowChange = useCallback((on) => {
+    freedByDrag.current = !on;
+    setFollow(on);
+  }, []);
+  const selectPlayer = useCallback((id) => {
+    setFocusedAccountId(id);
+    if (id && freedByDrag.current) onFollowChange(true);
+  }, [onFollowChange]);
   // The stage reads these every frame out of its own ref; this copy only drives
   // the checkboxes, so a toggle costs one render of the control bar, not of the
   // animation.
@@ -251,10 +262,11 @@ const MatchReplayPage = ({ t }) => {
             clockRef={clock.clockRef}
             publish={clock.publish}
             focusedAccountId={focusedAccountId}
-            onSelect={setFocusedAccountId}
+            onSelect={selectPlayer}
             mapLabel={data.mapName}
             layers={layers}
             follow={follow}
+            onFollowChange={onFollowChange}
             fullscreenLabel={t("pages.replay.fullscreen")}
             exitFullscreenLabel={t("pages.replay.exitFullscreen")}
           >
@@ -298,8 +310,7 @@ const MatchReplayPage = ({ t }) => {
             high-res raster and the sprite atlas -- a visible blink for an
             action labelled the same as a shortcut that did neither. */}
         <Button
-          onClick={() => setFollow((on) => !on)}
-          type={follow ? "primary" : "default"}
+          onClick={() => { freedByDrag.current = false; setFollow((on) => !on); }}
           aria-pressed={follow}
           title={t("pages.replay.followHint")}
         >
@@ -362,7 +373,7 @@ const MatchReplayPage = ({ t }) => {
       <ReplayRoster
         rows={roster}
         focusedAccountId={focusedAccountId}
-        onSelect={setFocusedAccountId}
+        onSelect={selectPlayer}
         platform={platform}
         t={t}
       />

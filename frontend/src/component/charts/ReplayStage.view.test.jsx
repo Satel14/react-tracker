@@ -124,6 +124,65 @@ it("keeps the short-lived marks up longer when the match runs fast", () => {
   for (const kind of Object.keys(moments)) expect([kind, drawn(kind, 1), drawn(kind, 16)]).toEqual([kind, false, true]);
 });
 
+describe("following a player", () => {
+  const followed = { focusedAccountId: "a.me", follow: true };
+
+  it("zooming keeps the followed player in the middle", () => {
+    const onFollowChange = vi.fn();
+    const { wheel, cam, stage } = mount({ ...followed, onFollowChange });
+    wheel(-120, 6, { clientX: 700, clientY: 350 });
+    expect(cam().zoom).toBeGreaterThan(4);
+    expect(cam().cx).toBeCloseTo(2000, 0);
+    expect(cam().cy).toBeCloseTo(2000, 0);
+    fireEvent.doubleClick(stage, { clientX: 700, clientY: 350 });
+    run();
+    expect(cam().cx).toBeCloseTo(2000, 0);
+    expect(onFollowChange).not.toHaveBeenCalled();
+  });
+
+  it("a drag lets go of him and says so once", () => {
+    const onFollowChange = vi.fn();
+    const { wheel, drag, cam } = mount({ ...followed, onFollowChange });
+    wheel(-120, 6);
+    drag(-200, 0);
+    expect(cam().cx).toBeGreaterThan(2200);
+    drag(-50, 0);
+    expect(onFollowChange.mock.calls).toEqual([[false]]);
+  });
+
+  it("a drag that cannot move the map does not count", () => {
+    const onFollowChange = vi.fn();
+    const { drag } = mount({ ...followed, onFollowChange });
+    drag(-200, 60);
+    expect(onFollowChange).not.toHaveBeenCalled();
+  });
+
+  it("shows where a player died, and then leaves the camera to the viewer", () => {
+    const { clockRef, wheel, cam, ui, rerender } = mount({ focusedAccountId: "a.gone", follow: true });
+    const seek = (t) => { act(() => clockRef.current.seek(t)); run(); };
+    seek(100);
+    // Zooming now goes to the cursor, and stays there while the replay moves on.
+    wheel(-120, 6, { clientX: 700, clientY: 100 });
+    seek(101);
+    expect(cam().cx).toBeGreaterThan(5000);
+    // Alive again earlier in the match, he is followed; his death brings the camera back once.
+    seek(10);
+    expect(cam().cx).toBeCloseTo(3000, 0);
+    wheel(-60, 1, { clientX: 700, clientY: 100 });
+    seek(60);
+    expect(cam().cx).toBeCloseTo(3000, 0);
+    wheel(-60, 1, { clientX: 700, clientY: 100 });
+    expect(cam().cx).toBeGreaterThan(3010);
+    // Choosing a body in the roster shows where it lies, also one that fell in the same second.
+    rerender(ui({ focusedAccountId: "a.also" }));
+    run();
+    expect([Math.round(cam().cx), Math.round(cam().cy)]).toEqual([5000, 3000]);
+    rerender(ui({ focusedAccountId: "a.gone" }));
+    run();
+    expect(cam().cx).toBeCloseTo(3000, 0);
+  });
+});
+
 describe("clicks on the map", () => {
   it("selects at once, and clears a selection only when no second click follows", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
