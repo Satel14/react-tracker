@@ -357,6 +357,8 @@
       "empty": "Nobody here yet. Open a player's profile and press “{button}”. The list is kept on this device only.",
       "find": "Find a player",
       "nameless": "Name unknown",
+      "fullTitle": "Favorites are full",
+      "fullText": "The list holds {max} players. Remove one to save another.",
       "yes": "Yes",
       "no": "No"
     },
