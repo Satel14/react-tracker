@@ -103,8 +103,8 @@
         "rankHint": "PUBG did not answer. Press Update in a couple of minutes.",
         "recap": "PUBG did not answer about ranked matches. Press Update in a couple of minutes.",
         "season": "PUBG did not answer, so this season's stats did not load. Press Update in a couple of minutes.",
-        "ranked": "PUBG did not answer about ranked matches. The numbers below count normal matches only.",
-        "normal": "PUBG did not answer about normal matches. The numbers below count ranked matches only.",
+        "ranked": "PUBG did not answer about ranked matches, so this season's stats count normal matches only.",
+        "normal": "PUBG did not answer about normal matches, so this season's stats count ranked matches only.",
         "matches": "PUBG did not answer, so the recent matches did not load. Press Update in a couple of minutes.",
         "someMatches": "Not all recent matches are here: PUBG did not answer about {count} of them."
       },
