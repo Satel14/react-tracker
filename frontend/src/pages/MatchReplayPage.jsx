@@ -364,10 +364,13 @@ const MatchReplayPage = ({ t }) => {
               rootClassName is load-bearing: antd's popover surface is white by
               default and this app never themed it, so without it the panel
               renders white with white-on-white toggles. Measured in the browser,
-              not guessed -- jsdom has no cascade to catch it. */}
+              not guessed -- jsdom has no cascade to catch it.
+
+              Plain "top" is the one placement antd shifts back onto the screen;
+              the corner ones can only flip, and neither corner fits on a phone. */}
           <Popover
             trigger="click"
-            placement="topLeft"
+            placement="top"
             getPopupContainer={inPlayer}
             rootClassName="match-replay__pop"
             content={(

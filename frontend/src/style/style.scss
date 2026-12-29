@@ -6193,9 +6193,8 @@ body {
 // keeping the names apart is what stops them being edited into each other.
 .replay-feed {
   position: absolute;
-  // Below the clock, which sits at top 8 and reserves right 44 for the
-  // fullscreen button. This clears both rather than tucking under either.
-  top: 52px;
+  // Below the clock, which ends at 60, and the fullscreen button beside it.
+  top: 64px;
   right: 8px;
   display: flex;
   flex-direction: column;
@@ -6322,7 +6321,6 @@ body {
   }
 
   @media (max-width: 760px) {
-    top: 46px;
     font-size: 11px;
     max-width: 60%;
   }
@@ -6330,6 +6328,14 @@ body {
 
 @media (max-width: 760px) {
   .replay-stage::before { padding-top: 75%; }
+
+  // On a small map the panels would hide the players under them. The squad is the
+  // first card of the roster right below, and the newest feed lines come first.
+  // Fullscreen has room for both, and no roster.
+  .match-replay__layout:not(:fullscreen) {
+    .replay-overlay__team,
+    .replay-feed__line:nth-child(n + 3) { display: none; }
+  }
 }
 
 .aggregate-heatmap {
@@ -6533,7 +6539,14 @@ body {
   &__layers-trigger { gap: 6px; }
   // Only rendered when a layer is off, which is the whole point of it.
   &__layers-count { color: var(--warn); font-size: 12px; font-variant-numeric: tabular-nums; }
-  &__layers-pop { max-width: 320px; }
+  &__layers-pop {
+    max-width: min(320px, calc(100vw - 72px));
+    max-height: 60vh;
+    overflow-y: auto;
+    // Room for the focus ring, which the scroll box would cut off.
+    padding: 4px;
+    margin: -4px;
+  }
   &__scrubber { flex: 1; min-width: 180px; }
   &__layers {
     display: grid;
