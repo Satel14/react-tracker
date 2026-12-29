@@ -2120,18 +2120,6 @@ body {
       display: inline-flex;
       align-items: center;
 
-      .dropdown-lang {
-        display: inline-flex;
-        align-items: center;
-      }
-
-      .dropdown-lang .ant-dropdown-trigger {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        line-height: 1;
-      }
-
       span {
         color: var(--text-strong);
         font-weight: 700;
@@ -2151,12 +2139,20 @@ body {
       line-height: 1;
       display: inline-flex;
       align-items: center;
+    }
 
-      .dropdown-theme .ant-dropdown-trigger {
-        display: inline-flex;
-        align-items: center;
-        line-height: 1;
-      }
+    // The language and theme buttons, in the bar and in the phone menu.
+    .dropdown-lang,
+    .dropdown-theme {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--text-strong);
+      line-height: 1;
+      cursor: pointer;
     }
 
     .right-menu {

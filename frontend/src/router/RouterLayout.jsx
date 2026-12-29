@@ -11,6 +11,7 @@ import CookieRules from "../component/CookieRule";
 import RouteErrorBoundary from "../component/RouteErrorBoundary";
 import themes from "../component/config/themes";
 import { readStoredItem } from "../helpers/browserStorage";
+import { useAddressLanguage } from "../Language/useAddressLanguage";
 import { useDocumentTitle } from "./useDocumentTitle";
 import "../style/style.scss";
 
@@ -41,6 +42,7 @@ const getInitialTheme = () => {
 const RouterLayout = () => {
   const location = useLocation();
   const [currentTheme, setCurrentTheme] = useState(getInitialTheme);
+  const languageReady = useAddressLanguage(location.pathname);
   useDocumentTitle(location.pathname);
 
   useEffect(() => {
@@ -55,43 +57,34 @@ const RouterLayout = () => {
 
   const isChromeless = location.pathname.startsWith("/overlay/");
 
+  const page = languageReady ? (
+    <RouteErrorBoundary resetKey={location.pathname}>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes location={location}>
+          {routes.map((route) => (
+            <Route
+              key={route.path}
+              path={route.path}
+              element={routeElement(route)}
+            />
+          ))}
+          <Route path="*" element={<ErrorPage />} />
+        </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
+  ) : (
+    <RouteFallback />
+  );
+
   return (
     <LazyMotion features={domAnimation}>
       {isChromeless ? (
-        <div className="app app--chromeless">
-          <RouteErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={<RouteFallback />}>
-              <Routes location={location}>
-                {routes.map((route) => (
-                  <Route
-                    key={route.path}
-                    path={route.path}
-                    element={routeElement(route)}
-                  />
-                ))}
-                <Route path="*" element={<ErrorPage />} />
-              </Routes>
-            </Suspense>
-          </RouteErrorBoundary>
-        </div>
+        <div className="app app--chromeless">{page}</div>
       ) : (
         <div className={"app " + currentTheme}>
           <Navbar />
           <main className="content">
-            <RouteErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<RouteFallback />}>
-                <Routes location={location}>
-                  {routes.map((route) => (
-                    <Route
-                      key={route.path}
-                      path={route.path}
-                      element={routeElement(route)}
-                    />
-                  ))}
-                  <Route path="*" element={<ErrorPage />} />
-                </Routes>
-              </Suspense>
-            </RouteErrorBoundary>
+            {page}
           </main>
           <Footer />
           <CookieRules />

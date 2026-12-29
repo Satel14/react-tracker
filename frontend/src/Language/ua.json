@@ -6,7 +6,8 @@
         "obs": "OBS оверлей",
         "help": "Допомога",
         "ranks": "Ранги",
-        "rankPoints": "Рейтингові бали"
+        "rankPoints": "Рейтингові бали",
+        "language": "Мова"
     },
     "pages": {
         "main": {

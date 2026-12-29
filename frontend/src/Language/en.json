@@ -6,7 +6,8 @@
     "obs": "OBS overlay",
     "help": "Help",
     "ranks": "Ranks",
-    "rankPoints": "Rank points"
+    "rankPoints": "Rank points",
+    "language": "Language"
   },
   "pages": {
     "main": {

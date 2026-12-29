@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 vi.mock("antd", () => ({
@@ -8,15 +8,14 @@ vi.mock("antd", () => ({
   Button: ({ children, onClick }) => <button onClick={onClick}>{children}</button>,
   Spin: () => null,
 }));
-vi.mock("react-switch-lang", () => ({
-  setTranslations: vi.fn(), setDefaultLanguage: vi.fn(), setLanguage: vi.fn(),
-  translate: (Component) => (props) => <Component {...props} t={(key) => key} />,
-}));
+// Empty dictionaries: every text on screen is its own key.
+vi.mock("../Language/en.json", () => ({ default: {} }));
+vi.mock("../Language/ua.json", () => ({ default: {} }));
 vi.mock("../router/routes", () => ({ default: [] }));
 vi.mock("./Navbar", () => ({ default: () => null }));
 vi.mock("./Footer", () => ({ default: () => null }));
 
-let SetLanguage, SetTheme, CookieRule, RouterLayout, getCurrentLocale;
+let SetLanguage, SetTheme, CookieRule, RouterLayout, getCurrentLocale, useAddressLanguage;
 beforeEach(async () => {
   vi.resetModules();
   window.localStorage.clear();
@@ -25,33 +24,39 @@ beforeEach(async () => {
   ({ default: CookieRule } = await import("./CookieRule"));
   ({ default: RouterLayout } = await import("../router/RouterLayout"));
   ({ getCurrentLocale } = await import("../helpers/locale"));
+  ({ useAddressLanguage } = await import("../Language/useAddressLanguage"));
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   delete window.App;
 });
-const Location = () => <output>{useLocation().pathname}</output>;
+// The language switch under the root that applies an address's language.
+const Language = () => {
+  const { pathname } = useLocation();
+  useAddressLanguage(pathname);
+  return <><SetLanguage /><output>{pathname}</output></>;
+};
 
-test.each(["getter", "getItem"])("shell controls render when storage %s throws", (failure) => {
+test.each(["getter", "getItem"])("shell controls render when storage %s throws", async (failure) => {
   const deny = () => { throw new DOMException("Disabled", "SecurityError"); };
   if (failure === "getter") vi.spyOn(window, "localStorage", "get").mockImplementation(deny);
   else vi.spyOn(Storage.prototype, "getItem").mockImplementation(deny);
-  render(<MemoryRouter initialEntries={["/ua/ranks"]}><SetLanguage /><SetTheme /><CookieRule /></MemoryRouter>);
-  expect(screen.getByText("UA", { selector: "span" })).toBeInTheDocument();
+  render(<MemoryRouter initialEntries={["/ua/ranks"]}><Language /><SetTheme /><CookieRule /></MemoryRouter>);
+  expect(await screen.findByText("UA", { selector: "span" })).toBeInTheDocument();
   expect(screen.getByText("other.cookie.accept")).toBeInTheDocument();
   expect(screen.getByText("green", { selector: "button" })).toBeInTheDocument();
 });
 
-test("language selection still navigates and formats Ukrainian after a failed write and remount", () => {
+test("language selection still navigates and formats Ukrainian after a failed write and remount", async () => {
   localStorage.setItem("lang", "en");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
-  const first = render(<MemoryRouter initialEntries={["/ranks"]}><SetLanguage /><Location /></MemoryRouter>);
+  const first = render(<MemoryRouter initialEntries={["/ranks"]}><Language /></MemoryRouter>);
   fireEvent.click(screen.getByText("ua", { selector: "button" }));
   expect(screen.getByText("/ua/ranks")).toBeInTheDocument();
-  expect(getCurrentLocale()).toBe("uk-UA");
+  await waitFor(() => expect(getCurrentLocale()).toBe("uk-UA"));
   first.unmount();
-  render(<MemoryRouter initialEntries={["/help"]}><SetLanguage /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={["/help"]}><Language /></MemoryRouter>);
   expect(screen.getByText("UA", { selector: "span" })).toBeInTheDocument();
 });
 
