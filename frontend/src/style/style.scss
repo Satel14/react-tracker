@@ -2045,6 +2045,23 @@ body {
       }
     }
 
+    // A tablet on its side: the Ukrainian words need the room of the icons too.
+    @media (min-width: 961px) and (max-width: 1100px) {
+      html:lang(uk) &__logo {
+        font-size: 21px;
+      }
+
+      html:lang(uk) & .ant-menu-item {
+        .anticon {
+          display: none;
+        }
+
+        .ant-menu-title-content {
+          margin-inline-start: 0;
+        }
+      }
+    }
+
     svg {
       font-size: 24px;
     }
