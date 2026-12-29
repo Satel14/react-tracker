@@ -6763,6 +6763,13 @@ body {
       .replay-roster__name,
       .replay-roster__state-mark { color: inherit; }
       .replay-roster__kills { opacity: 1; }
+
+      // The tint of a chosen row costs contrast, and the viewer's own row opens as chosen.
+      &.is-selected {
+        color: var(--text);
+
+        .replay-roster__state { color: inherit; }
+      }
     }
     // PUBG reports health 0 for the whole time a player is downed (measured:
     // 121 of 121 DBNO samples), so the FILL is zero-width and colouring it
