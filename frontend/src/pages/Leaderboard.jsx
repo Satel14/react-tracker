@@ -56,10 +56,9 @@ const Leaderboard = ({ t }) => {
   const [seasons, setSeasons] = useState([]);
   const [currentSeasonId, setCurrentSeasonId] = useState(null);
   const season = seasonParam || currentSeasonId;
-  // Kept with the selection they answer for: rows never stand under another
-  // region's selectors, and a refresh leaves them on screen until it is done.
-  // Until there is an answer the skeleton stands in, from the first render on,
-  // or everything below the table jumps.
+  // Kept with the selection it answers for: no rows under another region's
+  // selectors, and a refresh leaves them in place. Without an answer the skeleton
+  // stands in from the first render on, or everything below the table jumps.
   const boardKey = [platform, gameMode, seasonParam || ""].join("|");
   const [board, setBoard] = useState(null);
   const [failedKey, setFailedKey] = useState(null);
@@ -122,6 +121,8 @@ const Leaderboard = ({ t }) => {
         const rows = res?.data?.entries || (res?.code === "not_found" ? NO_ENTRIES : null);
         if (rows) {
           setBoard({ key: boardKey, entries: rows, fetchedAt: res.data?.fetchedAt, stale: res.data?.stale });
+          // A picked player who has left the board has no row to untick.
+          setSelected((picked) => picked.filter((key) => rows.some((row) => rowKeyOf(row) === key)));
         } else {
           setFailedKey(boardKey);
         }

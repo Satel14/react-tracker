@@ -488,6 +488,28 @@ test("players found through separate searches can be compared", async () => {
   expect(decodeURIComponent(navigate.mock.calls[0][0])).toBe("/compare?p1=steam:Alpha&p2=steam:Bravo");
 });
 
+test("a picked player who is gone after a refresh gives the place back", async () => {
+  const [alpha, bravo] = sampleEntries;
+  const charlie = { ...bravo, rank: 3, accountId: "account.c", name: "Charlie" };
+  const delta = { ...bravo, rank: 4, accountId: "account.d", name: "Delta" };
+  getLeaderboard
+    .mockResolvedValueOnce(boardAnswer({ entries: [alpha, bravo, charlie, delta] }))
+    .mockResolvedValueOnce(boardAnswer({ entries: [bravo, charlie, delta] }));
+  await renderIn("en", async () => {
+    await screen.findByText("Alpha");
+    const box = (name) => screen.getByRole("checkbox", { name: `Compare ${name}` });
+    for (const name of ["Alpha", "Bravo", "Charlie"]) fireEvent.click(box(name));
+    expect(box("Delta")).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByText("Alpha")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Compare \(2\)/ })).toBeInTheDocument();
+    fireEvent.click(box("Delta"));
+    fireEvent.click(screen.getByRole("button", { name: /Compare \(3\)/ }));
+    expect(decodeURIComponent(navigate.mock.calls[0][0])).toBe("/compare?p1=steam:Bravo&p2=steam:Charlie&p3=steam:Delta");
+  });
+});
+
 test("links a steam-region row to the steam shard", async () => {
   renderPage();
   const link = await screen.findByRole("link", { name: "Alpha" });
