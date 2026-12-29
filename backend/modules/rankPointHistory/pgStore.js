@@ -100,7 +100,7 @@ async function loadSeries({ shard, accountId, seasonId }, limit = SNAPSHOT_LIMIT
     recordDbOk("rank-point-history");
     return rows.map(rowToSnapshot).reverse();
   } catch (e) {
-    recordDbError("rank-point-history", e.message);
+    recordDbError("rank-point-history", e);
     throw e;
   }
 }
@@ -127,8 +127,8 @@ async function recordReading({ shard, accountId, seasonId }, reading, { latest =
     recordDbOk("rank-point-history");
     return { changed: true, id: toNumber(rows[0]?.id) };
   } catch (e) {
-    console.log(`[RP] Postgres write failed: ${e.message}`);
-    recordDbError("rank-point-history", e.message);
+    console.log(`[RP] Postgres write failed: ${e.message || e.code}`);
+    recordDbError("rank-point-history", e);
     return { changed: false, error: e.message };
   }
 }
@@ -138,7 +138,7 @@ async function warm() {
   try {
     await ensureTable();
   } catch (e) {
-    console.log(`[RP] Warmup failed: ${e.message}`);
+    console.log(`[RP] Warmup failed: ${e.message || e.code}`);
   }
 }
 

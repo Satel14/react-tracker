@@ -114,6 +114,17 @@ describe("the overlay on a stream", () => {
     }
   });
 
+  // A streamer's own 40 lookups a minute would be gone in half a one.
+  test("does not ask more often than every half a minute, whatever its address says", async () => {
+    vi.useFakeTimers();
+    getPlayerData.mockResolvedValue(answer());
+    await load("?refresh=1");
+    await act(async () => { await vi.advanceTimersByTimeAsync(29 * 1000); });
+    expect(getPlayerData).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(getPlayerData).toHaveBeenCalledTimes(2);
+  });
+
   test("does not call a player unranked when PUBG did not answer about the rank", async () => {
     getPlayerData.mockResolvedValue(answer({ season: { rankedInfo: null }, unanswered: ["ranked"] }));
     const view = await load();
@@ -169,6 +180,13 @@ describe("an answer with a part missing", () => {
     );
     expect(card(view)).toContain("Gold 3 - 1,972 RP");
     expect(card(view)).toContain("113");
+  });
+
+  test("keeps the name when the answer has an account id in its place", async () => {
+    const id = `account.${"a".repeat(32)}`;
+    const view = await loadInTurn(answer(), answer({ platformInfo: { platformUserHandle: id } }));
+    expect(card(view)).toContain("Neo");
+    expect(card(view)).not.toContain("account.");
   });
 
   test("does not hold back a new rank when only the matches are missing", async () => {

@@ -3,6 +3,10 @@ const { validationResult, body } = require("express-validator");
 const MESSAGE = require("../constant/responseMessage");
 const { escapeHtml } = require("../modules/escapeHtml");
 
+// The page waits 45 s and then offers to send again, so an answer that comes
+// later would mean the same report twice.
+const SEND_TIMEOUT_MS = 10 * 1000;
+
 // Built on first send, not at import. The Resend constructor throws on a
 // missing key, and this module is reached from server.js through routes.js ->
 // routes/articles.js -- so at module scope that throw happened inside require,
@@ -73,7 +77,7 @@ module.exports.sendBugReport = async (req, res) => {
                 <h3>Description:</h3>
                 <p>${escapeHtml(description).replace(/\n/g, "<br/>")}</p>
             `,
-        });
+        }, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
 
         // The SDK resolves with `{ data, error }` rather than rejecting, so an
         // API refusal never reaches the catch below. Unread, it made every

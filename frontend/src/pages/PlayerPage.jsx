@@ -33,6 +33,8 @@ import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
 import { resolveHistoryCandidate } from "../helpers/playerHistory";
 import { statNumber, statDisplay } from "../helpers/playerStats";
+import { withKnownName } from "../helpers/knownName";
+import { countWord } from "../helpers/countWord";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
@@ -321,11 +323,13 @@ const rpSummaryLine = (rankPoints, shown, t) => {
 
   if (kind !== "group") return null;
   const counted = Number(matches) || 0;
-  const partial = shown > 0 && counted > shown;
+  // The rank is read more often than the list, so its matches may not be there yet.
+  const form = !shown ? "Unlisted" : counted > shown ? "Partial" : counted === 1 ? "One" : "";
   return {
     kind,
-    text: t(`pages.player.matches.rpSummary${direction}${partial ? "Partial" : ""}`, {
+    text: t(`pages.player.matches.rpSummary${direction}${form}`, {
       value: amount,
+      since: formatMatchDate(since, t),
       count: counted,
       shown,
       matches: pluralUa(counted, RP_MATCH_FORMS),
@@ -566,6 +570,7 @@ const PlayerPage = ({ t }) => {
       trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
     }
     const shown = shownRef.current;
+    payload = withKnownName(payload, platform, shown);
     if (payload) {
       // Nobody asked for a silent refresh, so it may not cost the page anything.
       if (silent && takesAway(shown, payload)) return;
@@ -1127,7 +1132,7 @@ const PlayerPage = ({ t }) => {
       <section className="player-card">
         <div className="player-card__head">
           <h3>{t("pages.weapons.title")}</h3>
-          <span>{t("pages.weapons.subtitle", { count: weaponMastery.length })}</span>
+          <span>{t("pages.weapons.subtitle", { count: weaponMastery.length, word: countWord(weaponMastery.length, t("pages.weapons.words")) })}</span>
         </div>
 
         {visibleCategories.map((cat) => (
@@ -1163,13 +1168,13 @@ const PlayerPage = ({ t }) => {
                     <span style={{ width: `${Math.max(6, Math.min(100, (weapon.kills / maxKills) * 100))}%` }} />
                   </div>
                   <div className="player-weapon-card__stats">
-                    <div><span>{t("pages.weapons.kills")}</span><strong>{weapon.kills.toLocaleString()}</strong></div>
-                    <div><span>{t("pages.weapons.headshots")}</span><strong>{weapon.headshots.toLocaleString()}</strong></div>
-                    <div><span>{t("pages.weapons.damage")}</span><strong>{weapon.damage.toLocaleString()}</strong></div>
+                    <div><span>{t("pages.weapons.kills")}</span><strong>{weapon.kills.toLocaleString(getCurrentLocale())}</strong></div>
+                    <div><span>{t("pages.weapons.headshots")}</span><strong>{weapon.headshots.toLocaleString(getCurrentLocale())}</strong></div>
+                    <div><span>{t("pages.weapons.damage")}</span><strong>{weapon.damage.toLocaleString(getCurrentLocale())}</strong></div>
                     <div><span>{t("pages.weapons.dmgPerKill")}</span><strong>{weapon.avgDamagePerKill}</strong></div>
-                    <div><span>{t("pages.weapons.knocks")}</span><strong>{weapon.groggies.toLocaleString()}</strong></div>
+                    <div><span>{t("pages.weapons.knocks")}</span><strong>{weapon.groggies.toLocaleString(getCurrentLocale())}</strong></div>
                     <div><span>{t("pages.weapons.longest")}</span><strong>{weapon.longestKill}m</strong></div>
-                    <div><span>XP</span><strong>{weapon.xp.toLocaleString()}</strong></div>
+                    <div><span>XP</span><strong>{weapon.xp.toLocaleString(getCurrentLocale())}</strong></div>
                   </div>
                 </div>
               ))}
@@ -1208,7 +1213,7 @@ const PlayerPage = ({ t }) => {
                     {to ? <Link className="profile-link" to={to}>{mate.name}</Link> : mate.name}
                   </strong>
                   <span>
-                    {t("pages.squad.matchesShared", { count: mate.shared })}
+                    {t("pages.squad.matchesShared", { count: mate.shared, word: countWord(mate.shared, t("pages.squad.sharedWords")) })}
                     {mate.bestPlacement ? ` - ${t("pages.squad.bestPlace")} #${mate.bestPlacement}` : ""}
                   </span>
                   {/* Only rendered once the overlap has actually been measured:
@@ -1218,7 +1223,7 @@ const PlayerPage = ({ t }) => {
                       {t("pages.squad.overlap", {
                         shared: overlapByAccount.get(mate.accountId).sharedMatches,
                         total: overlapByAccount.get(mate.accountId).theirMatches,
-                        percent: overlapByAccount.get(mate.accountId).sharePct,
+                        percent: overlapByAccount.get(mate.accountId).sharePct.toLocaleString(getCurrentLocale()),
                       })}
                     </small>
                   ) : null}
@@ -1226,7 +1231,7 @@ const PlayerPage = ({ t }) => {
               </div>
               <div className="player-squad-item__stats">
                 <div><span>{t("pages.squad.kills")}</span><strong>{mate.totalKills}</strong></div>
-                <div><span>{t("pages.squad.damage")}</span><strong>{mate.totalDamage.toLocaleString()}</strong></div>
+                <div><span>{t("pages.squad.damage")}</span><strong>{mate.totalDamage.toLocaleString(getCurrentLocale())}</strong></div>
               </div>
             </article>
             );
@@ -1885,7 +1890,11 @@ const PlayerPage = ({ t }) => {
         <div className="player-hero-main">
           <div className="player-identity player-identity--minimal">
             <div className="player-identity__meta">
-              <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}</div>
+              <div className="player-identity__name">
+                {isAccountIdentifier(data?.platformInfo?.platformUserHandle)
+                  ? t("pages.favorites.nameless")
+                  : data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}
+              </div>
               <div className="player-identity__badges">
                 <span>{(data?.platformInfo?.platformSlug || platform || "steam").toUpperCase()}</span>
                 {pastSeasonLabel ? <span>{pastSeasonLabel}</span> : null}

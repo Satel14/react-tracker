@@ -10,7 +10,7 @@ const { createCorsOptions } = require("./modules/corsConfig");
 require("dotenv").config();
 const routes = require("./routes");
 const { warmRecentSearches, flushRecentSearches } = require("./modules/recentSearches");
-const { warmRankPointHistory } = require("./modules/rankPointHistory");
+const { warmRankPointHistory, flushRankPointHistory } = require("./modules/rankPointHistory");
 const { getDbHealth } = require("./modules/db/health");
 const { endPool } = require("./modules/db/pool");
 const { getRuntimeStats } = require("./modules/runtimeStats");
@@ -21,6 +21,7 @@ const { logFailure } = require("./modules/logFailure");
 const { isEmbedded } = require("./modules/crossSite");
 const { closeGracefully } = require("./modules/gracefulShutdown");
 const { egressBudget } = require("./modules/egressBudget");
+const { createFloodGuard } = require("./modules/floodGuard");
 
 const app = express();
 
@@ -28,8 +29,10 @@ const app = express();
 // keyed on the visitor by modules/clientKey.js.
 app.set("trust proxy", 1);
 
+app.use(createFloodGuard());
 app.use(helmet());
 app.use(cors(createCorsOptions(process.env.CORS_ORIGIN)));
+app.use(egressBudget.limit);
 // The longest honest body is a 5000-character bug report.
 app.use(bodyParser.json({ limit: "32kb" }));
 
@@ -43,12 +46,9 @@ app.use(compression());
 // an empty list, so an outage is invisible from the outside: on 2026-09-10 the
 // Neon transfer allowance ran out and recent searches, the tier census and RP
 // history were blank for days, each looking like "nothing collected yet".
-// `runtime` and `caches` are counted in memory and reset with the process, which
-// on this instance is several times a day. They are here for a person reading
-// during real traffic or straight after an incident -- not for the six-hourly
-// health watch, which wakes the instance with its own request and would only
-// ever see a process seconds old with every count at zero. uptime is what makes
-// them mean anything, so it stays alongside.
+// The health watch (.github/workflows/healthz-watch.yml) judges `db`, `uptime`,
+// `memory` and `node`, and takes a missing field for no news: rename one there
+// as well. The rest is for a person and starts over with the process.
 const mb = (bytes) => Math.round(bytes / 1024 / 1024);
 
 app.get("/healthz", (_req, res) =>
@@ -78,7 +78,6 @@ app.use("/api", (req, res, next) => {
   return next();
 });
 
-app.use("/api", egressBudget.limit);
 app.use(["/api/player", "/api/leaderboard", "/api/seasons"], (req, _res, next) => withClient(clientKey(req), next));
 
 routes(app);
@@ -122,5 +121,5 @@ server.headersTimeout = 121 * 1000;
 
 process.once("SIGTERM", () => {
   console.log("[HTTP] asked to stop, finishing what is running");
-  closeGracefully({ server, cleanUp: () => flushRecentSearches().then(endPool) });
+  closeGracefully({ server, cleanUp: () => Promise.all([flushRecentSearches(), flushRankPointHistory()]).then(endPool) });
 });

@@ -5,7 +5,7 @@ const texts = (node, path = "") =>
   Object.entries(node).flatMap(([key, value]) =>
     typeof value === "object" ? texts(value, `${path}${key}.`) : [{ key: `${path}${key}`, text: value }]);
 
-const FORMAL = /(?<!\p{L})(?:ви|вас|вам|вами|ваш\p{L}*|\p{L}+(?:іть|йте|жте|ньте|тесь|єте|єтеся|ите|итеся))(?!\p{L})/giu;
+const FORMAL = /(?<!\p{L})(?:ви|вас|вам|вами|ваш\p{L}*|\p{L}+(?:іть|йте|мте|жте|ньте|тесь|єте|єтеся|ите|итеся))(?!\p{L})/giu;
 const NOT_A_VERB = ["навіть"];
 
 // "Спробуй" on one page and "Спробуйте" on the next read like two sites.

@@ -34,8 +34,12 @@ test("all senders together have a daily limit, and a mistyped form does not coun
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   t.after(() => new Promise((done) => { server.closeAllConnections(); server.close(done); }));
-  const send = async (visitor) =>
-    (await fetch(`http://127.0.0.1:${server.address().port}/send`, { method: "POST", headers: { "cf-connecting-ip": visitor } })).status;
+  let body;
+  const send = async (visitor) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/send`, { method: "POST", headers: { "cf-connecting-ip": visitor } });
+    body = await res.json();
+    return res.status;
+  };
 
   answer = 422;
   for (let i = 0; i < 5; i += 1) assert.equal(await send("203.0.113.1"), 422);
@@ -43,4 +47,5 @@ test("all senders together have a daily limit, and a mistyped form does not coun
   assert.equal(await send("203.0.113.1"), 200);
   assert.equal(await send("203.0.113.2"), 200);
   assert.equal(await send("203.0.113.3"), 429);
+  assert.equal(body.code, "daily_limit", "the form must not promise that an hour helps");
 });

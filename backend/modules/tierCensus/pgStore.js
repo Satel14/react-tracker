@@ -313,7 +313,7 @@ function ensureTable() {
         getPool()
           .query(ADD_GAME_MODE_SQL)
           .catch((error) => {
-            console.log(`[census] game_mode column unavailable: ${error.message}`);
+            console.log(`[census] game_mode column unavailable: ${error.message || error.code}`);
           }),
       )
       // Same reasoning, one statement for all fifteen match-stat columns.
@@ -321,7 +321,7 @@ function ensureTable() {
         getPool()
           .query(ADD_MATCH_STATS_SQL)
           .catch((error) => {
-            console.log(`[census] could not add the match stat columns: ${error.message}`);
+            console.log(`[census] could not add the match stat columns: ${error.message || error.code}`);
           }),
       )
       // Asked whatever the ALTER did, because the ALTER's outcome is not the
@@ -337,8 +337,8 @@ function ensureTable() {
           .catch((error) => {
             hasMatchStats = false;
             ensureTablePromise = null;
-            console.log(`[census] could not read the column catalog: ${error.message}`);
-            recordDbError("census", error.message);
+            console.log(`[census] could not read the column catalog: ${error.message || error.code}`);
+            recordDbError("census", error);
           }),
       )
       .catch((error) => {
@@ -380,8 +380,8 @@ async function recordObservations(observations) {
     return result?.rowCount ?? 0;
   } catch (error) {
     // A census is not worth an outage. Same posture as every other store here.
-    console.log(`[census] could not record observations: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not record observations: ${error.message || error.code}`);
+    recordDbError("census", error);
     return 0;
   }
 }
@@ -405,8 +405,8 @@ async function readWindow({ shard, seasonId, days }) {
       rosterCount: row.roster_count ?? null,
     }));
   } catch (error) {
-    console.log(`[census] could not read the window: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read the window: ${error.message || error.code}`);
+    recordDbError("census", error);
     return [];
   }
 }
@@ -421,8 +421,8 @@ async function readLobbyCounts({ shard, seasonId, windowDate }) {
     recordDbOk("census");
     return (result?.rows ?? []).map((row) => ({ matchId: row.match_id, players: row.players }));
   } catch (error) {
-    console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message || error.code}`);
+    recordDbError("census", error);
     return [];
   }
 }
@@ -435,8 +435,8 @@ async function readLobbyTiers({ shard, seasonId, windowDate }) {
     recordDbOk("census");
     return (result?.rows ?? []).map((row) => row.tiers);
   } catch (error) {
-    console.log(`[census] could not read the lobbies of ${windowDate}: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read the lobbies of ${windowDate}: ${error.message || error.code}`);
+    recordDbError("census", error);
     return [];
   }
 }
@@ -454,8 +454,8 @@ async function readClosedDays({ shard, days }) {
       refused: row.refused,
     }));
   } catch (error) {
-    console.log(`[census] could not read which days are finished: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read which days are finished: ${error.message || error.code}`);
+    recordDbError("census", error);
     return [];
   }
 }
@@ -468,8 +468,8 @@ async function closeDay({ shard, seasonId, windowDate, lobbies, refused = false 
     recordDbOk("census");
     return true;
   } catch (error) {
-    console.log(`[census] could not record ${windowDate} as finished: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not record ${windowDate} as finished: ${error.message || error.code}`);
+    recordDbError("census", error);
     return false;
   }
 }
@@ -482,8 +482,8 @@ async function readLatestSeason({ shard, exclude = "", minWindows = 1 }) {
     recordDbOk("census");
     return result?.rows?.[0]?.season_id ?? null;
   } catch (error) {
-    console.log(`[census] could not read the latest season: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read the latest season: ${error.message || error.code}`);
+    recordDbError("census", error);
     return null;
   }
 }
@@ -496,8 +496,8 @@ async function readRankPoints({ shard, seasonId, days }) {
     recordDbOk("census");
     return (result?.rows ?? []).map((row) => row.rank_point);
   } catch (error) {
-    console.log(`[census] could not read the rank points: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read the rank points: ${error.message || error.code}`);
+    recordDbError("census", error);
     return [];
   }
 }
@@ -523,8 +523,8 @@ async function readCoverage({ shard, seasonId, days }) {
       missingDays: gapsIn(row.dates),
     };
   } catch (error) {
-    console.log(`[census] could not read coverage: ${error.message}`);
-    recordDbError("census", error.message);
+    console.log(`[census] could not read coverage: ${error.message || error.code}`);
+    recordDbError("census", error);
     return { ...EMPTY_COVERAGE };
   }
 }

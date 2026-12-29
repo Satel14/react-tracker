@@ -4,6 +4,7 @@ import KillMap from "./KillMap";
 import KillFeed from "./KillFeed";
 import { filterKills } from "../../helpers/killFilter";
 import { formatClock as fmt } from "../../helpers/formatClock";
+import { MAP_META } from "../../helpers/mapMeta";
 
 // Owns the Kills tab. The map and the feed are two readings of one list, and
 // they used to hold a filter each -- the time range on the map, All/Mine on the
@@ -56,9 +57,11 @@ const KillsPane = ({ kills = [], rawMapName, duration = 0, platform, t }) => {
       </div>
 
       <div className="kills-pane__layout">
-        <div className="kills-pane__map">
-          <KillMap kills={visible} rawMapName={rawMapName} highlightId={highlightId} t={t} />
-        </div>
+        {MAP_META[rawMapName] ? (
+          <div className="kills-pane__map">
+            <KillMap kills={visible} rawMapName={rawMapName} highlightId={highlightId} t={t} />
+          </div>
+        ) : null}
         <div className="kills-pane__feed">
           <KillFeed
             kills={visible}

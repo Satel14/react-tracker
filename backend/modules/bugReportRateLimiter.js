@@ -13,7 +13,7 @@ const createBugReportLimiter = (options = {}) =>
     // skipFailedRequests would forgive.
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req, res) => res.statusCode === 422,
-    message: {
+    message: options.message ?? {
       status: 429,
       message: "Too many bug reports from this IP, please try again later.",
       code: "rate_limited",
@@ -30,6 +30,7 @@ const createDailyLimiter = (options = {}) =>
     limit: 40,
     standardHeaders: false,
     keyGenerator: () => "everybody",
+    message: { status: 429, message: "No more bug reports can be sent today.", code: "daily_limit" },
     ...options,
   });
 const bugReportDailyLimiter = createDailyLimiter();

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { fetchPubgJson, fetchTelemetryEvents } = require("../modules/pubgTelemetry");
 const { getPlayerReports } = require("../modules/getPlayerReports");
 const { getPlayerSteamNameByUrl } = require("../modules/getPlayerSteamNameByUrl");
+const EmailController = require("../controllers/email");
 
 const realFetch = globalThis.fetch;
 let signals;
@@ -23,6 +24,9 @@ test("no outside service can hold a request open for ever", async () => {
   await fetchTelemetryEvents("http://127.0.0.1:1/t.json", { lobby: new Set() });
   await getPlayerReports({ accountId: null, playerName: "Neo" });
   await getPlayerSteamNameByUrl("https://steamcommunity.com/id/neo");
-  assert.equal(signals.length, 4);
+  process.env.RESEND_API_KEY = "re_test_key";
+  const res = { status: () => res, json: () => res };
+  await EmailController.sendBugReport({ body: { description: "It broke" } }, res);
+  assert.equal(signals.length, 5);
   for (const signal of signals) assert.ok(signal instanceof AbortSignal);
 });

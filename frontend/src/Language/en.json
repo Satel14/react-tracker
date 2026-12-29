@@ -314,6 +314,12 @@
         "rpSummaryGained": "Gained {value} RP over these {count} ranked matches",
         "rpSummaryLost": "Lost {value} RP over these {count} ranked matches",
         "rpSummaryFlat": "No RP change over these {count} ranked matches",
+        "rpSummaryGainedOne": "Gained {value} RP over this ranked match",
+        "rpSummaryLostOne": "Lost {value} RP over this ranked match",
+        "rpSummaryFlatOne": "No RP change over this ranked match",
+        "rpSummaryGainedUnlisted": "Gained {value} RP since {since}, in ranked play this list does not show yet",
+        "rpSummaryLostUnlisted": "Lost {value} RP since {since}, in ranked play this list does not show yet",
+        "rpSummaryFlatUnlisted": "No RP change since {since}, over ranked play this list does not show yet",
         "rpSummaryGainedPartial": "Gained {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryLostPartial": "Lost {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryFlatPartial": "No RP change over {count} ranked matches, {shown} of them shown here",
@@ -469,7 +475,8 @@
     "weapons": {
       "tab": "Weapons",
       "title": "Weapon Mastery",
-      "subtitle": "{count} weapons tracked",
+      "subtitle": "{count} {word} tracked",
+      "words": "weapon|weapons",
       "empty": "Weapon mastery data is not available yet.",
       "loading": "Loading weapon stats…",
       "failed": "Weapon stats did not load. Try again in a couple of minutes.",
@@ -497,7 +504,8 @@
       "title": "Squad-mates",
       "subtitle": "From last {count} matches",
       "empty": "No teammate data found in recent matches.",
-      "matchesShared": "{count} shared matches",
+      "matchesShared": "{count} {word}",
+      "sharedWords": "shared match|shared matches",
       "overlap": "{shared} of their last {total} matches were with this player ({percent}%)",
       "bestPlace": "best",
       "kills": "Kills",
@@ -694,6 +702,7 @@
       "noKillsFiltered": "No kills match these filters.",
       "colTime": "Time",
       "colOpponent": "Opponent",
+      "selfDamage": "yourself",
       "filterDealt": "Dealt",
       "filterTaken": "Taken",
       "noEventsFiltered": "Nothing recorded on this side."
@@ -730,8 +739,8 @@
           "a": "RP is the rating the ranked ladder is ordered by. Since Season 36 there is a single RP number per account rather than one per party type and perspective, so the tier on a profile is the tier for everything that player queues. The Demolition mode is separate: it has its own RP, which this site does not read. The ranks page covers the eight tiers in order, how RP is earned and lost, and what Survivor actually requires."
         },
         "limits": {
-          "q": "What does “Rate Limit Reached” mean?",
-          "a": "PUBG allows a fixed number of requests a minute, and everyone using this site shares it. When we reach it, a lookup serves the last good copy of that profile instead of failing, and the limit clears in about twenty seconds. Nothing is wrong with the account — waiting a moment and asking again is enough."
+          "q": "What does “Too many lookups in the last minute” mean?",
+          "a": "PUBG lets this site ask it only so many times a minute, and everybody here shares that, so each visitor gets a part of it. Opening many new profiles in a row uses yours up. Wait about a minute and try again; profiles that were opened a short while ago may still load. Nothing is wrong with the account."
         },
         "avatar": {
           "q": "Why is there no avatar on a profile?",
@@ -768,7 +777,8 @@
       },
       "failures": {
         "tooMany": "There were too many reports within the last hour, so this one was not accepted. Your text is still here: send it later, or write to the e-mail below.",
-        "failed": "The report was not sent. Your text is still here: try again in a minute, or write to the e-mail below."
+        "failed": "The report was not sent. Your text is still here: try again in a minute, or write to the e-mail below.",
+        "dailyLimit": "No more reports can be sent today. Your text is still here: write to the e-mail below, or come back tomorrow."
       },
       "otherWays": "Other ways to report",
       "github": "Open an issue on GitHub"
@@ -1130,7 +1140,8 @@
     "request": {
       "title": "Could not load the data",
       "tooMany": "Too many requests in a short time. Try again in a minute.",
-      "failed": "Something went wrong on our side. Try again in a moment."
+      "failed": "Something went wrong on our side. Try again in a moment.",
+      "dailyLimit": "This site may send only so much data a day, and today's share is gone. Come back tomorrow."
     },
     "cookie": {
       "text": "We use cookies on our website to save searched players history, and for page Favorites. By clicking 'Accept', you consent to the use All the cookies",
