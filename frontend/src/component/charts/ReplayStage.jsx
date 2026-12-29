@@ -13,12 +13,8 @@ import { watchDensity } from "../../helpers/replayDensity";
 import { buildAtlas } from "./replaySprites";
 import { zoneAt } from "./replayEngine";
 
-// Two raster tiers behind the same idea: fetch the next one up once the map is
-// being sampled past HIGH_RES_TRIGGER of the current one's native resolution.
-// The source art is 8192px, so 4096 is a real step rather than an upscale --
-// it is what makes the far end of the zoom range worth having. The trigger and
-// the rule that reads it live in mapMeta, because the kill map draws the same
-// rasters and a second copy would drift.
+// The sharper rasters, smallest first. When one of them is worth fetching is decided
+// in mapMeta, because the kill map draws the same files.
 const RASTER_TIERS = HIGH_RES_SIZES;
 const FLASH_CAP = 40;
 // One doubling per double-click: enough to feel like a step, small enough
@@ -26,13 +22,6 @@ const FLASH_CAP = 40;
 const DOUBLE_CLICK_ZOOM = 2;
 const DOUBLE_CLICK_MS = 250;
 
-// Fetch the 2048 raster once the map is being sampled above ~70% of its native
-// resolution. A fixed zoom constant cannot work: the break-even depends on the
-// stage size AND on devicePixelRatio, so on a retina display it arrives at a
-// much lower zoom than on a 1x one.
-// Which tier this view wants: the smallest whose native resolution still
-// covers the sampling, or the largest we have.
-// Shared with the kill map, which draws the same rasters; see mapMeta.
 const wantedTier = (v) => wantedRasterTier({ vw: v.vw, vh: v.vh, dpr: v.dpr, zoom: v.cam.zoom });
 
 // Last-resort paint: only reached when no stylesheet resolved the token in
