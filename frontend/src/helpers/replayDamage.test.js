@@ -63,6 +63,14 @@ describe("damageAt", () => {
     expect(shown[0].amount).toBe(40);
   });
 
+  it("keeps the newest few when one player is hit over and over", () => {
+    // The blue zone ticks every second, and at high speed a number stays for a dozen.
+    const ticks = Array.from({ length: 12 }, (_, i) => ev(10 + i, -1, 3, i + 1));
+    const shown = damageAt([...ticks, ev(21, -1, 4, 50)], 21, { lifetime: 13 });
+    expect(shown.filter((n) => n.player === 3).map((n) => n.amount)).toEqual([12, 11, 10, 9, 8]);
+    expect(shown.filter((n) => n.player === 4)).toHaveLength(1);
+  });
+
   it("still reads an attacker column it no longer shows", () => {
     // The column stays in the payload for the roster's damage-dealt figure,
     // which is a different feature on a different surface. Nothing here reads

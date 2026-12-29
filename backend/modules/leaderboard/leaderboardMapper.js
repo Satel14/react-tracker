@@ -1,4 +1,4 @@
-const { buildRankBadgeData } = require("../playerRank/ranked");
+const { buildRankBadgeData, hasDivisions } = require("../playerRank/ranked");
 
 function toNum(value) {
   const n = Number(value);
@@ -10,6 +10,8 @@ function toRank(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+const perGame = (total, games) => (games > 0 ? Number((total / games).toFixed(6)) : null);
+
 function mapLeaderboard(raw) {
   const included = Array.isArray(raw && raw.included) ? raw.included : [];
   return included
@@ -18,8 +20,11 @@ function mapLeaderboard(raw) {
       const attrs = item.attributes || {};
       const stats = attrs.stats || {};
       const tier = typeof stats.tier === "string" ? stats.tier : "";
-      const subTier = stats.subTier != null ? String(stats.subTier) : "";
+      const subTier = stats.subTier != null && hasDivisions(tier) ? String(stats.subTier) : "";
       const badge = tier ? buildRankBadgeData(tier, subTier) : null;
+      const games = toNum(stats.games);
+      const wins = toNum(stats.wins);
+      const kills = toNum(stats.kills);
       return {
         rank: toRank(attrs.rank),
         accountId: item.id || null,
@@ -29,14 +34,14 @@ function mapLeaderboard(raw) {
         subTier,
         tierIconUrl: badge ? badge.iconUrl : null,
         tierIconFallbackUrl: badge ? badge.iconFallbackUrl : null,
-        games: toNum(stats.games),
-        wins: toNum(stats.wins),
-        winRatio: toNum(stats.winRatio),
+        games,
+        wins,
+        winRatio: perGame(wins, games),
         kda: toNum(stats.kda),
         avgDamage: toNum(stats.averageDamage),
         avgRank: toNum(stats.averageRank),
-        avgKills: toNum(stats.averageKill),
-        kills: toNum(stats.kills),
+        avgKills: perGame(kills, games),
+        kills,
       };
     })
     .sort((a, b) => {

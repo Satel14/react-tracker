@@ -51,6 +51,19 @@ it("withholds unpublished numbers and retains the tier's place in the ladder", (
 });
 
 it.each([
+  ["en", "&lt;0.1%"],
+  ["ua", "&lt;0,1%"],
+])("does not draw a rare tier as nobody in %s", (language, expected) => {
+  const svg = draw({
+    ...sample,
+    tiers: [...sample.tiers.slice(0, 2), { tier: "survivor", publishable: true, share: 0.000345, low: 0.000147, high: 0.000808 }],
+  }, language);
+  const survivor = svg.match(/<g data-tier="survivor">(.*?)<\/g>/s)[1];
+  expect(survivor).toContain(`>${expected}</text>`);
+  expect(svg.match(/<g data-tier="gold">(.*?)<\/g>/s)[1]).toMatch(/>30[.,]0%<\/text>/);
+});
+
+it.each([
   ["en", "HISTORICAL SAMPLE", "Season 42", "https://www.pubgtracker.top/ranks#distribution"],
   ["ua", "ІСТОРИЧНА ВИБІРКА", "Сезон 42", "https://www.pubgtracker.top/ua/ranks#distribution"],
 ])("carries the sample identity, source and limitations in %s", (language, status, season, source) => {

@@ -13,6 +13,7 @@ test("names every consumable measured in real matches", () => {
     ["Item_Bluechip_C", "Blue Chip"],
     ["Item_EmergencyPickup_C", "Emergency Pickup"],
     ["Item_JerryCan_C", "Jerrycan"],
+    ["Item_Tiger_SelfRevive_C", "Self AED"],
   ];
   cases.forEach(([id, name]) => assert.equal(itemName(id), name, id));
 });

@@ -131,19 +131,20 @@ test("orders weapons Main, Handgun, Melee", () => {
   assert.deepEqual(out.weapons.map((w) => w.slot), ["Main", "Handgun", "Melee"]);
 });
 
-test("names a curated sight and falls back for an unconfirmed one", () => {
+test("names a known sight and falls back for one it has not heard of", () => {
   const out = buildLoadout([
     equip(10, "Item_Weapon_HK416_C", "Main"),
     attach(11, "Item_Weapon_HK416_C", "Item_Attach_Weapon_Upper_Scope6x_C"),
     equip(12, "Item_Weapon_Kar98k_C", "Main"),
-    // DualOptic_4x1x is a real measured id whose in-game name is unconfirmed,
-    // so it must render generically rather than as a guess.
-    attach(13, "Item_Weapon_Kar98k_C", "Item_Attach_Weapon_Upper_DualOptic_4x1x_C"),
+    attach(13, "Item_Weapon_Kar98k_C", "Item_Attach_Weapon_Upper_NextPatchScope_C"),
+    equip(14, "Item_Weapon_Mini14_C", "Main"),
+    attach(15, "Item_Weapon_Mini14_C", "Item_Attach_Weapon_Upper_DualOptic_4x1x_C"),
     died(20),
   ], { accountId: "account.me" });
 
   assert.deepEqual(out.weapons[0].attachments, [{ slot: "Upper", name: "6x Scope" }]);
   assert.deepEqual(out.weapons[1].attachments, [{ slot: "Upper", name: null }]);
+  assert.deepEqual(out.weapons[2].attachments, [{ slot: "Upper", name: "Hybrid Scope" }]);
 });
 
 test("derives every attachment slot from the id and orders them for reading", () => {
@@ -260,4 +261,57 @@ test("returns an empty, well-shaped result for junk", () => {
     assert.equal(out.cutoff, null);
     assert.equal(out.picked, 0);
   });
+});
+
+// A recalled player: killed at 100, the body goes on reporting, back at 400.
+const place = (character, x, y, health) => ({ ...character, health, location: { x: x * 100, y: y * 100, z: 0 } });
+const seen = (s, x, y, health = 100) => position(s, place(me, x, y, health));
+const pickup = (s, type = "LogItemPickup") =>
+  ({ _T: type, _D: at(s), character: me, item: item("Item_Ammo_556mm_C", "Ammunition", "None") });
+const firstLife = [
+  equip(10, "Item_Weapon_HK416_C", "Main"),
+  equip(11, "Item_Armor_C_01_Lv3_C", "Vest", me, "Equipment"),
+  pickup(12),
+  seen(90, 3000, 3000),
+  died(100, place(me, 3000, 3000, 0)),
+  ...[106, 116, 126, 136, 146, 156].map((s) => seen(s, 3000, 3000, 0)),
+  pickup(101, "LogItemDrop"),
+];
+
+test("a recalled player's gear is the gear of the last life", () => {
+  const out = buildLoadout([
+    ...firstLife,
+    seen(400, 6000, 6000),
+    equip(450, "Item_Weapon_Kar98k_C", "Main"),
+    pickup(451),
+    seen(900, 6100, 6100),
+  ], { accountId: "account.me" });
+
+  assert.equal(out.cutoff, "survived");
+  assert.deepEqual(out.weapons.map((w) => w.name), ["Kar98k"]);
+  assert.deepEqual(out.armour, [], "the vest stayed on the body");
+  assert.equal(out.picked, 2, "both lives count");
+  assert.equal(out.dropped, 0, "what fell from the body does not");
+});
+
+test("a recalled player who dies again is read at the second death", () => {
+  const out = buildLoadout([
+    ...firstLife,
+    seen(400, 6000, 6000),
+    equip(450, "Item_Weapon_Kar98k_C", "Main"),
+    died(900, place(me, 6100, 6100, 0)),
+    unequip(901, "Item_Weapon_Kar98k_C", "Main"),
+  ], { accountId: "account.me" });
+
+  assert.equal(out.cutoff, "death");
+  assert.deepEqual(out.weapons.map((w) => w.name), ["Kar98k"]);
+});
+
+test("a body reporting its position is not a second life", () => {
+  const nobodyKnowsWhere = firstLife.map((e) => (e._T === "LogPlayerKillV2" ? died(100) : e));
+  for (const events of [firstLife, nobodyKnowsWhere]) {
+    const out = buildLoadout(events, { accountId: "account.me" });
+    assert.equal(out.cutoff, "death");
+    assert.deepEqual(out.weapons.map((w) => w.name), ["M416"]);
+  }
 });

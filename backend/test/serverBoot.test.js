@@ -61,7 +61,7 @@ const post = (port, path, body, headers = {}) =>
 
 const startServer = async (t) => {
   const port = await freePort();
-  const env = { ...process.env, NODE_ENV: "production", PORT: String(port) };
+  const env = { ...process.env, NODE_ENV: "production", PORT: String(port), DATABASE_URL: "" };
   // Set deliberately. server.js used to answer CI by calling process.exit(0)
   // right after listen, so under CI the process died before it could serve
   // anything -- meaning the environment that is supposed to check the build
@@ -69,9 +69,9 @@ const startServer = async (t) => {
   env.CI = "1";
   // And prove the same boot survives a missing bug-report key, at the level
   // that actually matters: the process, not the route graph.
-  delete env.RESEND_API_KEY;
+  env.RESEND_API_KEY = "";
 
-  const child = spawn(process.execPath, [SERVER], { env, cwd: BACKEND_ROOT });
+  const child = spawn(process.execPath, ["-r", "./test/fixtures/offline.cjs", SERVER], { env, cwd: BACKEND_ROOT });
   let stderr = "";
   child.stderr.on("data", (d) => { stderr += d; });
   t.after(() => child.kill());

@@ -114,9 +114,8 @@ test("k indexes into throwKinds", () => {
 test("keeps an unrecognised throwable under a generic label", () => {
   // Opposite of the POI rule: the position is exact and only the name is
   // unknown, so dropping the throw loses more than labelling it generically.
-  // Item_Weapon_CoverStructDropHandFlare_C is a real one weaponMeta cannot name.
   const out = extractThrowables([
-    throwEv(10, 1, "Item_Weapon_CoverStructDropHandFlare_C", 100000, 100000),
+    throwEv(10, 1, "Item_Weapon_NextPatchThingNobodyNamedYet_C", 100000, 100000),
   ], clock);
 
   assert.equal(out.throws.t.length, 1);
@@ -265,7 +264,7 @@ test("resolves the focal player by name as well as by account id", () => {
 
 test("keeps an unrecognised focal throwable under the generic label", () => {
   const out = throwCountsFor([
-    throwEv(10, 1, "Item_Weapon_CoverStructDropHandFlare_C", 100000, 100000),
+    throwEv(10, 1, "Item_Weapon_NextPatchThingNobodyNamedYet_C", 100000, 100000),
   ], opts);
   assert.equal(out.used[0].name, "Throwable");
 });
@@ -277,4 +276,15 @@ test("returns an empty, well-shaped result for junk", () => {
     assert.equal(out.totalThrown, 0);
     assert.equal(out.totalDamage, 0);
   });
+});
+
+test("damage to oneself is not credited to the grenade", () => {
+  const own = { ...dmgEv(21, 1, "Me", 100000, 100000, 55), victim: thrower("Me", 100000, 100000) };
+  const out = throwCountsFor([
+    throwEv(20, 1, "Item_Weapon_Grenade_C", 100000, 100000),
+    own,
+    dmgEv(21, 1, "Foe", 104200, 100000, 40),
+  ], opts);
+  assert.equal(out.totalDamage, 40);
+  assert.equal(out.used[0].damage, 40);
 });

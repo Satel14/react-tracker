@@ -43,6 +43,15 @@ describe("snapshotOf", () => {
     expect(snapshotOf(null)).toBeNull();
   });
 
+  // Totals without their ranked or normal half would make the next complete
+  // look report a whole season as new.
+  it("is nothing when PUBG did not answer for part of the season", () => {
+    expect(snapshotOf({ ...payload(), unanswered: ["ranked"] })).toBeNull();
+    expect(snapshotOf({ ...payload(), unanswered: ["season"] })).toBeNull();
+    // The list of recent matches takes no part in the totals.
+    expect(snapshotOf({ ...payload(), unanswered: ["matches"] })).toMatchObject({ matches: 100 });
+  });
+
   it("keeps a player without ranked play, with no RP", () => {
     expect(snapshotOf(payload({ rp: null }))).toMatchObject({ rankPoint: null, tier: null, matches: 100 });
   });
@@ -61,9 +70,26 @@ describe("changeSince", () => {
     expect(changeSince(before, now).tier).toBe("Platinum 4");
   });
 
+  // The server used to number these too, and older readings still do.
+  it("does not take a rank without divisions for a new one because of its number", () => {
+    for (const rank of ["Master", "Survivor", "Unranked"]) {
+      const look = (tier) => ({ ...snapshotOf(payload({ tier })), at: 1000 });
+      const later = (tier) => snapshotOf(payload({ matches: 102, rp: 2414, tier }));
+      expect(changeSince(look(`${rank} 1`), later(rank))).toMatchObject({ rankPoint: 14, tier: null });
+      expect(changeSince(look(rank), later(`${rank} 0`)).tier).toBeNull();
+      expect(changeSince(look("Diamond 1"), later(rank)).tier).toBe(rank);
+    }
+    expect(changeSince({ ...before, tier: "Gold 2" }, snapshotOf(payload({ matches: 101 }))).tier).toBe("Gold 1");
+  });
+
   it("reports RP lost as a negative change", () => {
     const now = snapshotOf(payload({ matches: 102, rp: 2380 }));
     expect(changeSince(before, now).rankPoint).toBe(-20);
+  });
+
+  // PUBG reports the rounds of a ranked mode late, sometimes by days.
+  it("reports RP that moved before the match was counted", () => {
+    expect(changeSince(before, snapshotOf(payload({ rp: 2425 })))).toMatchObject({ matches: 0, rankPoint: 25 });
   });
 
   it("says nothing when nothing was played", () => {

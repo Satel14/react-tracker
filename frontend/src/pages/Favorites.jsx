@@ -1,12 +1,12 @@
-import React from 'react'
-import FavoritesList from '../component/FavoritesList';
+import React from "react";
+import { translate } from "react-switch-lang";
+import FavoritesList from "../component/FavoritesList";
 
-const FavoritesPage = () => {
-  return (
-    <div className='favoritespage'>
-      <FavoritesList />
-    </div>
-  )
-}
+const FavoritesPage = ({ t }) => (
+  <div className="favoritespage">
+    <h1>{t("pages.favorites.title")}</h1>
+    <FavoritesList />
+  </div>
+);
 
-export default FavoritesPage
+export default translate(FavoritesPage);

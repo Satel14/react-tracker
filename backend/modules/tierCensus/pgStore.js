@@ -11,6 +11,7 @@ const { recordDbError, recordDbOk } = require("../db/health");
 // rather than taking the backend down with it.
 
 const { isConfigured, getPool } = require("../db/pool");
+const { BASE_COLUMNS, MATCH_COLUMNS, COLUMNS, insertSql } = require("./columns");
 
 const CREATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS tier_census_observations (
@@ -58,19 +59,11 @@ const ADD_GAME_MODE_SQL = `
   ADD COLUMN IF NOT EXISTS game_mode TEXT
 `;
 
+const MATCH_STAT_COLUMNS = MATCH_COLUMNS.map(({ name }) => name);
+
 // One statement, fifteen columns. Fifteen statements would be fifteen
 // AccessExclusiveLocks on every boot; this is one. No DEFAULT, so Postgres
 // records it in the catalog and never rewrites the table.
-//
-// Five of these are read by the window query. The rest are written and never
-// selected: /samples serves only recent days, so a column not collected today
-// can never be backfilled, while what Neon meters is transfer.
-const MATCH_STAT_COLUMNS = [
-  "damage_dealt", "kills", "time_survived", "win_place", "roster_count",
-  "headshot_kills", "assists", "dbnos", "revives", "walk_distance",
-  "ride_distance", "map_name", "match_duration", "tier_mode", "tier_mode_conflict",
-];
-
 const ADD_MATCH_STATS_SQL = `
   ALTER TABLE tier_census_observations
     ADD COLUMN IF NOT EXISTS damage_dealt   INTEGER,
@@ -113,35 +106,6 @@ const COLUMNS_PRESENT_SQL = `
     AND column_name = ANY($1::text[])
 `;
 
-// One statement for the whole batch. ON CONFLICT keeps the account's first
-// sighting of the day rather than churning the row for every lobby it turns up
-// in -- a person who plays twenty games is one account, not twenty.
-const INSERT_NARROW_SQL = `
-  INSERT INTO tier_census_observations
-    (shard, season_id, window_date, match_id, account_id, tier, sub_tier, rank_point, observed_at, game_mode)
-  SELECT * FROM UNNEST(
-    $1::text[], $2::text[], $3::date[], $4::text[], $5::text[],
-    $6::text[], $7::int[], $8::int[], $9::bigint[], $10::text[]
-  )
-  ON CONFLICT (shard, season_id, window_date, account_id) DO NOTHING
-`;
-
-const INSERT_WIDE_SQL = `
-  INSERT INTO tier_census_observations
-    (shard, season_id, window_date, match_id, account_id, tier, sub_tier, rank_point, observed_at, game_mode,
-     damage_dealt, kills, time_survived, win_place, roster_count,
-     headshot_kills, assists, dbnos, revives, walk_distance, ride_distance, map_name, match_duration,
-     tier_mode, tier_mode_conflict)
-  SELECT * FROM UNNEST(
-    $1::text[], $2::text[], $3::date[], $4::text[], $5::text[],
-    $6::text[], $7::int[], $8::int[], $9::bigint[], $10::text[],
-    $11::int[], $12::int[], $13::int[], $14::int[], $15::int[],
-    $16::int[], $17::int[], $18::int[], $19::int[], $20::int[], $21::int[], $22::text[], $23::int[],
-    $24::text[], $25::boolean[]
-  )
-  ON CONFLICT (shard, season_id, window_date, account_id) DO NOTHING
-`;
-
 // DISTINCT ON collapses an account seen on several days in the window down to
 // its most recent tier, so pooling days narrows the interval without counting
 // anyone twice.
@@ -169,13 +133,59 @@ const SELECT_LATEST_SEASON_SQL = `
   LIMIT 1
 `;
 
-// Cheap enough to run before every collection: EXISTS stops at the first row
-// and the window index already leads with (shard, season_id, window_date).
-const SELECT_COLLECTED_SQL = `
-  SELECT EXISTS (
-    SELECT 1 FROM tier_census_observations
+// Nothing on a day not started, a couple of hundred small rows on a day fully
+// read.
+const SELECT_LOBBIES_SQL = `
+  SELECT match_id, COUNT(*)::int AS players
+  FROM tier_census_observations
+  WHERE shard = $1 AND season_id = $2 AND window_date = $3
+  GROUP BY match_id
+`;
+
+// One row of counts per lobby. The result ends up in a public file, so no
+// player and no match is named in it.
+const SELECT_LOBBY_TIERS_SQL = `
+  SELECT jsonb_object_agg(tier_key, players) AS tiers
+  FROM (
+    SELECT match_id, COALESCE(tier, 'unranked') AS tier_key, COUNT(*)::int AS players
+    FROM tier_census_observations
     WHERE shard = $1 AND season_id = $2 AND window_date = $3
-  ) AS collected
+    GROUP BY match_id, COALESCE(tier, 'unranked')
+  ) seats
+  GROUP BY match_id
+`;
+
+// The days the collector is done with. The observations cannot say it: a run
+// cut short leaves rows too. A refused day is one whose sample did not fit the
+// season it was filed under, so it is closed for that season only.
+const CREATE_DAYS_SQL = `
+  CREATE TABLE IF NOT EXISTS tier_census_days (
+    shard       TEXT    NOT NULL,
+    window_date DATE    NOT NULL,
+    season_id   TEXT    NOT NULL,
+    refused     BOOLEAN NOT NULL,
+    lobbies     INTEGER NOT NULL,
+    closed_at   BIGINT  NOT NULL,
+    PRIMARY KEY (shard, window_date, season_id)
+  )
+`;
+
+// Deleting a finished day's rows by hand opens the day again.
+const SELECT_CLOSED_DAYS_SQL = `
+  SELECT d.window_date::text AS window_date, d.season_id, d.refused
+  FROM tier_census_days d
+  WHERE d.shard = $1 AND d.window_date = ANY($2::date[])
+    AND (d.refused OR EXISTS (
+      SELECT 1 FROM tier_census_observations o
+      WHERE o.shard = d.shard AND o.season_id = d.season_id AND o.window_date = d.window_date
+    ))
+`;
+
+const CLOSE_DAY_SQL = `
+  INSERT INTO tier_census_days (shard, window_date, season_id, refused, lobbies, closed_at)
+  VALUES ($1, $2, $3, $4, $5, $6)
+  ON CONFLICT (shard, window_date, season_id) DO UPDATE
+  SET refused = EXCLUDED.refused, lobbies = EXCLUDED.lobbies, closed_at = EXCLUDED.closed_at
 `;
 
 // The rank points behind a standing. Same shape as the tier window -- one row
@@ -244,6 +254,7 @@ const SELECT_COVERAGE_SQL = `
     COUNT(DISTINCT match_id)   AS matches,
     COUNT(DISTINCT account_id) AS accounts,
     COUNT(DISTINCT window_date) AS windows,
+    ARRAY_AGG(DISTINCT window_date::text) AS dates,
     MIN(window_date)::text     AS first_date,
     MAX(window_date)::text     AS last_date
   FROM tier_census_observations
@@ -270,6 +281,18 @@ const EMPTY_COVERAGE = {
   metricWindows: 0,
   firstDate: null,
   lastDate: null,
+  missingDays: [],
+};
+
+// The days between the first and the last sampled one that have no sample.
+const gapsIn = (dates) => {
+  const held = [...(dates ?? [])].sort();
+  const gaps = [];
+  for (let at = Date.parse(held[0]); at < Date.parse(held[held.length - 1]); at += 24 * 3600 * 1000) {
+    const day = new Date(at).toISOString().slice(0, 10);
+    if (!held.includes(day)) gaps.push(day);
+  }
+  return gaps;
 };
 
 let ensureTablePromise = null;
@@ -285,9 +308,7 @@ function ensureTable() {
       // EXISTS checks ownership first and takes an AccessExclusiveLock even when
       // the column is already there -- so it can fail where the two statements
       // above cannot. What it costs when it does is one column on a legacy
-      // table; chained under the shared catch it cost every census read, and
-      // made isWindowCollected answer "not collected" and re-spend ~1900
-      // metered PUBG calls on a day already in the store.
+      // table; chained under the shared catch it cost every census read.
       .then(() =>
         getPool()
           .query(ADD_GAME_MODE_SQL)
@@ -304,8 +325,8 @@ function ensureTable() {
           }),
       )
       // Asked whatever the ALTER did, because the ALTER's outcome is not the
-      // question -- what the table has is. Its own catch too: a catalog we
-      // cannot read means we assume the columns are absent and keep working.
+      // question -- what the table has is. No answer is not "no columns": this
+      // call goes on without them and the next one asks again.
       .then(() =>
         getPool()
           .query(COLUMNS_PRESENT_SQL, [MATCH_STAT_COLUMNS])
@@ -315,7 +336,9 @@ function ensureTable() {
           })
           .catch((error) => {
             hasMatchStats = false;
+            ensureTablePromise = null;
             console.log(`[census] could not read the column catalog: ${error.message}`);
+            recordDbError("census", error.message);
           }),
       )
       .catch((error) => {
@@ -326,44 +349,30 @@ function ensureTable() {
   return ensureTablePromise;
 }
 
+let ensureDaysPromise = null;
+
+// Apart from ensureTable, so that a ledger the database will not create costs a
+// few repeated checks and never the rows or the pages.
+function ensureDays() {
+  if (!ensureDaysPromise) {
+    ensureDaysPromise = getPool()
+      .query(CREATE_DAYS_SQL)
+      .catch((error) => {
+        ensureDaysPromise = null;
+        throw error;
+      });
+  }
+  return ensureDaysPromise;
+}
+
 async function recordObservations(observations) {
   const rows = observations ?? [];
   if (!isConfigured() || !rows.length) return 0;
 
   try {
     await ensureTable();
-    const columns = [
-      rows.map((r) => r.shard),
-      rows.map((r) => r.seasonId),
-      rows.map((r) => r.windowDate),
-      rows.map((r) => r.matchId),
-      rows.map((r) => r.accountId),
-      rows.map((r) => r.tier ?? null),
-      rows.map((r) => (Number.isFinite(r.subTier) ? r.subTier : null)),
-      rows.map((r) => (Number.isFinite(r.rankPoint) ? r.rankPoint : null)),
-      rows.map((r) => r.observedAt),
-      rows.map((r) => r.gameMode ?? null),
-    ];
-    if (hasMatchStats) {
-      columns.push(
-        rows.map((r) => (Number.isFinite(r.damageDealt) ? r.damageDealt : null)),
-        rows.map((r) => (Number.isFinite(r.kills) ? r.kills : null)),
-        rows.map((r) => (Number.isFinite(r.timeSurvived) ? r.timeSurvived : null)),
-        rows.map((r) => (Number.isFinite(r.winPlace) ? r.winPlace : null)),
-        rows.map((r) => (Number.isFinite(r.rosterCount) ? r.rosterCount : null)),
-        rows.map((r) => (Number.isFinite(r.headshotKills) ? r.headshotKills : null)),
-        rows.map((r) => (Number.isFinite(r.assists) ? r.assists : null)),
-        rows.map((r) => (Number.isFinite(r.dbnos) ? r.dbnos : null)),
-        rows.map((r) => (Number.isFinite(r.revives) ? r.revives : null)),
-        rows.map((r) => (Number.isFinite(r.walkDistance) ? r.walkDistance : null)),
-        rows.map((r) => (Number.isFinite(r.rideDistance) ? r.rideDistance : null)),
-        rows.map((r) => r.mapName ?? null),
-        rows.map((r) => (Number.isFinite(r.matchDuration) ? r.matchDuration : null)),
-        rows.map((r) => r.tierMode ?? null),
-        rows.map((r) => (typeof r.tierModeConflict === "boolean" ? r.tierModeConflict : null)),
-      );
-    }
-    const result = await getPool().query(hasMatchStats ? INSERT_WIDE_SQL : INSERT_NARROW_SQL, columns);
+    const columns = hasMatchStats ? COLUMNS : BASE_COLUMNS;
+    const result = await getPool().query(insertSql(columns), columns.map(({ of }) => rows.map(of)));
     // A write proves the database is answering just as well as a read does, and
     // a collection can run on a day nobody opens /ranks -- without this the run
     // could only ever push /healthz towards "failing" and never clear it.
@@ -402,17 +411,64 @@ async function readWindow({ shard, seasonId, days }) {
   }
 }
 
-async function isWindowCollected({ shard, seasonId, windowDate }) {
-  if (!isConfigured() || !windowDate) return false;
+// The reads below fail towards collecting. Reading a lobby twice costs quota;
+// skipping a day we do not have loses it for good.
+async function readLobbyCounts({ shard, seasonId, windowDate }) {
+  if (!isConfigured() || !windowDate) return [];
   try {
     await ensureTable();
-    const result = await getPool().query(SELECT_COLLECTED_SQL, [shard, seasonId, windowDate]);
+    const result = await getPool().query(SELECT_LOBBIES_SQL, [shard, seasonId, windowDate]);
     recordDbOk("census");
-    return Boolean(result?.rows?.[0]?.collected);
+    return (result?.rows ?? []).map((row) => ({ matchId: row.match_id, players: row.players }));
   } catch (error) {
-    // Fail towards collecting. Reading a day twice costs quota; skipping one we
-    // do not have loses it until the window rolls past.
-    console.log(`[census] could not check whether ${windowDate} is collected: ${error.message}`);
+    console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function readLobbyTiers({ shard, seasonId, windowDate }) {
+  if (!isConfigured()) return [];
+  try {
+    await ensureTable();
+    const result = await getPool().query(SELECT_LOBBY_TIERS_SQL, [shard, seasonId, windowDate]);
+    recordDbOk("census");
+    return (result?.rows ?? []).map((row) => row.tiers);
+  } catch (error) {
+    console.log(`[census] could not read the lobbies of ${windowDate}: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function readClosedDays({ shard, days }) {
+  if (!isConfigured()) return [];
+  try {
+    await ensureTable();
+    await ensureDays();
+    const result = await getPool().query(SELECT_CLOSED_DAYS_SQL, [shard, days]);
+    recordDbOk("census");
+    return (result?.rows ?? []).map((row) => ({
+      windowDate: row.window_date,
+      seasonId: row.season_id,
+      refused: row.refused,
+    }));
+  } catch (error) {
+    console.log(`[census] could not read which days are finished: ${error.message}`);
+    recordDbError("census", error.message);
+    return [];
+  }
+}
+
+async function closeDay({ shard, seasonId, windowDate, lobbies, refused = false }) {
+  if (!isConfigured()) return false;
+  try {
+    await ensureDays();
+    await getPool().query(CLOSE_DAY_SQL, [shard, windowDate, seasonId, refused, lobbies, Date.now()]);
+    recordDbOk("census");
+    return true;
+  } catch (error) {
+    console.log(`[census] could not record ${windowDate} as finished: ${error.message}`);
     recordDbError("census", error.message);
     return false;
   }
@@ -464,6 +520,7 @@ async function readCoverage({ shard, seasonId, days }) {
       metricWindows: Number(row.metric_windows) || 0,
       firstDate: row.first_date ?? null,
       lastDate: row.last_date ?? null,
+      missingDays: gapsIn(row.dates),
     };
   } catch (error) {
     console.log(`[census] could not read coverage: ${error.message}`);
@@ -474,6 +531,7 @@ async function readCoverage({ shard, seasonId, days }) {
 
 function __resetTierCensusStore() {
   ensureTablePromise = null;
+  ensureDaysPromise = null;
   hasMatchStats = false;
 }
 
@@ -481,7 +539,10 @@ module.exports = {
   recordObservations,
   readWindow,
   readCoverage,
-  isWindowCollected,
+  readLobbyCounts,
+  readLobbyTiers,
+  readClosedDays,
+  closeDay,
   readLatestSeason,
   readRankPoints,
   __resetTierCensusStore,

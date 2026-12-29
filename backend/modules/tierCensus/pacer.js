@@ -30,6 +30,8 @@ const RESERVE_STEP = 5;
 // One step of back-off is repaid after this many clean calls.
 const RECOVERY_CALLS = 60;
 
+const callsWithin = (msLeft) => (Math.max(0, msLeft) / WINDOW_MS) * LIMIT;
+
 const createPacer = ({ now = Date.now } = {}) => {
   const recent = [];
   let reserve = RESERVE;
@@ -101,13 +103,11 @@ const createPacer = ({ now = Date.now } = {}) => {
       remaining = 0;
     },
 
-    // Stopping and saying so beats spending the whole budget to produce a
-    // fraction of a sample and calling it a measurement.
-    shouldAbort({ remainingCalls, msLeft }) {
-      if (!remainingCalls) return false;
-      const achievable = (msLeft / WINDOW_MS) * LIMIT;
-      return remainingCalls > achievable;
-    },
+    callsWithin,
+
+    // For a run that falls behind its pace. One with too much to read is trimmed
+    // before it starts, and what is left unread here waits for the next run.
+    shouldAbort: ({ remainingCalls, msLeft }) => remainingCalls > callsWithin(msLeft),
 
     reserve: () => reserve,
     stats: () => ({ calls, rateLimited: rateLimitedCount, reserve }),

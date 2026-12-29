@@ -68,6 +68,13 @@ const pooledEnough = (data) =>
 // rather than standing.
 export const publishableReading = (data) => hasLadderReading(data) && pooledEnough(data);
 
+// Players climb back for weeks after a reset, and until then the top tiers read
+// lower than they will. Readings older than the field carry no age.
+const SETTLING_DAYS = 28;
+
+export const isSettling = (data) =>
+  data?.current !== false && Number.isFinite(data?.seasonDay) && data.seasonDay < SETTLING_DAYS;
+
 // Whether a reading can stand in a static file for a day or two.
 //
 // The bar is not "did the request succeed" but "is this still true tomorrow".

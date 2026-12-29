@@ -1,4 +1,5 @@
 const { rateLimit } = require("express-rate-limit");
+const { clientKey } = require("./clientKey");
 
 // Every miss on this route costs a full parsePlayerRank -- four or five PUBG
 // calls against a key measured at 100 a minute and shared with the live site --
@@ -8,9 +9,10 @@ const { rateLimit } = require("express-rate-limit");
 const createPlayerCardLimiter = (options = {}) =>
   rateLimit({
     windowMs: options.windowMs ?? 60 * 1000,
-    limit: options.limit ?? 30,
+    limit: options.limit ?? 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: clientKey,
     message: "Too many card requests from this IP, please try again later.",
   });
 

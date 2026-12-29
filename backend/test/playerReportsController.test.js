@@ -46,3 +46,33 @@ test("reports with a player name still return classified encounters in the contr
   assert.equal(res.body.data.encounters[0].type, "kill");
   assert.equal(upstream.mock.callCount(), 1);
 });
+
+test("a failure of pubg.report is told apart from a player without encounters", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const answers = [
+    [async () => ({ ok: false, status: 503 }), "unavailable"],
+    [async () => ({ ok: false, status: 429 }), "rate_limited"],
+    [async () => { throw new TypeError("fetch failed"); }, "unavailable"],
+    [async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }, "unavailable"],
+    [async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html>") }), "unavailable"],
+  ];
+  for (const [index, [answer, code]] of answers.entries()) {
+    t.mock.method(global, "fetch", answer);
+    const res = makeRes();
+    await controller.getPlayerReports({ body: { accountId, playerName: `Down${index}` } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.code, code, `answer ${index}`);
+    assert.equal(res.body.data, undefined);
+    assert.doesNotMatch(res.body.message, /fetch|network|JSON/i, "not blamed on the visitor's connection");
+  }
+});
+
+test("only a real account id is sent on as one", async (t) => {
+  const asked = [];
+  t.mock.method(global, "fetch", async (url) => {
+    asked.push(String(url));
+    return { ok: true, json: async () => [] };
+  });
+  await getPlayerReports({ accountId: "account.../../search/x", playerName: "SomebodyElse" });
+  assert.deepEqual(asked, ["https://api.pubg.report/search/SomebodyElse"]);
+});

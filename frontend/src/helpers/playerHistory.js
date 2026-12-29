@@ -1,4 +1,5 @@
 import { isAccountIdentifier, resolvePreferredPlayerName } from "./playerIdentity";
+import { didNotAnswer } from "./profileGaps";
 
 export const shouldRecordHistory = ({ activeSeasonId, seasons } = {}) => {
   if (!activeSeasonId) return true;
@@ -20,6 +21,8 @@ export const resolveHistoryCandidate = ({ data, routeGameId, routePlatform } = {
 
   const activeSeasonId = data?.season?.id || data?.selectedSeasonId || null;
   if (!shouldRecordHistory({ activeSeasonId, seasons: data?.seasons })) return null;
+  // The list has no word for an unknown rank and would say Unranked.
+  if (didNotAnswer(data, "ranked")) return null;
 
   const rankedInfo = data?.season?.rankedInfo || null;
   return {

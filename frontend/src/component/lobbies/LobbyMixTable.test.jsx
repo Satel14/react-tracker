@@ -55,6 +55,20 @@ test("a fraction of a percent keeps its decimal", () => {
   expect(screen.getByText(/pages\.rankedLobbies\.table\.cell 0[.,]4\b/)).toBeInTheDocument();
 });
 
+// A tier that was met a handful of times, beside a dash for one never met.
+test("a tier met a few times in thousands does not read as never", () => {
+  const met = {
+    ...goldRow,
+    mix: [
+      { tier: "gold", count: 27_034, share: 0.9997, low: 0.9, high: 1 },
+      { tier: "survivor", count: 8, share: 0.0003, low: 0, high: 0.02 },
+    ],
+  };
+  render(<LobbyMixTable t={t} data={payload([met])} />);
+  expect(screen.getByText(/pages\.rankedLobbies\.table\.cell <0[.,]1$/)).toBeInTheDocument();
+  expect(screen.queryByText(/table\.cell 0[.,]0/)).not.toBeInTheDocument();
+});
+
 // The other end of the same scale: a tier that is nearly the whole lobby must
 // not round up to "100" and claim it is the whole lobby.
 test("a share near the top keeps its decimal instead of rounding to 100", () => {

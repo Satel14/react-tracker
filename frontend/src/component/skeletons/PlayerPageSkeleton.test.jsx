@@ -46,6 +46,21 @@ describe("PlayerPageSkeleton", () => {
     expect(quick.querySelectorAll(".player-quick-stat")).toHaveLength(5);
   });
 
+  it("keeps the room of the lines that arrive after the profile", () => {
+    const { container } = renderSkeleton({ standing: <p>room of the standing</p> });
+    const rank = container.querySelector(".player-hero-rank__progress");
+    expect(rank.querySelector(".player-rank-standing")).toHaveTextContent("room of the standing");
+    expect(container.querySelector(".player-identity__meta .player-mastery-chip--space")).not.toBeNull();
+    // Kakao and the consoles have no standing to wait for.
+    expect(renderSkeleton().container.querySelector(".player-rank-standing")).toBeNull();
+  });
+
+  it("repeats the line above the quick stats without reading it out", () => {
+    const { container } = renderSkeleton({ quickScope: "Normal matches, all seasons." });
+    expect(container.querySelector(".player-quick .player-quick__scope")).toHaveTextContent("Normal matches, all seasons.");
+    expect(container.querySelector(".player-quick__scope")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("reserves the tab bar that sits between the hero card and the first stat card", () => {
     const { container } = renderSkeleton();
     expect(container.querySelector(".player-tabs--loading")).not.toBeNull();

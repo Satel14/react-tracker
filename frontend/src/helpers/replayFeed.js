@@ -13,9 +13,8 @@
 // same reasoning is why phaseAt in ReplayOverlays.jsx scans rather than sweeps.
 
 export const FEED = Object.freeze({
-  // Seconds a line stays up. The game's is around five; this is a little longer
-  // because a replay viewer is reading the map at the same time and has not
-  // just heard the shot.
+  // Replay seconds a line stays up at normal speed. The game's is around five; a
+  // replay viewer is reading the map at the same time.
   window: 8,
   // Lines at once. A late-game squad wipe puts four names up in under two
   // seconds, and a fifth line is already past the corner of the map worth

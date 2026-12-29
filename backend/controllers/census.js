@@ -1,13 +1,13 @@
 const { isAuthorised } = require("../modules/tierCensus/auth");
-const { collect } = require("../modules/tierCensus/collector");
+const { collectNext } = require("../modules/tierCensus/collector");
 const { createRunner } = require("../modules/tierCensus/runner");
 const {
-  recordObservations, readWindow, readCoverage, isWindowCollected, readLatestSeason,
-  readRankPoints,
+  recordObservations, readWindow, readCoverage, readLatestSeason, readRankPoints,
+  readLobbyCounts, readLobbyTiers, readClosedDays, closeDay,
 } = require("../modules/tierCensus/pgStore");
 const { getCurrentSeasonId, getSeasonCatalog } = require("../modules/getSeasonCatalog");
 const {
-  seasonForWindow, previousSeasonId, seasonStartDate, seasonEndDate,
+  seasonForWindow, seasonDay, previousSeasonId, seasonStartDate, seasonEndDate,
 } = require("../modules/tierCensus/seasonWindow");
 const { estimateIcc, PER_MATCH } = require("../modules/tierCensus/sampling");
 const { tierShare, rpThresholds } = require("../modules/tierCensus/stats");
@@ -26,12 +26,11 @@ const RUN_DEADLINE_MS = 80 * 60_000;
 // carries a useful one.
 const DEFAULT_DAYS = 7;
 
-// Ranked resets roughly every three months, and for the first days after one
-// the current season's rows say only that almost nobody has placed yet. That is
-// a true measurement of a transient state and a misleading answer to "where do
-// players sit", so the finished season stands until the new one has three days
-// behind it -- by which point placement has largely settled and the pooled
-// interval means something.
+// For the first days after a reset the rows say only that almost nobody has
+// placed yet, so the finished season stands until the new one has three days
+// behind it. Three days end the noise of a single day, not the climb back: in
+// Seasons 43 and 44 that took four to seven weeks, which is what seasonDay lets
+// the page say.
 const MIN_WINDOWS = 3;
 
 // The collector runs once a day, and until 2026-09-10 this endpoint read the raw
@@ -61,7 +60,8 @@ const DISTRIBUTION_HTTP_MAX_AGE_S = 60 * 60;
 const DISTRIBUTION_ERROR_CACHE_MS = 60 * 1000;
 
 // Last resort only. Reached when PUBG's catalog cannot be asked and no override
-// is set: wrong for at most one run, and the next run is what corrects it.
+// is set, so an answer built on it goes out as no-store and PUBG is asked again
+// a minute later.
 // Kept in step with json/season-dates.json, which a rollover updates anyway --
 // censusController.test.js fails when the two drift.
 const FALLBACK_SEASON = "division.bro.official.pc-2018-44";
@@ -70,8 +70,12 @@ const FALLBACK_SEASON = "division.bro.official.pc-2018-44";
 // rows and belong in Postgres, not in a status response.
 const summarise = (result) => ({
   windowDate: result.windowDate,
+  seasonId: result.seasonId,
   matchesSeen: result.matchesSeen,
   rankedMatches: result.rankedMatches,
+  // Ranked lobbies of the day that have been read, in this run or before.
+  lobbies: result.lobbies,
+  finished: result.finished,
   matchesFailed: result.matchesFailed,
   playersFailed: result.playersFailed,
   observed: result.observations?.length ?? 0,
@@ -80,18 +84,22 @@ const summarise = (result) => ({
   rateLimited: result.rateLimited,
   aborted: result.aborted,
   skipped: Boolean(result.skipped),
+  refused: Boolean(result.refused),
   skipReason: result.skipReason,
 });
 
 const createCensusController = ({
-  collect: doCollect = collect,
+  collect: doCollect = collectNext,
   store = recordObservations,
   readWindow: doReadWindow = readWindow,
   readCoverage: doReadCoverage = readCoverage,
   readLatestSeason: doReadLatestSeason = readLatestSeason,
   readRankPoints: doReadRankPoints = readRankPoints,
   benchmarks: buildBenchmarks = benchmarks,
-  windowCollected = isWindowCollected,
+  readLobbyCounts: doReadLobbyCounts = readLobbyCounts,
+  readLobbyTiers: doReadLobbyTiers = readLobbyTiers,
+  readClosedDays: doReadClosedDays = readClosedDays,
+  closeDay: doCloseDay = closeDay,
   currentSeason = () => getCurrentSeasonId(SHARD),
   // The same catalog the line above reads, and the same cached fetch: the
   // rollover rule needs the season below the current one to attribute a sample
@@ -105,43 +113,47 @@ const createCensusController = ({
 
   // The override first, so a catalog that is ever wrong about which season is
   // current can be corrected without a deploy.
-  const seasonId = async () => {
+  const resolveSeason = async () => {
     const override = process.env.PUBG_CENSUS_SEASON;
-    if (override) return override;
+    if (override) return { season: override, guessed: false };
     try {
       const resolved = await currentSeason();
-      if (resolved) return resolved;
+      if (resolved) return { season: resolved, guessed: false };
     } catch (error) {
       console.log(`[census] could not resolve the current season: ${error.message}`);
     }
-    return FALLBACK_SEASON;
+    return { season: FALLBACK_SEASON, guessed: true };
   };
-  // Which season a given sample day should be measured against, decided once
-  // per run. The collector cannot decide it: PUBG names the window, and it
-  // only does that once the run's first call has already been spent.
-  const windowSeason = async (season) => {
+
+  const seasonBefore = async () => {
+    try {
+      return await previousSeason();
+    } catch (error) {
+      console.log(`[census] could not resolve the previous season: ${error.message}`);
+      return null;
+    }
+  };
+
+  // Which season a given sample day should be measured against. The catalog is
+  // asked once per run and the answer covers every day the run may look at.
+  const windowSeason = async ({ season, guessed }) => {
     // A pinned season means "collect for exactly this one", which is also how
     // a day the rule below declines to attribute gets backfilled by hand.
     if (process.env.PUBG_CENSUS_SEASON) return () => season;
 
-    let previous = null;
-    try {
-      previous = await previousSeason();
-    } catch (error) {
-      console.log(`[census] could not resolve the previous season: ${error.message}`);
-    }
-
+    const previous = await seasonBefore();
     const startDate = startDateOf(season);
     const previousEndDate = previous ? endDateOf(previous) : null;
+    const endDate = guessed ? endDateOf(season) : null;
     return (windowDate) =>
       seasonForWindow({
-        windowDate, currentSeasonId: season, previousSeasonId: previous, startDate, previousEndDate,
+        windowDate, currentSeasonId: season, previousSeasonId: previous, startDate, previousEndDate, endDate,
       });
   };
 
   let inFlight = Promise.resolve();
 
-  // 404 rather than 401, on both guarded routes: an unauthorised caller learns
+  // 404 rather than 401, on every guarded route: an unauthorised caller learns
   // nothing about whether they exist.
   const notFound = (res) => res.status(404).json({ status: 404, message: "Not found" });
 
@@ -156,26 +168,36 @@ const createCensusController = ({
   const runCensus = async (req, res) => {
     if (!isAuthorised(req.headers, token())) return notFound(res);
 
-    const season = await seasonId();
+    const resolved = await resolveSeason();
+    const seasonFor = await windowSeason(resolved);
     const started = runner.start({
       shard: SHARD,
-      seasonId: season,
-      seasonFor: await windowSeason(season),
+      seasonId: resolved.season,
+      seasonFor,
       apiKey: process.env.PUBG_API_KEY,
       fetch: globalThis.fetch,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       deadlineMs: RUN_DEADLINE_MS,
       onObservations: store,
-      // The season the collector settled on, not the one the run opened with:
-      // asking about a day under a season nothing will be written to answers
-      // about the wrong rows.
-      windowCollected: (windowDate, forSeason) =>
-        windowCollected({ shard: SHARD, seasonId: forSeason || season, windowDate }),
+      lobbiesHeld: (windowDate, forSeason) =>
+        doReadLobbyCounts({ shard: SHARD, seasonId: forSeason, windowDate }),
+      // A day refused under one season is open under another, which is what
+      // correcting the season dates turns it into.
+      closedDays: async (days) =>
+        (await doReadClosedDays({ shard: SHARD, days }))
+          .filter((day) => !day.refused || day.seasonId === seasonFor(day.windowDate))
+          .map((day) => day.windowDate),
+      closeDay: (day) => doCloseDay({ shard: SHARD, ...day }),
     });
 
-    // A finished run is new data, so the published result stops being current
-    // the moment it lands -- clear rather than wait out the TTL.
-    if (started.done) inFlight = started.done.finally(() => invalidateDistribution());
+    // New rows make the published result stale the moment they land -- clear
+    // rather than wait out the TTL. A run that stored nothing changed nothing,
+    // and a rebuild reads every row of the week.
+    if (started.done) {
+      inFlight = started.done.then(() => {
+        if (runner.status().result?.stored !== 0) invalidateDistribution();
+      });
+    }
 
     return res.status(200).json({
       status: 200,
@@ -202,17 +224,36 @@ const createCensusController = ({
     });
   };
 
+  // GET /api/census/lobbies?day=&season= -- one day as tier counts per lobby. The
+  // job keeps it as a file, because PUBG will not serve the day a second time.
+  const getLobbies = async (req, res) => {
+    if (!isAuthorised(req.headers, token())) return notFound(res);
+
+    const { day, season } = req.query ?? {};
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        typeof season !== "string" || !/^division\.bro\.official\.[a-z0-9.-]{1,48}$/i.test(season)) {
+      return res.status(422).json({ status: 422, message: "A day and a season id are needed" });
+    }
+
+    const lobbies = await doReadLobbyTiers({ shard: SHARD, seasonId: season, windowDate: day });
+    return res.status(200).json({
+      status: 200,
+      data: { shard: SHARD, seasonId: season, windowDate: day, perMatch: PER_MATCH, lobbies },
+    });
+  };
+
   // The published result for one window width, built from the raw observations.
   // Every caller goes through the cache in getDistribution -- this is the only
   // thing in the module that touches Postgres per request.
-  const buildDistribution = async (days) => {
-    const currentSeasonId = await seasonId();
-
+  const buildDistribution = async (days, currentSeasonId) => {
     let season = currentSeasonId;
+    const errorSequence = getDbErrorSequence("census");
     let coverage = await doReadCoverage({ shard: SHARD, seasonId: season, days });
+    // A failed read reports no windows either, and that is not a young season.
+    const answered = getDbErrorSequence("census") === errorSequence;
 
     // Too new to say anything: stand on the last season that can.
-    if (coverage.windows < MIN_WINDOWS) {
+    if (answered && coverage.windows < MIN_WINDOWS) {
       const latest = await doReadLatestSeason({
         shard: SHARD,
         exclude: season,
@@ -280,6 +321,16 @@ const createCensusController = ({
       })
       .sort((a, b) => b.count - a.count);
 
+    // The age at the newest sample, not today's: one that grew by itself would
+    // have the nightly job commit an unchanged reading every day.
+    const startDate = startDateOf(season);
+    const before = !startDate && season === currentSeasonId ? await seasonBefore() : null;
+    const age = seasonDay({
+      windowDate: coverage.lastDate,
+      startDate,
+      previousEndDate: before ? endDateOf(before) : null,
+    });
+
     return {
       status: 200,
       data: {
@@ -288,6 +339,7 @@ const createCensusController = ({
         // page is showing a finished season while the new one fills up, and
         // it has to say so rather than pass it off as current.
         current: season === currentSeasonId,
+        seasonDay: age,
         shard: SHARD,
         days,
         // Everything the page needs to show its working rather than just a
@@ -306,6 +358,7 @@ const createCensusController = ({
         metricWindows: Number(coverage.metricWindows) || 0,
         firstDate: coverage.firstDate,
         lastDate: coverage.lastDate,
+        missingDays: coverage.missingDays ?? [],
         perMatch: PER_MATCH,
         // The RP standing at each whole percentile, index 0 the top of the
         // ladder. Lets a player page place a visitor without a query of its
@@ -339,17 +392,28 @@ const createCensusController = ({
     const run = Promise.resolve().then(async () => {
       const errorSequence = getDbErrorSequence("census");
       try {
-        const body = await buildDistribution(days);
-        // A payload assembled while Postgres was failing is not the published
-        // result, it is the absence of one. Holding it for half an hour would
-        // keep serving zeroes for half an hour after the database came back,
-        // and telling a CDN to store it would outlive even that.
-        const failing = isDbFailing("census") || getDbErrorSequence("census") !== errorSequence;
+        const { season, guessed } = await resolveSeason();
+        // Still the same guess, so still the same answer: PUBG can be away for
+        // days, and each build reads every row of the week.
+        const held = distributionCache.get(days);
+        if (guessed && held && Date.now() < held.rereadAt) {
+          held.timestamp = Date.now();
+          return held;
+        }
+
+        const body = await buildDistribution(days, season);
+        // A payload assembled while Postgres was failing, or for a season we
+        // only guessed at, is not the published result. It may stand in for a
+        // minute, and no CDN is told to keep it.
+        const failed = isDbFailing("census") || getDbErrorSequence("census") !== errorSequence;
+        const provisional = guessed || failed;
+        const at = Date.now();
         const entry = {
           body,
-          timestamp: Date.now(),
-          maxAge: failing ? DISTRIBUTION_ERROR_CACHE_MS : DISTRIBUTION_CACHE_MS,
-          header: failing
+          timestamp: at,
+          rereadAt: failed ? at : at + DISTRIBUTION_CACHE_MS,
+          maxAge: provisional ? DISTRIBUTION_ERROR_CACHE_MS : DISTRIBUTION_CACHE_MS,
+          header: provisional
             ? "no-store"
             : `public, max-age=${DISTRIBUTION_HTTP_MAX_AGE_S}, stale-while-revalidate=3600`,
         };
@@ -368,12 +432,10 @@ const createCensusController = ({
     return run;
   }
 
-  const getDistribution = async (req, res) => {
-    // Rounded, not just clamped: all three census queries bind this to $3::int,
-    // so a fraction reaches Postgres as "1.5", fails the cast and is recorded as
-    // a database failure -- which an unauthenticated query string must not be
-    // able to do.
-    const days = Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || DEFAULT_DAYS));
+  const getDistribution = async (_req, res) => {
+    // One window is published, so ?days= is not honoured: every other width
+    // would be a separate read of all its rows.
+    const days = DEFAULT_DAYS;
 
     const cached = distributionCache.get(days);
     if (cached && Date.now() - cached.timestamp < cached.maxAge) {
@@ -394,7 +456,7 @@ const createCensusController = ({
   // instead of racing it on a timer.
   const __idle = () => inFlight;
 
-  return { runCensus, getStatus, getDistribution, __idle, __clearDistributionCache: () => distributionCache.clear() };
+  return { runCensus, getStatus, getLobbies, getDistribution, __idle, __clearDistributionCache: () => distributionCache.clear() };
 };
 
 const defaultController = createCensusController();
@@ -403,5 +465,6 @@ module.exports = {
   createCensusController,
   runCensus: defaultController.runCensus,
   getStatus: defaultController.getStatus,
+  getLobbies: defaultController.getLobbies,
   getDistribution: defaultController.getDistribution,
 };

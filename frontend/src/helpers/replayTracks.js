@@ -1,9 +1,27 @@
+import { readOut } from "./replayLives";
+
 export const STATE = { ABSENT: 0, ALIVE: 1, DEAD: 2 };
 
 // Metres covered across one 10 s sample gap before a player counts as moving.
 // Walking is ~20-40 m over that window, so this only rejects standing still
 // and the jitter of a player holding position.
 const MOVING_METRES = 5;
+
+// Where each time out of the match cuts the samples: `last` is the final one of the
+// life before it, `next` the first of the life after. What lies between is ignored.
+const cutsOf = (out, T) => {
+  const list = readOut(out);
+  if (list.length === 0) return null;
+  return list.map(([from, to]) => {
+    let last = -1;
+    let next = T.length;
+    for (let j = 0; j < T.length; j += 1) {
+      if (T[j] <= from) last = j;
+      if (T[j] >= to) { next = j; break; }
+    }
+    return { from, to, last, next };
+  });
+};
 
 export const buildTracks = (players = []) => {
   const list = Array.isArray(players) ? players : [];
@@ -17,6 +35,7 @@ export const buildTracks = (players = []) => {
     A: new Array(count),
     H: new Array(count),
     F: new Array(count),
+    cuts: new Array(count),
     cursor: new Int32Array(count),
     outX: new Float32Array(count),
     outY: new Float32Array(count),
@@ -26,6 +45,8 @@ export const buildTracks = (players = []) => {
     outMoving: new Uint8Array(count),
     outFalling: new Uint8Array(count),
     outState: new Uint8Array(count),
+    // When the death in force happened; NaN for a player in the match.
+    outDied: new Float32Array(count).fill(NaN),
     lastT: -Infinity,
   };
   for (let i = 0; i < count; i += 1) {
@@ -52,11 +73,13 @@ export const buildTracks = (players = []) => {
     // played through, which is the same cursor-free property the rest of this
     // file is built on.
     const A = new Float32Array(Math.max(0, n - 1));
+    const cuts = cutsOf(p.out, T);
     let lastAngle = 0;
     for (let j = 0; j < n - 1; j += 1) {
       const dx = X[j + 1] - X[j];
       const dy = Y[j + 1] - Y[j];
-      if (dx !== 0 || dy !== 0) lastAngle = Math.atan2(dy, dx);
+      const isWalk = !cuts || !cuts.some((cut) => j >= cut.last && j < cut.next);
+      if (isWalk && (dx !== 0 || dy !== 0)) lastAngle = Math.atan2(dy, dx);
       A[j] = lastAngle;
     }
     tracks.T[i] = T;
@@ -65,6 +88,7 @@ export const buildTracks = (players = []) => {
     tracks.A[i] = A;
     tracks.H[i] = H;
     tracks.F[i] = F;
+    tracks.cuts[i] = cuts;
     tracks.meta[i] = {
       name: p.name,
       accountId: p.accountId,
@@ -104,8 +128,25 @@ export const sampleTracks = (tracks, t) => {
       continue;
     }
 
-    const st = meta.deathTime !== null && t > meta.deathTime ? meta.deathTime : t;
+    // The samples of the life t falls in. Almost everybody has only one.
+    let lo = 0;
+    let hi = n - 1;
+    let died = null;
+    if (tracks.cuts[i]) {
+      for (const cut of tracks.cuts[i]) {
+        if (t >= cut.to) { lo = cut.next; continue; }
+        hi = cut.last;
+        if (t >= cut.from) died = cut.from;
+        break;
+      }
+    }
+    if (died === null && meta.deathTime !== null && t >= meta.deathTime) died = meta.deathTime;
+    if (lo > hi) {
+      tracks.outState[i] = STATE.ABSENT;
+      continue;
+    }
 
+    const st = died ?? t;
     const start = backward ? 0 : tracks.cursor[i];
     const c = seekCursor(T, start, st);
     tracks.cursor[i] = c;
@@ -116,14 +157,14 @@ export const sampleTracks = (tracks, t) => {
     // snapshot interpolated would report readings the telemetry never made,
     // and nobody is ever half in a vehicle.
     let held = 0;
-    if (st <= T[0]) {
-      tracks.outX[i] = X[0];
-      tracks.outY[i] = Y[0];
-      held = 0;
-    } else if (st >= T[n - 1]) {
-      tracks.outX[i] = X[n - 1];
-      tracks.outY[i] = Y[n - 1];
-      held = n - 1;
+    if (st <= T[lo]) {
+      tracks.outX[i] = X[lo];
+      tracks.outY[i] = Y[lo];
+      held = lo;
+    } else if (st >= T[hi]) {
+      tracks.outX[i] = X[hi];
+      tracks.outY[i] = Y[hi];
+      held = hi;
     } else {
       const span = T[c + 1] - T[c] || 1;
       const f = (st - T[c]) / span;
@@ -137,8 +178,8 @@ export const sampleTracks = (tracks, t) => {
     // Heading is the direction of the segment being crossed. Samples are 10 s
     // apart, so this is a real bearing over that window rather than a facing
     // angle -- telemetry carries no rotation at all.
-    if (n >= 2) {
-      const seg = Math.min(Math.max(c, 0), n - 2);
+    if (hi > lo) {
+      const seg = Math.min(Math.max(c, lo), hi - 1);
       tracks.outAngle[i] = tracks.A[i][seg];
       const dx = X[seg + 1] - X[seg];
       const dy = Y[seg + 1] - Y[seg];
@@ -152,8 +193,8 @@ export const sampleTracks = (tracks, t) => {
     tracks.outFalling[i] =
       meta.dropTime !== null && meta.landTime !== null && t >= meta.dropTime && t < meta.landTime ? 1 : 0;
 
-    tracks.outState[i] =
-      meta.deathTime !== null && t > meta.deathTime ? STATE.DEAD : STATE.ALIVE;
+    tracks.outState[i] = died === null ? STATE.ALIVE : STATE.DEAD;
+    tracks.outDied[i] = died === null ? NaN : died;
   }
   tracks.lastT = t;
   return tracks;

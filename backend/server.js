@@ -1,3 +1,4 @@
+const v8 = require("node:v8");
 const express = require("express")
 const bodyParser = require("body-parser");
 const cors = require("cors");
@@ -8,22 +9,29 @@ const { createCorsOptions } = require("./modules/corsConfig");
 
 require("dotenv").config();
 const routes = require("./routes");
-const { warmRecentSearches } = require("./modules/recentSearches");
+const { warmRecentSearches, flushRecentSearches } = require("./modules/recentSearches");
 const { warmRankPointHistory } = require("./modules/rankPointHistory");
 const { getDbHealth } = require("./modules/db/health");
+const { endPool } = require("./modules/db/pool");
 const { getRuntimeStats } = require("./modules/runtimeStats");
 const { getCacheSizes } = require("./modules/playerRank/state");
+const { withClient } = require("./modules/playerRank/clientBudget");
+const { clientKey } = require("./modules/clientKey");
+const { logFailure } = require("./modules/logFailure");
+const { isEmbedded } = require("./modules/crossSite");
+const { closeGracefully } = require("./modules/gracefulShutdown");
+const { egressBudget } = require("./modules/egressBudget");
 
 const app = express();
 
-// Render sits in front of the app as a reverse proxy; trust its X-Forwarded-For
-// so req.ip (used to key express-rate-limit) reflects the real client IP.
+// Two or three proxies stand in front, so req.ip is one of theirs. Limits are
+// keyed on the visitor by modules/clientKey.js.
 app.set("trust proxy", 1);
 
 app.use(helmet());
 app.use(cors(createCorsOptions(process.env.CORS_ORIGIN)));
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(bodyParser.json());
+// The longest honest body is a 5000-character bug report.
+app.use(bodyParser.json({ limit: "32kb" }));
 
 app.use(compression());
 
@@ -41,17 +49,41 @@ app.use(compression());
 // health watch, which wakes the instance with its own request and would only
 // ever see a process seconds old with every count at zero. uptime is what makes
 // them mean anything, so it stays alongside.
+const mb = (bytes) => Math.round(bytes / 1024 / 1024);
+
 app.get("/healthz", (_req, res) =>
   res.status(200).json({
     status: 200,
     uptime: Math.round(process.uptime()),
+    node: process.versions.node,
+    memory: {
+      rssMb: mb(process.memoryUsage.rss()),
+      heapUsedMb: mb(process.memoryUsage().heapUsed),
+      heapLimitMb: mb(v8.getHeapStatistics().heap_size_limit),
+    },
     db: getDbHealth(),
     runtime: getRuntimeStats(),
     caches: getCacheSizes(),
+    egress: egressBudget.report(),
   })
 );
 
+// What another site's page makes a browser fetch often carries no Origin header,
+// so the origin list does not see it. The share card is meant for other sites
+// and has its own rules.
+app.use("/api", (req, res, next) => {
+  if (isEmbedded(req) && !req.path.endsWith("/card.png")) {
+    return res.status(403).json({ status: 403, message: "Not available from another site" });
+  }
+  return next();
+});
+
+app.use("/api", egressBudget.limit);
+app.use(["/api/player", "/api/leaderboard", "/api/seasons"], (req, _res, next) => withClient(clientKey(req), next));
+
 routes(app);
+
+app.use((_req, res) => res.status(404).json({ status: 404, message: "Not found" }));
 
 // Everything this API returns is a { status, message } envelope, including its
 // own failures. body-parser and the CORS check both run upstream of every
@@ -68,15 +100,27 @@ const MESSAGE_FOR = {
   413: "Request body too large",
 };
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
   const raw = Number(err?.status ?? err?.statusCode);
   const status = Number.isInteger(raw) && raw >= 400 && raw < 600 ? raw : 500;
-  console.log(`[HTTP] ${status} ${err?.message || err}`);
+  if (status < 500) console.log(`[HTTP] ${status} ${err?.message || err}`);
+  else logFailure(`${req.method} ${req.path}`, err);
   res.status(status).json({ status, message: MESSAGE_FOR[status] || "Something went wrong" });
 });
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`Listening on port ${config.port}`);
   warmRecentSearches();
   warmRankPointHistory();
+});
+
+// Longer than the proxy keeps a connection, so it never reuses one that this
+// side has just closed.
+server.keepAliveTimeout = 120 * 1000;
+server.headersTimeout = 121 * 1000;
+
+process.once("SIGTERM", () => {
+  console.log("[HTTP] asked to stop, finishing what is running");
+  closeGracefully({ server, cleanUp: () => flushRecentSearches().then(endPool) });
 });

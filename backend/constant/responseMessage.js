@@ -1,5 +1,5 @@
 module.exports = {
   VALIDATOR: {
-    ERROR: "Помилка валідатора",
+    ERROR: "Invalid request",
   }
 };

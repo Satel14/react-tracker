@@ -1,5 +1,6 @@
 import en from "./en.json";
 import ua from "./ua.json";
+import { routeMetaFor } from "../helpers/routeMeta.js";
 
 // A tier name and a three-digit number in the same sentence is the shape of
 // "Diamond starts at 3,000 RP" -- a claim that traces to our own
@@ -31,7 +32,7 @@ const REQUIRED = [
   "tier.bronze", "tier.silver", "tier.gold", "tier.platinum", "tier.crystal",
   "tier.diamond", "tier.master", "tier.survivor",
   "table.tier", "table.damage", "table.kills", "table.minutesAlive",
-  "table.placement", "table.noKillShare",
+  "table.placement", "table.noKillShare", "table.spread", "table.average", "table.cellTitle",
   "lookup.label", "lookup.at", "lookup.between", "lookup.above", "lookup.below", "lookup.note",
   "gated", "gatedEntry", "gatedRule", "sample", "tableSample", "platform",
   "method.heading", "method.p1", "method.p2",
@@ -74,6 +75,20 @@ describe("the stats by rank page copy", () => {
     }
   });
 
+  // Each account gives one match, so the middle value and its range describe
+  // matches. Called a typical player, they flattered a visitor by two tiers.
+  it.each([["en", en], ["ua", ua]])("%s calls nothing here a typical player", (locale, dict) => {
+    const page = dict.pages.statsByRank;
+    for (const text of [...strings(page), routeMetaFor(locale === "ua" ? "/ua/stats-by-rank" : "/stats-by-rank").intro]) {
+      expect(text, `${locale}: ${text}`).not.toMatch(/typical|типов/i);
+    }
+  });
+
+  it("opens with the same sentence in the dictionary and in the static page", () => {
+    expect(routeMetaFor("/stats-by-rank").intro).toBe(en.pages.statsByRank.intro);
+    expect(routeMetaFor("/ua/stats-by-rank").intro).toBe(ua.pages.statsByRank.intro);
+  });
+
   // Tier names are the English words in both locales: the game ships no
   // Ukrainian names, players say the English ones, and a transliteration would
   // have to be invented. Identical to what pages.rankedLobbies.tier already
@@ -109,6 +124,7 @@ describe("the stats by rank page copy", () => {
       expect(page.gatedEntry, `${locale} gatedEntry ${token}`).toContain(token);
     }
     expect(page.tableSample, `${locale} tableSample {benchmarkAccounts}`).toContain("{benchmarkAccounts}");
+    expect(page.table.average, `${locale} table.average {mean}`).toContain("{mean}");
   });
 
   // In the gathering state the snapshot on the page is by definition the

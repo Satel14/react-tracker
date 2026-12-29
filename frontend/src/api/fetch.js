@@ -1,3 +1,4 @@
+import { t } from 'react-switch-lang'
 import { API_TIMEOUT_MS, requestTimeoutError } from './apiBase'
 import { API_URL } from './config'
 import openNotification from './../component/Notification';
@@ -44,7 +45,8 @@ const finishResponse = async (result, notificationErr) => {
   const message = payload?.message || payload?.data?.message || null;
 
   if (notificationErr) {
-    openNotification("error", "Request error", message || "Problems on server.");
+    const reason = result.status === 429 ? "tooMany" : "failed";
+    openNotification("error", t("other.request.title"), t(`other.request.${reason}`));
   }
 
   const error = new Error(message || `Request failed with status ${result.status}`);

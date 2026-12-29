@@ -136,7 +136,7 @@ test("fills each marker with the colour for its role and state", () => {
   drawScene(ctx, frame);
   // ctx.fill() with no args is a marker fill; the zone's ctx.fill("evenodd") is excluded.
   const fills = ctx.calls.filter((c) => c.name === "fill" && c.args.length === 0).map((c) => c.fillStyle);
-  expect(fills).toEqual([COLORS.focal, COLORS.enemy, COLORS.dead]);
+  expect(fills).toEqual([COLORS.dead, COLORS.focal, COLORS.enemy]);
 });
 
 test("skips absent players entirely", () => {
@@ -588,6 +588,23 @@ test("a knock marker expires, so the map does not fill with old ones", () => {
   expect(stale.calls.length).toBeLessThan(fresh.calls.length);
 });
 
+test("knocks, revives and damage numbers stay readable when the replay runs fast", () => {
+  const frame = {
+    ...frameAt(1), zone: null, colors: P2_COLORS, t: 20,
+    knocks: [{ t: 10, v: "a.foe", vx: 4000, vy: 4000, ax: null, ay: null }],
+    revives: [{ t: 10, v: "a.foe", x: 4000, y: 4000 }],
+    damage: [{ t: 17, a: -1, v: 1, d: 19 }],
+  };
+  const drawn = (stretch) => {
+    const ctx = recordingCtx();
+    drawScene(ctx, { ...frame, stretch });
+    const rings = ctx.calls.filter((c) => c.name === "stroke").length;
+    return { rings, number: ctx.calls.some((c) => c.name === "fillText" && c.args[0] === "-19") };
+  };
+  expect(drawn(undefined)).toEqual({ rings: 0, number: false });
+  expect(drawn(2)).toEqual({ rings: 2, number: true });
+});
+
 test("a shot is not painted the same colour as a kill", () => {
   // Both used colors.tracer, so a exchange of fire looked identical to someone
   // dying -- the one distinction a viewer most wants at a glance.
@@ -616,6 +633,80 @@ test("dead markers fade out instead of accumulating for the whole match", () => 
   const later = recordingCtx();
   drawScene(later, { ...frameAt(1), zone: null, colors: P2_COLORS, t: 900, tracks: sampleTracks(tracks, 900) });
   expect(later.calls.length).toBeLessThan(soon.calls.length);
+});
+
+// Somebody standing on a body: Dead fell at 100, Looter is listed before him.
+const looting = [
+  { name: "Looter", accountId: "a.l", teamId: 2, isFocal: false, dropTime: null, deathTime: null,
+    positions: [{ t: 0, x: 4000, y: 4000 }, { t: 900, x: 4000, y: 4000 }] },
+  { name: "Dead", accountId: "a.d", teamId: 3, isFocal: false, dropTime: null, deathTime: 100,
+    positions: [{ t: 0, x: 4010, y: 4000 }, { t: 100, x: 4010, y: 4000 }] },
+];
+const sceneAt = (list, t, over = {}) => {
+  const blits = [];
+  const ctx = recordingCtx();
+  const atlas = { blit: (c, kind) => blits.push({ kind, alpha: c.globalAlpha }) };
+  const tracks = sampleTracks(buildTracks(list), t);
+  const frame = { ...frameAt(1), zone: null, colors: P2_COLORS, atlas, t, tracks, ...over };
+  drawScene(ctx, frame);
+  const names = ctx.calls.filter((c) => c.name === "fillText").map((c) => ({ name: c.args[0], alpha: c.globalAlpha }));
+  return { blits, names, frame, tracks };
+};
+
+test("a body is painted under the living, whatever the order of the lobby list", () => {
+  for (const list of [looting, [...looting].reverse()]) {
+    expect(sceneAt(list, 110).blits.map((b) => b.kind)).toEqual(["dead", "enemy"]);
+  }
+});
+
+test("zooming in names the living and leaves bodies unnamed", () => {
+  const close = { cam: clampCamera({ ...fitCamera(MAP), zoom: SCREEN.labelAllZoom, cx: 4000, cy: 4000 }, 1168, 657) };
+  expect(sceneAt(looting, 110, close).names.map((n) => n.name)).toEqual(["Looter"]);
+  expect(sceneAt(looting, 110, { ...close, focusedAccountId: "a.d" }).names.map((n) => n.name)).toEqual(["Dead", "Looter"]);
+});
+
+test("the name of a fallen teammate fades together with his body", () => {
+  const squad = looting.map((p) => ({ ...p, isFocal: true }));
+  const names = (t) => sceneAt(squad, t).names;
+  expect(names(120)).toEqual([{ name: "Dead", alpha: 1 }, { name: "Looter", alpha: 1 }]);
+  const late = sceneAt(squad, 250);
+  expect(late.blits[0].alpha).toBeCloseTo(0.5, 6);
+  expect(late.names[0].alpha).toBeCloseTo(0.5, 6);
+  expect(late.names[1]).toEqual({ name: "Looter", alpha: 1 });
+  expect(names(400)).toEqual([{ name: "Looter", alpha: 1 }]);
+});
+
+test("a recalled player's first body fades by its own death, and he is drawn alive once back", () => {
+  const back = [{
+    name: "Back", accountId: "a.b", teamId: 4, isFocal: false, dropTime: null, deathTime: 900, out: [[100, 700]],
+    positions: [{ t: 0, x: 3000, y: 3000 }, { t: 100, x: 3000, y: 3000 }, { t: 700, x: 5000, y: 5000 }, { t: 900, x: 5000, y: 5000 }],
+  }];
+  const kinds = (t) => sceneAt(back, t).blits.map((b) => b.kind);
+  expect(kinds(50)).toEqual(["enemy"]);
+  expect(kinds(150)).toEqual(["dead"]);
+  expect(kinds(400)).toEqual([]);
+  expect(kinds(710)).toEqual(["enemy"]);
+  expect(kinds(905)).toEqual(["dead"]);
+});
+
+const clickAt = ({ frame, tracks }, x, y) => {
+  const p = worldToScreen(frame.cam, frame.vw, frame.vh, x, y);
+  return pickIndex(tracks, frame.cam, frame.vw, frame.vh, p.x, p.y);
+};
+
+test("a click takes the living player and not the body under him", () => {
+  for (const list of [looting, [...looting].reverse()]) {
+    const scene = sceneAt(list, 110);
+    // Right on the body, a pixel away from the player who loots it.
+    expect(list[clickAt(scene, 4010, 4000)].name).toBe("Looter");
+  }
+  expect(clickAt(sceneAt([looting[1]], 110), 4010, 4000)).toBe(0);
+});
+
+test("a body that is no longer drawn cannot be clicked", () => {
+  const list = [looting[1]];
+  expect(clickAt(sceneAt(list, 100 + SCREEN.deadFadeEnd), 4010, 4000)).toBe(0);
+  expect(clickAt(sceneAt(list, 101 + SCREEN.deadFadeEnd), 4010, 4000)).toBe(-1);
 });
 
 // --- state and heading pick the glyph ---------------------------------------
