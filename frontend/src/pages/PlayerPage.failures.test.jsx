@@ -5,7 +5,7 @@ import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import openNotification from "../component/Notification";
 import {
-  S43, S44, browserStubs, comeBackAfter, found, gate, goTo, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
+  S43, S44, browserStubs, comeBackAfter, found, gate, goTo, matchOf, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
 } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -218,6 +218,51 @@ test("a refresh nobody asked for does not trade a known rank for an unknown one"
   api.answers.rank = () => found(profileOf("PlayerA"));
   comeBackAfter(clock, 61_000);
   expect((await screen.findAllByText("Gold 3")).length).toBeGreaterThan(0);
+});
+
+test("a refresh nobody asked for does not close one gap by opening another", async () => {
+  const matches = { summary: { total: 1 }, items: [matchOf("m1")] };
+  const api = stubApi({ rank: () => found(profileOf("PlayerA", { unanswered: ["matches"] })) });
+  await openProfile("/player/steam/PlayerA?tab=matches");
+  api.answers.rank = () => found(profileOf("PlayerA", { unanswered: ["ranked"], season: seasonOf(S44, { rankedInfo: null }), matches }));
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("rank")).toHaveLength(2));
+  await settle();
+  expect(screen.getAllByText("Gold 3").length).toBeGreaterThan(0);
+  expect(screen.queryByText(en.pages.player.unanswered.rank)).not.toBeInTheDocument();
+
+  api.answers.rank = () => found(profileOf("PlayerA", { matches }));
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(document.querySelectorAll(".player-match-item")).toHaveLength(1));
+  expect(screen.getAllByText("Gold 3").length).toBeGreaterThan(0);
+});
+
+test("a refresh nobody asked for takes no matches off the list, but brings a new one in", async () => {
+  // PUBG has no file of the ones left out.
+  const listOf = (newest, ...leftOut) => {
+    const ids = Array.from({ length: 8 }, (_, at) => newest - at).filter((id) => !leftOut.includes(id));
+    return { summary: { total: ids.length }, items: ids.map((id) => matchOf(`m${id}`)), missing: leftOut.length };
+  };
+  const rows = () => document.querySelectorAll(".player-match-item").length;
+  const api = stubApi({ rank: () => found(profileOf("PlayerA", { matches: listOf(8) })) });
+  await openProfile("/player/steam/PlayerA?tab=matches");
+  expect(rows()).toBe(8);
+
+  api.answers.rank = () => found(profileOf("PlayerA", { matches: listOf(8, 8, 7, 6) }));
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("rank")).toHaveLength(2));
+  await settle();
+  expect(rows()).toBe(8);
+  expect(screen.queryByText(/Not all recent matches/)).not.toBeInTheDocument();
+
+  // Another match was played. Its file is missing, its result is not.
+  const { stats, rankedInfo } = seasonOf();
+  const season = seasonOf(S44, { stats: { ...stats, matchesPlayed: stat(71) }, rankedInfo: { ...rankedInfo, currentRankPoint: 1997 } });
+  api.answers.rank = () => found(profileOf("PlayerA", { season, matches: listOf(9, 9) }));
+  comeBackAfter(clock, 61_000);
+  expect(await screen.findByText(/PUBG did not answer about 1 of them/)).toBeInTheDocument();
+  expect(rows()).toBe(7);
+  expect(document.querySelector(".player-rank-progress__details")).toHaveTextContent("1,997 RP");
 });
 
 test("an Update that fails after the visitor has left says nothing on the next page", async () => {

@@ -26,7 +26,7 @@ import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from 
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
-import { didNotAnswer, gapsIn, matchesNotLoaded } from "../helpers/profileGaps";
+import { didNotAnswer, matchesNotLoaded, takesAway } from "../helpers/profileGaps";
 import { getCurrentLocale } from "../helpers/locale";
 import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
@@ -567,8 +567,8 @@ const PlayerPage = ({ t }) => {
     }
     const shown = shownRef.current;
     if (payload) {
-      // Nobody asked for a silent refresh, so it may not take a part away.
-      if (silent && gapsIn(payload) > gapsIn(shown)) return;
+      // Nobody asked for a silent refresh, so it may not cost the page anything.
+      if (silent && takesAway(shown, payload)) return;
       setData((previous) => keepProfileExtras(previous, payload));
       setError(null);
       return;
