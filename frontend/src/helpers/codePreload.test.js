@@ -6,15 +6,16 @@ const FILES = {
   ukrainian: ["assets/ua-c3.js"],
 };
 
-// Runs the text the page ships, with the three browser names it uses handed in.
-const run = (pathname, { lang = null, storage } = {}) => {
+// Runs the text the page ships, with the browser names it uses handed in.
+const run = (pathname, { lang = null, visit = null, storage } = {}) => {
   const links = [];
   const document = {
     createElement: (tag) => ({ tag }),
     head: { appendChild: (link) => links.push(link) },
   };
   const localStorage = storage ?? { getItem: (key) => (key === "lang" ? lang : null) };
-  new Function("location", "document", "localStorage", codePreloadScript(FILES))({ pathname }, document, localStorage);
+  const sessionStorage = { getItem: (key) => (key === "visitLanguage" ? visit : null) };
+  new Function("location", "document", "localStorage", "sessionStorage", codePreloadScript(FILES))({ pathname }, document, localStorage, sessionStorage);
   return links;
 };
 
@@ -32,6 +33,8 @@ describe("the inline code preload", () => {
     expect(hrefs(run("/ua/ranks"))).toEqual(["/assets/ua-c3.js"]);
     expect(hrefs(run("/help", { lang: "ua" }))).toEqual(["/assets/ua-c3.js"]);
     expect(hrefs(run("/player/steam/shroud", { lang: "ua" }))).toHaveLength(3);
+    expect(hrefs(run("/help", { visit: "ua" })), "read in Ukrainian before the reload").toEqual(["/assets/ua-c3.js"]);
+    expect(hrefs(run("/help", { lang: "en", visit: "ua" }))).toEqual([]);
   });
 
   it("asks for nothing anywhere else", () => {

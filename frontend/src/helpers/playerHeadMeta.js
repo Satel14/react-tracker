@@ -18,6 +18,7 @@ const PLATFORMS = new Set(["steam", "xbox", "psn", "kakao", "stadia"]);
 const MAX_NAME = 18;
 
 const PLAYER_SUFFIX = " - PUBG stats, ranked RP and match history";
+export const playerTitle = (name) => `${name}${PLAYER_SUFFIX}`;
 
 // `heading` is the one line the page shows until the app starts.
 const GENERIC = {
@@ -121,7 +122,7 @@ export const playerHeadMeta = (pathname) => {
   if (!name) return GENERIC;
 
   return {
-    title: `${name}${PLAYER_SUFFIX}`,
+    title: playerTitle(name),
     description: `Season stats, ranked RP, K/D, win rate and recent matches for ${name} on PUBG, with a replay of every match.`,
     // Indexing an unbounded, user-generated URL space is how a small site earns
     // a thin-content problem, and nothing here can tell a real player from a
