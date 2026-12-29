@@ -74,6 +74,8 @@ async function addRecentSearch(search) {
     .catch(() => {
       const current = items.find((item) => item.entry.id === entry.id);
       if (current) current.storedAt = 0;
+      // /healthz reports the failure until something succeeds.
+      nextLoadAt = Math.min(nextLoadAt, Date.now() + RETRY_AFTER_MS);
     })
     .finally(() => writes.delete(write));
   writes.add(write);

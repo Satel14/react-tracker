@@ -92,6 +92,30 @@ test("a database that is down from the start is asked again after a minute", asy
   assert.equal(getDbHealth().status, "ok");
 });
 
+test("one failed write does not keep the alarm on for hours", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const pool = createPool([row("Neo", NOW - HOUR)]);
+  await names();
+  pool.mode = "down";
+  await recentSearches.addRecentSearch({ gameId: "Morpheus", platform: "steam" });
+  pool.mode = "up";
+
+  const asked = pool.asked;
+  await names();
+  assert.equal(pool.asked, asked, "not asked on every visit");
+  assert.equal(getDbHealth().status, "failing");
+
+  t.mock.timers.tick(MINUTE);
+  await names();
+  await settle();
+  assert.equal(getDbHealth().status, "ok");
+  assert.deepEqual(await names(), ["Morpheus", "Neo"]);
+
+  t.mock.timers.tick(5 * HOUR);
+  await names();
+  assert.equal(pool.asked, asked + 1, "and then it is left alone again");
+});
+
 test("a database that never answers holds up nobody who can be shown a list", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const pool = createPool([row("Neo", NOW)]);
