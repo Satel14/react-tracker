@@ -1,11 +1,14 @@
+const { createHash } = require("node:crypto");
 const { Resend } = require("resend");
 const { validationResult, body } = require("express-validator");
 const MESSAGE = require("../constant/responseMessage");
 const { escapeHtml } = require("../modules/escapeHtml");
 
-// The page waits 45 s and then offers to send again, so an answer that comes
-// later would mean the same report twice.
 const SEND_TIMEOUT_MS = 10 * 1000;
+
+// Given up on, a letter may still have gone out. The mail service takes the same
+// key only once, so a second attempt with the same text makes no second letter.
+const keyOf = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 // Built on first send, not at import. The Resend constructor throws on a
 // missing key, and this module is reached from server.js through routes.js ->
@@ -77,7 +80,7 @@ module.exports.sendBugReport = async (req, res) => {
                 <h3>Description:</h3>
                 <p>${escapeHtml(description).replace(/\n/g, "<br/>")}</p>
             `,
-        }, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+        }, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS), idempotencyKey: keyOf(name, email, description) });
 
         // The SDK resolves with `{ data, error }` rather than rejecting, so an
         // API refusal never reaches the catch below. Unread, it made every

@@ -30,3 +30,19 @@ test("no outside service can hold a request open for ever", async () => {
   assert.equal(signals.length, 5);
   for (const signal of signals) assert.ok(signal instanceof AbortSignal);
 });
+
+test("the same report sent again carries the same key, another one does not", async () => {
+  process.env.RESEND_API_KEY = "re_test_key";
+  const keys = [];
+  globalThis.fetch = async (_url, { headers }) => {
+    keys.push(new Headers(headers).get("idempotency-key"));
+    return new Response("{}");
+  };
+  const res = { status: () => res, json: () => res };
+  for (const body of [{ name: "Neo", description: "It broke" }, { name: "Neo", description: "It broke" }, { name: "Neo", description: "It broke again" }]) {
+    await EmailController.sendBugReport({ body }, res);
+  }
+  assert.match(keys[0], /^[0-9a-f]{64}$/);
+  assert.equal(keys[1], keys[0]);
+  assert.notEqual(keys[2], keys[0]);
+});

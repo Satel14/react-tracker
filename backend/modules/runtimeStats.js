@@ -1,16 +1,8 @@
-// What this process has done since it started.
+// What this process has done since it started, for a person who asks /healthz.
 //
-// Deliberately not a metrics backend. A free Render instance spins down after
-// 15 minutes idle, so these counters reset several times a day, and the
-// six-hourly health watch wakes the instance with its own request -- meaning the
-// automated reader would only ever see a process seconds old with everything at
-// zero. They are here for a person: curl /healthz while real traffic is on it,
-// or straight after an incident, and see where the requests went. Anything that
-// has to survive a restart belongs in Postgres, and Postgres transfer is
-// metered, which is the whole reason this is in memory.
-//
-// uptime rides alongside them in /healthz for exactly that reason: a count
-// without the window it was gathered over is not a number anybody can read.
+// Deliberately not a metrics backend: a deploy sets every count to zero, and
+// what has to outlive one belongs in Postgres, whose transfer is metered. uptime
+// stands beside the counts, because a count without its window says nothing.
 
 const OUTCOMES = ["fresh", "cached", "stale", "coalesced"];
 

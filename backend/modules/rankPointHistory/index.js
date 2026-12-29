@@ -70,7 +70,7 @@ function createRankPointHistoryService({
           if (held.rowId !== null) return;
         }
       } catch (e) {
-        console.log(`[RP] snapshot write rejected for ${key.accountId}: ${e.message}`);
+        console.log(`[RP] snapshot write rejected for ${key.accountId}: ${e.message || e.code}`);
       }
       // Memory and Postgres may disagree now, so the next reading starts from there.
       held.rowId = null;
@@ -90,7 +90,7 @@ function createRankPointHistoryService({
     try {
       held = await withTimeout(hold(id, key), readTimeoutMs);
     } catch (e) {
-      console.log(`[RP] history unavailable for ${accountId}: ${e.message}`);
+      console.log(`[RP] history unavailable for ${accountId}: ${e.message || e.code}`);
       return matches;
     }
 
@@ -103,7 +103,7 @@ function createRankPointHistoryService({
     try {
       return attributeRankPoints({ series: held.series, matches });
     } catch (e) {
-      console.log(`[RP] attribution failed for ${accountId}: ${e.message}`);
+      console.log(`[RP] attribution failed for ${accountId}: ${e.message || e.code}`);
       return matches;
     }
   }
