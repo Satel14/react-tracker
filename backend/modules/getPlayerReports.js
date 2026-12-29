@@ -24,6 +24,12 @@ function normalizeAccountId(accountId) {
 
 const failure = (message, details) => Object.assign(new Error(message), details);
 
+// It has nothing about this player, which is an answer.
+const orNothing = (error) => {
+  if (error.status === 404) return [];
+  throw error;
+};
+
 async function doRequest(url) {
   let response;
   try {
@@ -48,7 +54,7 @@ async function resolvePlayerId(accountId, playerName) {
   if (!normalizedName) return null;
 
   const searchUrl = `${PUBG_REPORT_API_BASE}/search/${encodeURIComponent(normalizedName)}`;
-  const candidates = await doRequest(searchUrl);
+  const candidates = await doRequest(searchUrl).catch(orNothing);
   if (!Array.isArray(candidates) || candidates.length === 0) return null;
 
   const exact = candidates.find(
@@ -186,12 +192,13 @@ module.exports.getPlayerReports = async ({ accountId, playerName }) => {
   }
 
   const streamUrl = `${PUBG_REPORT_API_BASE}/v1/players/${encodeURIComponent(playerId)}/streams`;
-  const rawPayload = await doRequest(streamUrl);
+  const rawPayload = await doRequest(streamUrl).catch(orNothing);
   const flatEvents = flattenStreamsPayload(rawPayload);
 
+  // "other" is this player under a former nickname: the list was asked for by id.
   const mapped = flatEvents
     .map((item) => mapEncounter(item, normalizedName))
-    .filter((item) => item.type === "kill" || item.type === "death")
+    .filter((item) => item.type !== "self")
     .sort((a, b) => b.sortTime - a.sortTime)
     .slice(0, MAX_ENCOUNTERS)
     .map(({ sortTime: _sortTime, ...rest }) => rest);
