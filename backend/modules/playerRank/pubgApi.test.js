@@ -42,10 +42,14 @@ test("a refusal carries its status, and only a 429 starts the pause", async () =
 });
 
 test("a silent PUBG is given up on instead of holding the page", async () => {
-  answer = (_url, { signal }) =>
-    new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); });
+  let signal;
+  answer = (_url, options) => {
+    signal = options.signal;
+    return new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => reject(signal.reason)); });
+  };
   const { doRequest } = client({ timeoutMs: 20 });
   await assert.rejects(doRequest(PLAYER), (e) => e.unreachable === true && /did not answer/.test(e.message));
+  assert.equal(signal?.aborted, true);
 });
 
 test("a body that stops halfway counts as no answer too", async () => {

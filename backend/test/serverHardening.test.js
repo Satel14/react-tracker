@@ -101,6 +101,24 @@ test("another site's pages cannot use the API through a visitor's browser", asyn
   assert.equal(card.status, 422, "the share card is meant for other sites");
 });
 
+test("one visitor cannot use up PUBG for everybody", async () => {
+  const lookUp = (visitor, route, name) =>
+    json(`/api/player/${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": visitor },
+      body: JSON.stringify({ platform: "steam", gameId: name }),
+    });
+
+  const answers = [];
+  for (let i = 0; i < 40; i += 1) {
+    answers.push((await lookUp("203.0.113.50", "rank", `one${i}`)).body.message);
+    answers.push((await lookUp("203.0.113.50", "extras", `two${i}`)).body.message);
+  }
+  assert.match(answers[0], /did not answer/, "the first lookups do go out");
+  assert.match(answers.at(-1), /Rate Limit/, "the share is spent");
+  assert.match((await lookUp("203.0.113.51", "rank", "three")).body.message, /did not answer/, "a neighbour has their own");
+});
+
 test("security headers and the origin list are in force", async () => {
   const ok = await json("/healthz", { headers: { Origin: "https://site.example" } });
   assert.equal(ok.headers.get("x-content-type-options"), "nosniff");
