@@ -115,7 +115,7 @@ const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerNa
       {hasMap ? (
         <>
           <MapStage rawMapName={rawMapName} paint={paint} />
-          <p className="aggregate-heatmap__hint">{t("pages.replay.hint")}</p>
+          <p className="aggregate-heatmap__hint">{t("pages.maps.hint")}</p>
         </>
       ) : null}
       {!hasMap && !failed ? (

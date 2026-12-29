@@ -79,7 +79,7 @@ const KillMap = ({ kills = [], rawMapName, highlightId = null, t }) => {
       {/* No label override: MapStage names itself after the map, and the tab
           around it already says these are kills. */}
       <MapStage rawMapName={rawMapName} paint={paint} className="kill-map__stage" />
-      <div className="kill-map__hint">{t("pages.replay.hint")}</div>
+      <div className="kill-map__hint">{t("pages.maps.hint")}</div>
     </div>
   );
 };

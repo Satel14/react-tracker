@@ -491,7 +491,8 @@
       "layerKill": "Kills",
       "layerDeath": "Deaths",
       "sampleCount": "{count} {matches} in sample",
-      "matchWords": "match|matches"
+      "matchWords": "match|matches",
+      "hint": "Scroll or pinch to zoom, drag to move, double-click to fit"
     },
     "replay": {
       "title": "Match Replay",
