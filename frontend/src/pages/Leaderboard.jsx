@@ -322,7 +322,12 @@ const Leaderboard = ({ t }) => {
       </div>
 
       {failed ? (
-        <Alert className="leaderboard-page__error" type="error" message={t("pages.leaderboards.error")} showIcon />
+        <Alert
+          className="leaderboard-page__error"
+          type="error"
+          message={t(shown ? "pages.leaderboards.notUpdated" : "pages.leaderboards.error")}
+          showIcon
+        />
       ) : null}
 
       {!shown && !failed ? (

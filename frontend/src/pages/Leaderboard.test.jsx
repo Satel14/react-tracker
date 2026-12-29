@@ -266,7 +266,7 @@ describe("a board that did not load", () => {
     expect(container.querySelector(".skeleton--cell")).toBeNull();
 
     await act(async () => again.resolve({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }));
-    expect(screen.getByText("pages.leaderboards.error")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("pages.leaderboards.notUpdated");
     expect(screen.getByText("Alpha")).toBeInTheDocument();
   });
 

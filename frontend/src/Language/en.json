@@ -314,6 +314,7 @@
       "empty": "No leaderboard data for this season and mode.",
       "noMatch": "No player with this name on this board.",
       "error": "Could not load the leaderboard. Please try again in a minute.",
+      "notUpdated": "The leaderboard was not updated. Please try again in a minute.",
       "loading": "Loading leaderboard…",
       "ranksLink": "What do these tiers actually mean?",
       "about": {
