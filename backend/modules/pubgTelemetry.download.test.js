@@ -10,6 +10,7 @@ const { failureCode } = require("./failure");
 const events = Array.from({ length: 4000 }, (_, n) => ({ _T: n % 4 ? "LogNoise" : "LogKill", n, filler: "x".repeat(200) }));
 const packed = zlib.gzipSync(JSON.stringify(events));
 const asked = [];
+const connections = [];
 const answers = {
   "/ok": (res) => {
     res.writeHead(200, { "content-encoding": "gzip" });
@@ -38,6 +39,7 @@ let base;
 before(async () => {
   server = http.createServer((req, res) => {
     asked.push(req.url);
+    connections.push(req.headers.connection);
     answers[req.url](res, req);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -66,6 +68,15 @@ test("what the direct download cannot open, fetch does", async () => {
   for (const url of ["/fetch-only", "/moved"]) {
     assert.equal((await fetchTelemetryEvents(base + url, kills)).length, 1000, url);
   }
+});
+
+// Minutes pass between two matches, and a slow reader takes seconds for one: a
+// connection kept open for the next file is often closed by the other side.
+test("every file is asked for on a connection of its own", async () => {
+  connections.length = 0;
+  await fetchTelemetryEvents(`${base}/ok`, kills);
+  await fetchTelemetryEvents(`${base}/fetch-only`, kills);
+  assert.deepEqual(connections, ["close", "close", "close"]);
 });
 
 test("a host that refuses, cuts off or is not there is unavailable", async () => {

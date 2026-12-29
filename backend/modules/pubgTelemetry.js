@@ -31,7 +31,7 @@ async function ask(url, headers, signal) {
 const openInLargePieces = (url, signal) =>
   new Promise((resolve) => {
     const headers = { Accept: "application/json", "Accept-Encoding": "gzip", "User-Agent": "node" };
-    const request = (url.startsWith("https:") ? https : http).get(url, { headers, signal }, (response) => {
+    const request = (url.startsWith("https:") ? https : http).get(url, { headers, signal, agent: false }, (response) => {
       if (response.statusCode !== 200) {
         response.resume();
         resolve(null);
@@ -76,12 +76,14 @@ async function fetchPubgJson(url, useApiKey = false) {
   }
 }
 
-// The events of a match that `wanted` names, see telemetryReader.js.
+// The events of a match that `wanted` names, see telemetryReader.js. Every file gets a
+// connection of its own: the other side closes one that is kept open, sometimes before
+// the next match and sometimes under a slow reader, and either fails the download.
 async function fetchTelemetryEvents(url, wanted) {
   const signal = AbortSignal.timeout(TELEMETRY_TIMEOUT_MS);
   let body = await openInLargePieces(url, signal);
   if (!body) {
-    const response = await ask(url, { Accept: "application/json" }, signal);
+    const response = await ask(url, { Accept: "application/json", Connection: "close" }, signal);
     if (!response.ok) throw failure(`Telemetry fetch failed: ${response.status}`, { status: response.status });
     ({ body } = response);
   }
