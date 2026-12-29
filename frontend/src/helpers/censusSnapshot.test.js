@@ -11,6 +11,7 @@ import {
   gatedMixRows,
   benchmarkRows,
   gatedBenchmarkRows,
+  isSettling,
 } from "./censusSnapshot";
 import committed from "../data/tierCensus.json";
 
@@ -140,6 +141,28 @@ describe("publishableReading", () => {
 describe("usableSnapshot and pooling depth", () => {
   it("refuses a snapshot pooled over too few days", () => {
     expect(usableSnapshot(snapshot({ windows: 1 }))).toBeNull();
+  });
+});
+
+// Three days in, the shares are still about thirty points from where the season
+// ends up, and the page prints an interval of one and a half beside them.
+describe("isSettling", () => {
+  it("is true for the first four weeks of a season", () => {
+    expect(isSettling(snapshot({ seasonDay: 3 }))).toBe(true);
+    expect(isSettling(snapshot({ seasonDay: 27 }))).toBe(true);
+    expect(isSettling(snapshot({ seasonDay: 28 }))).toBe(false);
+  });
+
+  // The committed reading from before the field, and a season whose start is not
+  // recorded anywhere.
+  it("says nothing when the age is unknown", () => {
+    expect(isSettling(snapshot())).toBe(false);
+    expect(isSettling(snapshot({ seasonDay: null }))).toBe(false);
+    expect(isSettling(null)).toBe(false);
+  });
+
+  it("is over once the season is", () => {
+    expect(isSettling(snapshot({ seasonDay: 10, current: false }))).toBe(false);
   });
 });
 

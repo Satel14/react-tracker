@@ -1,11 +1,14 @@
-const { getMapMeta } = require("./mapMeta");
-const { readXY, buildMatchClock } = require("./telemetryUtils");
-const { loadMatchBundle } = require("./matchLoader");
-const { shardForMatch } = require("./pubgTelemetry");
+const { MAP_META, getMapMeta } = require("./mapMeta");
+const { readXY, isFocalActor, buildMatchClock } = require("./telemetryUtils");
+const { matchKey, getMatchRecord, telemetryOf, playerIn } = require("./matchRecord");
+const { matchAnswer } = require("./matchAnswers");
+const { runMatchJob, wakeWorker } = require("./matchJobs");
 const { encodePositions } = require("./replay/positions");
 const { extractFlight } = require("./replay/flight");
 const { extractLandings } = require("./replay/landings");
 const { extractKnocks } = require("./replay/knocks");
+const { hasHealth, isReturn, followLives } = require("./replay/lives");
+const { readKill } = require("./killEvent");
 const { telemetryWeaponName } = require("./weaponMeta");
 const { weaponIcon, weaponIconKey } = require("./replay/weaponIcon");
 const { extractShots } = require("./replay/shots");
@@ -17,11 +20,12 @@ const { readMatchContext } = require("./matchContext");
 
 // Bumped whenever the wire shape changes, so a stale cached payload is detected
 // rather than silently mis-decoded. 2 = delta-coded position columns.
-// 6 = region and weather. 7 = thrown items.
-const REPLAY_FORMAT = 7;
+// 6 = region and weather. 7 = thrown items. 8 = players who came back (`out`).
+const REPLAY_FORMAT = 8;
 
-const replayCache = new Map();
-const REPLAY_CACHE_LIMIT = 30;
+// What a match starts from. The helicopters of Paramo fly in a group, so the drop
+// has a time there but no one flight line, see replay/flight.js.
+const START_AIRCRAFT = new Set(["DummyTransportAircraft_C", "TransportAircraft_Chimera_C"]);
 
 // The map draws six vehicle shapes, and LogPlayerPosition names the vehicle it
 // carries. Measured across 8 real matches, 54 distinct vehicleIds appear on
@@ -53,6 +57,30 @@ function vehicleKind(vehicle) {
   return BY_TYPE[vehicle?.vehicleType] ?? KIND.CAR;
 }
 
+const addTo = (map, key, value) => {
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(value);
+};
+
+// The track of a player who died: nothing of the body, and an exact sample at both
+// ends of every absence.
+function trackOf(samples, { absences, death }) {
+  const spans = absences.map(({ death: from, back }) => [from.t, back.t]);
+  if (death) spans.push([death.t, Infinity]);
+  const track = samples.filter((s) => !spans.some(([from, to]) => s.t >= from && s.t < to));
+
+  for (const { back } of absences) {
+    if (track.some((s) => s.t === back.t)) continue;
+    const place = back.x === null ? track.find((s) => s.t > back.t) : back;
+    if (place) track.push({ t: back.t, x: place.x, y: place.y, health: 100 });
+  }
+  for (const fall of [...absences.map((a) => a.death), ...(death ? [death] : [])]) {
+    const place = fall.x === null ? track.findLast((s) => s.t < fall.t) : fall;
+    if (place) track.push({ t: fall.t, x: place.x, y: place.y, health: 0 });
+  }
+  return track;
+}
+
 function lower(s) {
   return typeof s === "string" ? s.trim().toLowerCase() : null;
 }
@@ -65,7 +93,8 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
 
   const roster = new Map();
   const positions = new Map();
-  const deathTime = new Map();
+  const deaths = new Map(); // accountId -> [{ t, x, y }]
+  const returns = new Map(); // accountId -> [{ t, x, y }]
   const dropTime = new Map();
   const kills = [];
   const zones = [];
@@ -111,8 +140,19 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
       continue;
     }
 
+    if (isReturn(ev || {})) {
+      const id = ev.character?.accountId;
+      const t = clock.timeOf(ev);
+      if (!id || t === null) continue;
+      // 0,0 is the log's way of not knowing a place.
+      const xy = readXY(ev.character.location);
+      const known = Boolean(xy && (xy.x || xy.y));
+      addTo(returns, id, { t, x: known ? xy.x : null, y: known ? xy.y : null });
+      continue;
+    }
+
     if (type === "LogVehicleLeave") {
-      if (ev?.vehicle?.vehicleId !== "DummyTransportAircraft_C") continue;
+      if (!START_AIRCRAFT.has(ev?.vehicle?.vehicleId)) continue;
       const id = ev?.character?.accountId;
       const t = clock.timeOf(ev);
       if (!id || t === null) continue;
@@ -123,49 +163,27 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
     }
 
     if (type === "LogPlayerKillV2") {
-      const victim = ev.victim;
-      const killer = ev.killer || ev.finisher || ev.dBNOMaker || null;
+      const { killer, victim, causer, damageType, reason, distance } = readKill(ev);
       const t = clock.timeOf(ev);
       if (t === null) continue;
-      if (victim?.accountId) deathTime.set(victim.accountId, t);
       const vxy = readXY(victim?.location);
+      if (victim?.accountId) addTo(deaths, victim.accountId, { t, x: vxy?.x ?? null, y: vxy?.y ?? null });
       if (!vxy) continue;
       const kxy = readXY(killer?.location);
-      // Resolved the way getMatchAnalysis resolves it, and prettified here
-      // rather than on the client: the frontend has no copy of the weapon
-      // table, and "WeapAUG_C" is not a thing to show a reader. A death the
-      // zone or a fall caused has no killer, and then this names what did it --
-      // the same field, because that is the line the game writes too.
-      // The first block that NAMES a cause, not the first that exists: a
-      // bleed-out ships a present-but-blank killerDamageInfo, and taking
-      // it leaves the kill with no cause at all. Knock before finish,
-      // because on a bleed-out the finish names the pawn that stopped
-      // ticking while the knock names the grenade -- and the grenade is
-      // what the game writes on that line.
-      // "None" is the engine's word for an unset name. It is a non-empty
-      // string, so it counted as a named cause and beat the block that named
-      // the gun that actually did it.
-      const named = (d) => d && d.damageCauserName && !/^none$/i.test(d.damageCauserName);
-      const infos = [ev.killerDamageInfo, ev.dBNODamageInfo, ev.finishDamageInfo];
-      const dmg = infos.find(named) || {};
-      const own = named(ev) ? ev.damageCauserName : null;
-      const causer = dmg.damageCauserName || own;
-      const range = Number(dmg.distance);
       kills.push({
         t,
-        w: causer ? telemetryWeaponName(causer) : null,
+        // Named here rather than on the client, which has no copy of the table. A
+        // death the zone or a fall caused has no killer, and this names what did it.
+        w: causer ? telemetryWeaponName(causer, damageType) : null,
         // Which silhouette the feed draws. Null for the zone and a fall,
         // where the game draws none either.
-        wi: weaponIcon(causer),
+        wi: weaponIcon(causer, damageType),
         // The game's own icon for that exact gun. Null where PUBG has
         // none -- a removed gun, a vehicle, the zone -- and wi carries
         // the drawn class silhouette for those.
         wk: weaponIconKey(causer),
-        // Centimetres in the telemetry, metres everywhere this project shows a
-        // distance. Absent rather than 0 when the event carries none: a kill at
-        // an unknown range is not a kill at point-blank.
-        dist: Number.isFinite(range) ? Math.round(range / 100) : null,
-        r: dmg.damageReason || null,
+        dist: distance,
+        r: reason,
         killer: killer?.name || null,
         victim: victim?.name || null,
         killerAccountId: killer?.accountId || null,
@@ -205,7 +223,7 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   let focalAccountId = null;
   let focalTeamId = null;
   for (const [id, info] of roster) {
-    if ((accountKey && id === accountKey) || (lowerName && lower(info.name) === lowerName)) {
+    if (isFocalActor({ accountId: id, name: info.name }, accountKey, lowerName)) {
       focalAccountId = id;
       focalTeamId = info.teamId ?? null;
       break;
@@ -213,8 +231,15 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   }
 
   const players = [];
+  const firstDeath = new Map();
   for (const [id, info] of roster) {
-    const posArr = positions.get(id) || [];
+    const samples = (positions.get(id) || []).sort((a, b) => a.t - b.t);
+    const lives = followLives(deaths.get(id) || [], [
+      ...samples.filter((s) => hasHealth(s.health)).map((s) => ({ ...s, sampled: true })),
+      ...(returns.get(id) || []),
+    ]);
+    const died = lives.absences[0]?.death ?? lives.death;
+    if (died) firstDeath.set(id, died.t);
     const isFocal =
       (focalAccountId !== null && id === focalAccountId) ||
       (focalTeamId !== null && info.teamId === focalTeamId);
@@ -224,10 +249,11 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
       teamId: info.teamId ?? null,
       isFocal: !!isFocal,
       // encodePositions sorts by t and drops duplicate timestamps itself.
-      positions: encodePositions(posArr),
+      positions: encodePositions(trackOf(samples, lives)),
       dropTime: dropTime.has(id) ? dropTime.get(id) : null,
       landTime: null,
-      deathTime: deathTime.has(id) ? deathTime.get(id) : null,
+      deathTime: lives.death ? lives.death.t : null,
+      out: lives.absences.length ? lives.absences.map(({ death, back }) => [death.t, back.t]) : undefined,
     });
   }
   kills.sort((a, b) => a.t - b.t);
@@ -249,10 +275,11 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   }
 
   const { knocks, revives } = extractKnocks(telemetry, clock);
-  const landings = extractLandings(telemetry, clock);
+  // One landing per player, the drop. A landing after a death is a recall, and no
+  // substitute when the first one is missing from the log.
+  const landings = extractLandings(telemetry, clock).filter((l) => !(l.t > firstDeath.get(l.a)));
   // Between leaving the plane and touching down a player is under canopy, and
-  // the map draws them differently. extractLandings already keeps only the
-  // first landing per player, which is the one that ends the descent.
+  // the map draws them differently.
   const landTime = new Map();
   for (const l of landings) if (!landTime.has(l.a)) landTime.set(l.a, l.t);
   const shots = extractShots(telemetry, clock);
@@ -315,28 +342,56 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   };
 }
 
-async function getMatchReplay({ shard, matchId, accountId, playerName }) {
-  if (!matchId) throw new Error("matchId is required");
-  const focalTag = accountId || playerName || "-";
-  // REPLAY_FORMAT is in the key because the cached value is a parsed payload,
-  // not a raw response: bump the format and every entry already in here is the
-  // shape the code no longer expects. In-process, so a deploy clears it anyway
-  // -- this is what makes that true by construction rather than by luck.
-  const cacheKey = `${REPLAY_FORMAT}:${shardForMatch(shard)}:${matchId}:${focalTag}`;
-  if (replayCache.has(cacheKey)) return replayCache.get(cacheKey);
+const FLAG = '"isFocal":false';
 
-  const { matchAttributes, telemetry } = await loadMatchBundle({ shard, matchId });
-
-  const parsed = parseReplayTelemetry(telemetry, { matchAttributes, accountId, playerName });
-  const result = { matchId, ...parsed };
-
-  replayCache.set(cacheKey, result);
-  while (replayCache.size > REPLAY_CACHE_LIMIT) {
-    const oldest = replayCache.keys().next().value;
-    if (!oldest) break;
-    replayCache.delete(oldest);
+// The replay as it is sent, with nobody highlighted yet, so that one build serves
+// every viewer. `flags` are the places of the players' isFocal values.
+function packReplay(replay) {
+  const shared = { ...replay };
+  delete shared.focalAccountId;
+  delete shared.focalTeamId;
+  const bytes = new TextEncoder().encode(JSON.stringify(shared));
+  const text = Buffer.from(bytes.buffer);
+  const flags = [];
+  for (let at = text.indexOf(FLAG); at >= 0; at = text.indexOf(FLAG, at + 1)) {
+    flags.push(at + FLAG.length - "false".length);
   }
-  return result;
+  return { bytes, flags, players: replay.players.map(({ accountId, name, teamId }) => ({ accountId, name, teamId })) };
 }
 
-module.exports = { getMatchReplay, parseReplayTelemetry };
+// The JSON of a packed replay with one viewer's player and team highlighted.
+function replayFor({ bytes, flags, players }, { accountId = null, playerName = null }) {
+  const accountKey = accountId?.trim() || null;
+  const lowerName = lower(playerName) || null;
+  const focal = players.find((p) => isFocalActor(p, accountKey, lowerName)) ?? null;
+  const team = focal?.teamId ?? null;
+
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const head = JSON.stringify({ focalAccountId: focal?.accountId ?? null, focalTeamId: team });
+  const parts = [Buffer.from(`${head.slice(0, -1)},`)];
+  let from = 1;
+  players.forEach((player, i) => {
+    if (player !== focal && (team === null || player.teamId !== team)) return;
+    parts.push(text.subarray(from, flags[i]), Buffer.from("true"));
+    from = flags[i] + "false".length;
+  });
+  parts.push(text.subarray(from));
+  return Buffer.concat(parts);
+}
+
+// An arcade arena has no map here: a dot in an empty square of eight kilometres.
+const isArena = ({ mapName, matchType }) => matchType === "arcade" && !MAP_META[mapName];
+
+async function getMatchReplay({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
+  if (!matchId) throw new Error("matchId is required");
+  const who = { accountId, playerName };
+  const packed = await matchAnswer(`replay:${REPLAY_FORMAT}:${matchKey({ shard, matchId })}`, signal, async (wanted) => {
+    wakeWorker();
+    const record = await getMatchRecord({ shard, matchId }, { visitor });
+    if (isArena(record.attributes)) throw Object.assign(new Error("No replay for this mode"), { status: 404 });
+    return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, { wanted, visitor });
+  });
+  return replayFor(packed, who);
+}
+
+module.exports = { getMatchReplay, parseReplayTelemetry, packReplay, replayFor };

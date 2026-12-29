@@ -17,9 +17,8 @@ function eventTime(ev, matchStartMs) {
 
 function isFocalActor(actor, accountKey, lowerName) {
   if (!actor) return false;
-  if (accountKey && actor.accountId === accountKey) return true;
-  if (lowerName && typeof actor.name === "string" && actor.name.toLowerCase() === lowerName) return true;
-  return false;
+  if (accountKey && actor.accountId) return actor.accountId === accountKey;
+  return Boolean(lowerName) && typeof actor.name === "string" && actor.name.toLowerCase() === lowerName;
 }
 
 function median(sorted) {

@@ -4,8 +4,11 @@ const express = require("express");
 
 const heatmap = require("../modules/getMatchHeatmap");
 let warmCalls = 0;
+let broken = null;
 heatmap.warmHeatmapMatches = async () => {
   warmCalls += 1;
+  if (broken) throw broken;
+  return { failed: 1 };
 };
 delete require.cache[require.resolve("../controllers/player")];
 delete require.cache[require.resolve("../routes/player")];
@@ -30,19 +33,21 @@ const postAggregate = async (port, body, ip) => {
     headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
     body: JSON.stringify(body),
   });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, cache: response.headers.get("cache-control"), body: await response.json() };
 };
 
-const validBody = { shard: "steam", accountId: "account.me", map: "Baltic_Main", matchIds: ["m1"] };
+const MATCH = "1fdfedd8-25ad-47c6-8c06-4d6e1c401d89";
+const validBody = { shard: "steam", accountId: "account.me", map: "Baltic_Main", matchIds: [MATCH] };
 
 test("the aggregate route rejects malformed bodies with 422 and never reaches the loader", async () => {
   const { server, port } = await startRouteServer();
   warmCalls = 0;
   try {
     const badBodies = {
-      "matchIds is not an array": { ...validBody, matchIds: "m1" },
-      "too many matchIds": { ...validBody, matchIds: Array.from({ length: 13 }, (_, i) => `m${i}`) },
+      "matchIds is not an array": { ...validBody, matchIds: MATCH },
+      "too many matchIds": { ...validBody, matchIds: Array(13).fill(MATCH) },
       "a 5000-character matchId": { ...validBody, matchIds: ["x".repeat(5000)] },
+      "something else than a matchId": { ...validBody, matchIds: [MATCH, "m1"] },
       "a bogus shard": { ...validBody, shard: "nintendo" },
       "a 5000-character playerName": { ...validBody, accountId: null, playerName: "x".repeat(5000) },
     };
@@ -68,6 +73,7 @@ test("a well-formed body still passes validation and reaches the handler", async
     const res = await postAggregate(port, validBody, "10.0.1.1");
     assert.equal(res.status, 200);
     assert.equal(warmCalls, 1);
+    assert.equal(res.body.data.failed, 1, "the page is told how many matches could not be read");
 
     const { matchIds, ...withoutMatchIds } = validBody; // eslint-disable-line no-unused-vars
     const omitted = await postAggregate(port, withoutMatchIds, "10.0.1.2");
@@ -93,6 +99,20 @@ test("an explicitly null shard falls back to the default rather than throwing", 
     assert.ok(res.body.data, `no aggregate came back: ${JSON.stringify(res.body)}`);
     assert.equal(warmCalls, 1);
   } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("a failure of the maps is named, never remembered, and leaves a line in the log", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const { server, port } = await startRouteServer();
+  broken = new TypeError("the points file is broken");
+  try {
+    const { status, cache, body } = await postAggregate(port, validBody, "10.0.6.1");
+    assert.deepEqual([status, cache, body.code, body.data], [200, "no-store", "error", undefined]);
+    assert.match(log.mock.calls[0].arguments[0], /^\[MATCH\] heatmap of Baltic_Main failed: TypeError: the points file is broken \| at /);
+  } finally {
+    broken = null;
     await new Promise((resolve) => server.close(resolve));
   }
 });
@@ -138,13 +158,13 @@ test("the aggregate limiter returns 429 once the per-window limit is spent", asy
 test("the registered route itself is rate limited, not just the limiter module", async () => {
   const { server, port } = await startRouteServer();
   try {
+    // The page asks for one match at a time: a few maps have to fit in a minute.
     const statuses = [];
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < 41; i += 1) {
       const { status } = await postAggregate(port, validBody, "203.0.113.7");
       statuses.push(status);
     }
-    assert.equal(statuses.filter((s) => s === 429).length > 0, true, `no 429 in ${statuses.join(",")}`);
-    assert.equal(statuses[statuses.length - 1], 429);
+    assert.deepEqual(statuses, [...Array(40).fill(200), 429]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

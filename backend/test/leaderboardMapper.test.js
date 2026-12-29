@@ -19,7 +19,8 @@ test("maps included players into flat rows sorted by rank", () => {
   assert.strictEqual(rows[0].accountId, "account.a");
   assert.strictEqual(rows[0].rankPoints, 6000);
   assert.strictEqual(rows[0].tier, "Master");
-  assert.strictEqual(rows[0].subTier, "1");
+  assert.strictEqual(rows[0].subTier, "", "Master has no divisions, whatever PUBG sends");
+  assert.strictEqual(rows[1].subTier, "2");
   assert.strictEqual(rows[0].tierIconUrl, "/images/ranks/opgg/master-1.webp");
   assert.strictEqual(rows[1].tierIconUrl, "/images/ranks/opgg/diamond-2.webp");
   assert.strictEqual(rows[1].rank, 2);
@@ -45,13 +46,25 @@ test("coerces missing stats to safe defaults and tolerates empty input", () => {
     tierIconFallbackUrl: null,
     games: 0,
     wins: 0,
-    winRatio: 0,
+    winRatio: null,
     kda: 0,
     avgDamage: 0,
     avgRank: 0,
-    avgKills: 0,
+    avgKills: null,
     kills: 0,
   });
   assert.deepStrictEqual(mapLeaderboard(null), []);
   assert.deepStrictEqual(mapLeaderboard({}), []);
+});
+
+// PUBG has deprecated winRatio here and never documented averageKill.
+test("win ratio and kills per game come from the row's own numbers", () => {
+  const row = (stats) => mapLeaderboard({
+    included: [{ type: "player", id: "account.x", attributes: { name: "X", rank: 1, stats } }],
+  })[0];
+  assert.strictEqual(row({ games: 40, wins: 6, kills: 240 }).winRatio, 0.15);
+  assert.strictEqual(row({ games: 40, wins: 6, kills: 240 }).avgKills, 6);
+  assert.strictEqual(row({ games: 40, wins: 6, kills: 240, winRatio: 0, averageKill: 0 }).winRatio, 0.15);
+  assert.strictEqual(row({ games: 40, wins: 0, kills: 0 }).winRatio, 0, "a real zero stays a zero");
+  assert.strictEqual(row({ games: 0, wins: 0, kills: 0 }).avgKills, null);
 });

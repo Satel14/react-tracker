@@ -11,7 +11,7 @@ const createPlayerLocateLimiter = (options = {}) =>
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: clientKey,
-    message: { status: 429, message: "Too many lookups from this IP, please try again later." },
+    message: { status: 429, message: "Too many lookups from this IP, please try again later.", code: "rate_limited" },
   });
 
 const playerLocateLimiter = createPlayerLocateLimiter();

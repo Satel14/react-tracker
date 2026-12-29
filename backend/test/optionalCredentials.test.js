@@ -39,7 +39,7 @@ test("no route module reads a credential at import time", () => {
   // the general form rather than one case. DATABASE_URL is already absent from
   // local .env, which is why recent searches fall back to the file store --
   // that fallback is the shape every optional credential should have.
-  for (const key of ["PUBG_API_KEY", "STEAM_API_KEY", "DATABASE_URL", "EMAIL_USER"]) {
+  for (const key of ["PUBG_API_KEY", "DATABASE_URL", "EMAIL_USER"]) {
     const result = runFixture("loadRoutes.cjs", [key]);
     assert.equal(result.status, 0, `loading the route graph without ${key} failed:\n${result.stderr}`);
   }

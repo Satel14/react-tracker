@@ -2,7 +2,9 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
-const { seasonForWindow, previousSeasonId, seasonStartDate, seasonEndDate } = require("./seasonWindow");
+const {
+  seasonForWindow, seasonDay, previousSeasonId, seasonStartDate, seasonEndDate,
+} = require("./seasonWindow");
 
 const S42 = "division.bro.official.pc-2018-42";
 const S43 = "division.bro.official.pc-2018-43";
@@ -115,6 +117,18 @@ test("a known start date outranks the previous season's end", () => {
   );
 });
 
+// The caller passes an end only when the season itself was a guess: a hand-typed
+// id is out of date from the reset until somebody raises it.
+test("a guessed season gets no day on or after its own end", () => {
+  const dayBy = (windowDate, startDate = START_43) =>
+    seasonForWindow({ windowDate, currentSeasonId: S43, previousSeasonId: S42, startDate, endDate: END_43 });
+
+  assert.equal(dayBy("2026-11-03"), S43);
+  assert.equal(dayBy("2026-11-04"), null);
+  assert.equal(dayBy("2026-11-20"), null);
+  assert.equal(dayBy("2026-11-20", null), null, "nor when its start is unknown");
+});
+
 test("an old sample day with no season to attribute it to is skipped", () => {
   assert.equal(
     seasonForWindow({
@@ -144,6 +158,26 @@ test("a start date that does not parse is treated as unknown", () => {
     }),
     S43,
   );
+});
+
+// --- how old the season was on that day ---
+
+test("counts a sample day from the day its season opened", () => {
+  assert.equal(seasonDay({ windowDate: "2026-09-10", startDate: START_43 }), 0);
+  assert.equal(seasonDay({ windowDate: "2026-09-13", startDate: START_43 }), 3);
+  assert.equal(seasonDay({ windowDate: "2026-11-03", startDate: START_43 }), 54);
+});
+
+// The first weeks are when the number matters, and also when nobody may have
+// recorded the start yet.
+test("counts from the previous season's end while the start is unknown", () => {
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: null, previousEndDate: END_43 }), 3);
+});
+
+test("has no answer without a date on either side", () => {
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: null }), null);
+  assert.equal(seasonDay({ windowDate: null, startDate: START_43 }), null);
+  assert.equal(seasonDay({ windowDate: "2026-11-07", startDate: "soon" }), null);
 });
 
 // --- the file the rule reads from ---

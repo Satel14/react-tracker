@@ -25,6 +25,10 @@ function notFound() {
   return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
 }
 
+function unavailable() {
+  return { ok: false, status: 503, statusText: "Service Unavailable", json: async () => ({}) };
+}
+
 function router(currentRecord) {
   const calls = [];
   global.fetch = async (url) => {
@@ -40,6 +44,7 @@ function router(currentRecord) {
     if (url.includes("/seasons/lifetime")) {
       return ok({ data: { attributes: { gameModeStats: {} } } });
     }
+    if (/\/players\/account\.[0-9a-f]+$/.test(url)) return unavailable();
     return notFound();
   };
   return calls;
@@ -53,7 +58,6 @@ test("a cached payload's stale handle loses to the freshly resolved name", async
   router(() => playerRecord(id, currentName));
   const { parsePlayerRank: parse, resolvePlayerBatch } = createParsePlayerRank({
     pubgApiKey: "test-key",
-    steamApiKey: "",
   });
 
   const before = await parse("steam", oldName, {});
@@ -77,7 +81,7 @@ test("a cached account-id handle is still repaired into the resolved handle", as
   const id = accountId(22);
   const name = "RepairAccountHandle";
   router(() => playerRecord(id, name));
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const byId = await parse("steam", id, {});
   assert.equal(

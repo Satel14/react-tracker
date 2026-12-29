@@ -1,31 +1,20 @@
 name: Health watch
 
-# Watches the two things that had no watcher: whether Postgres is answering, and
-# whether the tier census is still collecting. They are separate jobs because
-# either can be broken while the other is fine, and a single job would stop at
-# the first failure and leave the second question unanswered.
+# Reads what the site would otherwise get wrong without anybody noticing. Every
+# store answers a dead database with an empty list, so in September 2026 days of
+# outage looked like "nothing collected yet" until a visitor asked.
 #
-# ---
+# An error fails the run, and a failed run is what sends the mail. A warning only
+# shows on the run's page. The jobs are separate because any of them can break
+# while the others are fine.
 #
-# Postgres.
-#
-# On 2026-09-10 the Neon project's monthly transfer allowance ran out and every
-# Postgres-backed feature -- recent searches, the tier census, RP history --
-# answered with an empty list for days. Each store swallows its own errors on
-# purpose, so an outage is indistinguishable from "nothing collected yet", and
-# nobody noticed until a visitor did. `/healthz` now reports what the last real
-# query saw; this job is what reads it.
-#
-# Deliberately NOT a keep-warm pinger. The free Render instance sleeps after 15
-# minutes, and waking it costs instance-hours against a 750/month cap that was
-# already a third spent -- an hourly poke would add ~180 h/month for no benefit
-# here, because the failure this guards against develops over days, not minutes.
-# Six-hourly turns a ten-day outage into a six-hour one, which is the whole win.
+# Six-hourly, because these failures develop over days. Whether the API is up at
+# all is an outside pinger's question.
 
 on:
   schedule:
-    # Every six hours, offset off the hour: GitHub delivers scheduled runs late
-    # under load, and nothing here cares whether it is :00 or :40.
+    # Offset off the hour: GitHub delivers scheduled runs late under load, and
+    # nothing here cares whether it is :00 or :40.
     - cron: "40 */6 * * *"
   workflow_dispatch:
 
@@ -33,6 +22,9 @@ on:
 concurrency:
   group: healthz-watch
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -45,11 +37,11 @@ jobs:
         run: |
           set -u
 
-          # Three attempts, because the first request to a sleeping instance can
-          # take the best part of a minute and a cold start is not an outage.
+          # Three attempts, because a cold start can take the best part of a
+          # minute, and -f, so that an error page is not taken for an answer.
           body=""
           for attempt in 1 2 3; do
-            body=$(curl -sS -m 120 "$API/healthz" || echo "")
+            body=$(curl -fsS -m 120 "$API/healthz" || echo "")
             if [ -n "$body" ]; then
               echo "attempt $attempt: $body"
               break
@@ -62,6 +54,7 @@ jobs:
             echo "::error::/healthz did not answer at all after three attempts -- the API is down, not just its database"
             exit 1
           fi
+          printf '%s' "$body" > "$RUNNER_TEMP/healthz.json"
 
           status=$(printf '%s' "$body" | jq -r '.db.status // "absent"' 2>/dev/null || echo absent)
 
@@ -74,11 +67,12 @@ jobs:
               scope=$(printf '%s' "$body" | jq -r '.db.scope // "?"')
               since=$(printf '%s' "$body" | jq -r '.db.at // "?"')
               echo "::error::Postgres is failing since $since ($scope): $error"
-              # Named because it is the one that has actually happened, and it
-              # cannot be fixed by redeploying -- it needs the Neon allowance.
+              # Named because it is the one that has actually happened, and no
+              # redeploy fixes it. It comes as a short code, or as Postgres's own
+              # sentence from an older build.
               case "$error" in
-                *"data transfer quota"*)
-                  echo "::error::This is the monthly Neon transfer allowance. Check Neon -> Billing; it resets on the 1st."
+                *quota*)
+                  echo "::error::This is a monthly Neon allowance, data transfer or compute hours. Check Neon -> Billing; it resets on the 1st."
                   ;;
               esac
               exit 1
@@ -101,26 +95,128 @@ jobs:
               ;;
           esac
 
-  # The census fails the same way Postgres did: quietly. A collection that stops
-  # leaves /ranks rendering the last good reading with its own window printed
-  # beside it, which is honest but is not something anybody checks.
+      # Every commit without its file contents: enough to ask git when the
+      # backend last changed.
+      - uses: actions/checkout@v4
+        if: always()
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Look for a restart nobody deployed and a heap near its limit
+        if: always()
+        run: |
+          set -u
+          reading() { jq -r "$1 | numbers | floor" "$RUNNER_TEMP/healthz.json" 2>/dev/null || true; }
+
+          # Render deploys a merge within minutes, so a process that came up long
+          # after the newest backend merge restarted for a reason of its own. By
+          # first parent, because that is when a change reached main.
+          uptime=$(reading .uptime)
+          deployed=$(git log -1 --first-parent --format=%ct -- backend 2>/dev/null || true)
+          if [ -n "$uptime" ] && [ -n "$deployed" ]; then
+            started=$(( $(date -u +%s) - uptime ))
+            up_since=$(date -u -d "@$started" +%Y-%m-%dT%H:%MZ)
+            echo "Up since $up_since; the backend last changed at $(date -u -d "@$deployed" +%Y-%m-%dT%H:%MZ)."
+            if [ $(( started - deployed )) -gt 3600 ]; then
+              echo "::warning::the API restarted at $up_since and nobody deployed then. Render -> Events says whether it ran out of memory."
+            fi
+          fi
+
+          used=$(reading .memory.heapUsedMb)
+          limit=$(reading .memory.heapLimitMb)
+          if [ -n "$used" ] && [ "${limit:-0}" -gt 0 ]; then
+            share=$(( used * 100 / limit ))
+            echo "Heap $used of $limit MB ($share%), Node $(jq -r '.node // "?"' "$RUNNER_TEMP/healthz.json")."
+            if [ "$share" -gt 80 ]; then
+              echo "::warning::the heap is at $share% of its limit ($used of $limit MB). At the limit the API aborts, and every visitor waits for a cold start."
+            fi
+          fi
+
+  # Two failures that come back as a normal answer: a home page without its
+  # numbers, and an empty leaderboard.
   #
-  # Judged on lastDate -- the newest day of lobbies in the reading -- and not on
-  # capturedAt. The collector only commits when the projected reading actually
-  # changes, so an unchanged day legitimately leaves capturedAt where it was,
-  # and a check on it would cry stale about a healthy pipeline. lastDate answers
-  # the question that matters anyway: how old is the DATA, not how recently did
-  # a job run.
+  # A run may spend two metered PUBG calls. One look at the live data costs one,
+  # and so does the leaderboard; when the live data needs a second look, the
+  # leaderboard waits for the next run.
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      API: https://api.pubgtracker.top
+    steps:
+      - name: Look at the live data and one leaderboard
+        run: |
+          set -u
+
+          # Whatever the API says itself, good or bad, is a JSON object. Anything
+          # else is the proxy in front of a service that is starting: ask again.
+          ask() {
+            for attempt in 1 2 3; do
+              answer=$(curl -sS -m 60 "$1" || echo "")
+              if printf '%s' "$answer" | jq -e 'type == "object"' >/dev/null 2>&1; then
+                printf '%s' "$answer"
+                return
+              fi
+              sleep 20
+            done
+            echo '{"message": "no answer from the API"}'
+          }
+
+          # Two looks ten minutes apart, so that a short outage at Steam or PUBG
+          # sends nobody a mail.
+          for look in 1 2; do
+            live=$(ask "$API/api/player/live")
+            season=$(printf '%s' "$live" | jq -r '.data.season.id // ""')
+            players=$(printf '%s' "$live" | jq -r '[.data.playersOnline.value | numbers | floor][0] // 0')
+            echo "look $look: season '$season', $players players online"
+            if [ -n "$season" ] && [ "$players" -gt 0 ]; then break; fi
+            if [ "$look" -eq 1 ]; then sleep 600; fi
+          done
+
+          failed=0
+          if [ -z "$season" ]; then
+            echo "::error::the home page has no season: PUBG named none twice in ten minutes. $(printf '%s' "$live" | jq -r '.message // ""')"
+            failed=1
+          fi
+          if [ "$players" -le 0 ]; then
+            echo "::error::the home page has no player count: Steam gave none twice in ten minutes"
+            failed=1
+          fi
+          if [ "$look" -eq 2 ]; then
+            echo "The leaderboard waits for the next run."
+            exit "$failed"
+          fi
+
+          # With the season in the question the API does not ask PUBG for it.
+          board=$(ask "$API/api/leaderboard/pc-eu/squad-fpp?season=$season")
+          entries=$(printf '%s' "$board" | jq -r '(.data.entries // []) | length')
+          echo "The leaderboard has $entries entries."
+          if [ "$entries" -gt 0 ]; then exit 0; fi
+
+          # Nobody is ranked in the first days of a season. Its start is missing
+          # until somebody records it, and that is the same few days.
+          opened=$(printf '%s' "$live" | jq -r '.data.season.startDate // ""')
+          if [ -z "$opened" ] || [ $(( $(date -u +%s) - $(date -u -d "$opened" +%s) )) -lt $(( 4 * 86400 )) ]; then
+            echo "::warning::the leaderboard is empty, which is normal in the first days of a season"
+            exit 0
+          fi
+          echo "::error::the leaderboard came back empty. $(printf '%s' "$board" | jq -r '.message // ""')"
+          exit 1
+
+  # Judged on lastDate, the newest day of lobbies in the reading, and not on
+  # capturedAt: the census commits only when the reading changes.
   #
-  # No API call and no database read, so this costs nothing and cannot wake the
-  # instance or spend Neon transfer -- the two things that ruled out polling the
-  # distribution endpoint, whose six-hour cache every poll would miss and
-  # rebuild ~12k rows for.
+  # Reads the committed file and asks nobody. Polling the distribution would miss
+  # its six-hour cache every time and rebuild it from every row of the week.
   census:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Judge how old the committed census reading is
         env:
@@ -134,7 +230,7 @@ jobs:
           fi
 
           last=$(jq -r '.lastDate // ""' "$SNAPSHOT" 2>/dev/null || echo "")
-          if [ -z "$last" ] || [ "$last" = "null" ]; then
+          if [ -z "$last" ]; then
             echo "::error::$SNAPSHOT carries no lastDate. Running an old shape, or the file is corrupt."
             exit 1
           fi
@@ -145,24 +241,60 @@ jobs:
             exit 1
           fi
 
-          age=$(( ( $(date -u +%s) - last_epoch ) / 86400 ))
-          echo "Newest window is $last, $age day(s) old (season $(jq -r '.seasonId // "?"' "$SNAPSHOT"), $(jq -r '.windows // 0' "$SNAPSHOT") windows)."
+          now=$(date -u +%s)
+          age=$(( (now - last_epoch) / 86400 ))
+          windows=$(jq -r '.windows // 0' "$SNAPSHOT")
+          current=$(jq -r '.current != false' "$SNAPSHOT")
+          failed=0
+          echo "Newest window is $last, $age day(s) old (season $(jq -r '.seasonId // "?"' "$SNAPSHOT"), $windows windows)."
 
-          # The collector asks PUBG for a fixed calendar day two days back, so a
-          # healthy pipeline sits at 2 and never at 0. 3 absorbs a late fire --
-          # GitHub has delivered this schedule nearly five hours late.
-          if [ "$age" -le 3 ]; then
+          # The census reads the oldest open day, two to four back, twice a day.
+          # So two or three days old is healthy, and at five the next day is about
+          # to leave its reach. A finished season stays on the page about six days
+          # after its last one, until the new season has three of its own.
+          limit=5
+          if [ "$current" = "false" ]; then limit=9; fi
+          if [ "$age" -ge "$limit" ]; then
+            echo "::error::the census has collected nothing since $last ($age days), and a day can be collected only until it is four days old. Check the Tier census workflow, then CENSUS_TOKEN, then /healthz for the database."
+            failed=1
+          elif [ "$age" -eq $((limit - 1)) ]; then
+            echo "::warning::the census has not collected a new day since $last ($age days)"
+          else
             echo "Collecting normally."
-            exit 0
           fi
 
-          # Between the two: one missed day is a blip, most of a week is not.
-          # A warning rather than a failure because the page is still showing a
-          # true reading, correctly dated -- there is nothing broken to fix yet.
-          if [ "$age" -le 6 ]; then
-            echo "::warning::the census has not collected a new day since $last ($age days). One miss is normal; check the Tier census workflow if this repeats."
-            exit 0
+          # A hole inside the week. While the day can still be had, a run by hand
+          # closes it. After that there is nothing left to do but know.
+          for day in $(jq -r '(.missingDays // [])[]' "$SNAPSHOT"); do
+            if [ "$current" = "true" ] && [ $(( (now - $(date -u -d "$day" +%s)) / 86400 )) -le 4 ]; then
+              echo "::error::$day is missing from the census and can still be collected. Run the Tier census workflow today. If it refused that day, do what its error says first."
+              failed=1
+            else
+              echo "::warning::$day is missing from the census for good; the published week holds $windows days"
+            fi
+          done
+          # A reading from before missingDays can only be counted.
+          first=$(jq -r 'if .missingDays then "" else .firstDate // "" end' "$SNAPSHOT")
+          if [ -n "$first" ]; then
+            span=$(( (last_epoch - $(date -u -d "$first" +%s)) / 86400 + 1 ))
+            if [ "$windows" -gt 0 ] && [ "$windows" -lt "$span" ]; then
+              echo "::warning::$((span - windows)) day(s) between $first and $last are missing from the census"
+            fi
           fi
+          exit "$failed"
 
-          echo "::error::the census has collected nothing since $last ($age days) -- /ranks is serving a reading over a week old. Check the Tier census workflow, then CENSUS_TOKEN, then /healthz for the database."
-          exit 1
+      # PUBG publishes no season dates. The home page countdown and the census
+      # both take them from this file, and only a person can put them there.
+      - name: Warn when no season is recorded after the current one
+        if: always()
+        run: |
+          set -u
+          file=backend/json/season-dates.json
+          newest=$(jq -r '.seasons | to_entries | max_by(.value.endDate) | "\(.key) \(.value.endDate)"' "$file")
+          season=${newest% *}
+          end=${newest#* }
+          number=${season##*-}
+          echo "Season $number is the last one with an end in $file: $end."
+          if [ $(( $(date -u -d "$end" +%s) - $(date -u +%s) )) -lt $(( 7 * 86400 )) ]; then
+            echo "::warning::Season $number has its end on $end, and $file has no season after it. Once the next one opens, add it (the in-game season timer shows its end) and raise FALLBACK_SEASON in backend/controllers/census.js. Until then the home page has no countdown."
+          fi

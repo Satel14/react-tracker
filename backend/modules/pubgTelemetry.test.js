@@ -1,12 +1,10 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { shardForMatch, findTelemetryUrl, fetchTelemetryHead } = require("./pubgTelemetry");
-const { loadMatchBundle, __clearMatchCache } = require("./matchLoader");
 
 const realFetch = global.fetch;
 afterEach(() => {
   global.fetch = realFetch;
-  __clearMatchCache();
 });
 
 test("fetchTelemetryHead asks for a byte range and returns what came back", async () => {
@@ -63,20 +61,6 @@ test("shardForMatch throws on an unknown / injected shard", () => {
   assert.throws(() => shardForMatch(undefined), /Invalid shard/);
 });
 
-test("loadMatchBundle rejects a bad shard before making any network call", async () => {
-  __clearMatchCache();
-  let called = 0;
-  global.fetch = async () => {
-    called += 1;
-    return { ok: true, status: 200, json: async () => ({}) };
-  };
-  await assert.rejects(
-    loadMatchBundle({ shard: "steam/../../secret", matchId: "m1" }),
-    /Invalid shard/
-  );
-  assert.equal(called, 0);
-});
-
 test("findTelemetryUrl returns the asset URL from the included list", () => {
   const payload = {
     data: { relationships: { assets: { data: [{ id: "a1" }] } } },
@@ -87,4 +71,8 @@ test("findTelemetryUrl returns the asset URL from the included list", () => {
 
 test("findTelemetryUrl returns null when no asset", () => {
   assert.equal(findTelemetryUrl({ included: [] }), null);
+});
+
+test("xbl is the console shard for matches too", () => {
+  assert.equal(shardForMatch("xbl"), "console");
 });

@@ -16,6 +16,10 @@ module.exports = (app) => {
   // it works.
   router.get("/api/census/status", CensusController.getStatus);
 
+  // One collected day for the job's own copy. Same token: it reads the
+  // database on every call.
+  router.get("/api/census/lobbies", CensusController.getLobbies);
+
   // Public: this is the published result and costs no PUBG quota.
   router.get("/api/census/distribution", readLimiter, CensusController.getDistribution);
 };

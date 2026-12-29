@@ -16,7 +16,7 @@
 // fifteen players per ranked lobby get measured.
 
 const { createPacer } = require("./pacer");
-const { participantsFromMatch, rosterCount, pickParticipants } = require("./sampling");
+const { participantsFromMatch, rosterCount, pickParticipants, PER_MATCH } = require("./sampling");
 
 const BASE = "https://api.pubg.com/shards";
 const RANKED_MATCH_TYPE = "competitive";
@@ -89,61 +89,96 @@ const tryCall = async (what) => {
 };
 
 // PUBG buckets its sample by calendar day and answers 400 for a filter under a
-// day old, so the window is a DATE, not an offset. It used to be "now minus 26
-// hours", which meant the day it landed on depended on the hour the job fired:
-// GitHub's scheduler came 4h54m late once and the run collected a different day
-// than the cron intended. Two days back at midday is the same answer whenever
-// the run fires, and PUBG still serves buckets four days old.
-const sampleWindowStart = (at) => `${new Date(at - 48 * 3600 * 1000).toISOString().slice(0, 10)}T12:00:00Z`;
+// day old, so the window is a DATE at midday, not an offset from now. Buckets
+// four days old are still served.
+const daysInReach = (at) =>
+  [4, 3, 2].map((days) => new Date(at - days * 24 * 3600 * 1000).toISOString().slice(0, 10));
+
+// The share of a day's lobbies, or of its matches, that may be missing from a
+// day we call finished. PUBG always drops a few calls, and holding out for the
+// last lobby would hold up the days behind this one.
+const MAX_MISSING = 0.1;
+
+// Fewer readings than this cannot say whether a day fits its season.
+const MIN_TO_JUDGE = 20;
+
+// Left to itself Node waits five minutes for a server that took the request and
+// went quiet.
+const ANSWER_WITHIN_MS = 15_000;
 
 const collect = async ({
   shard,
   seasonId,
-  // Which season this particular sample day should be measured against. Only
-  // the caller can answer it, and only once PUBG has named the window, so it
-  // arrives as a function rather than as the season itself.
+  // Which season a sample day should be measured against. Only the caller can
+  // answer that, so it arrives as a function rather than as the season itself.
   seasonFor,
   apiKey,
   fetch: doFetch,
   sleep,
   now = Date.now,
+  // Both belong to the whole run, which may have spent time on an earlier day.
+  startedAt = now(),
   deadlineMs = 90 * 60_000,
+  answerWithinMs = ANSWER_WITHIN_MS,
   perMatch,
+  day,
   onObservations,
   onProgress,
-  windowCollected,
+  lobbiesHeld,
 }) => {
   const pacer = createPacer({ now });
-  const startedAt = now();
   const headers = { Authorization: `Bearer ${apiKey}`, Accept: "application/vnd.api+json" };
 
+  let windowDate = null;
+  let season = null;
   let matchesSeen = 0;
   let matchesFailed = 0;
   let playersFailed = 0;
   let rankedMatches = 0;
   let aborted = false;
+  let judged = false;
+  let refused = false;
   let stored = 0;
+  // Players stored per lobby, by an earlier run or by this one.
+  let held = new Map();
   const observations = [];
   const pending = [];
+
+  const outcome = (over) => ({
+    windowDate, seasonId: season, matchesSeen, rankedMatches, lobbies: 0, matchesFailed, playersFailed,
+    observations, stored, aborted, skipped: false, refused, finished: false, ...over, ...pacer.stats(),
+  });
 
   const msLeft = () => deadlineMs - (now() - startedAt);
 
   const report = () => {
     if (!onProgress) return;
-    onProgress({ matchesSeen, rankedMatches, observed: observations.length, stored });
+    onProgress({ windowDate, matchesSeen, rankedMatches, observed: observations.length, stored });
   };
 
   // A batch that will not land is a dent in the sample. Taking the run down
   // with it would cost the hour of quota that produced the rest.
   const flush = async () => {
     if (!onObservations || !pending.length) return;
+    // Asked once, before anything is written: a wrong season date shows as a
+    // sample in which hardly anybody has a tier.
+    if (!judged && pending.length >= MIN_TO_JUDGE) {
+      judged = true;
+      refused = pending.filter(({ tier }) => !tier).length > pending.length / 2;
+    }
+    if (refused) return;
     const batch = pending.splice(0, pending.length);
     try {
-      stored += Number(await onObservations(batch)) || 0;
+      const kept = Number(await onObservations(batch)) || 0;
+      stored += kept;
+      if (kept) for (const { matchId } of batch) held.set(matchId, (held.get(matchId) ?? 0) + 1);
     } catch (error) {
       console.log(`[census] a batch of ${batch.length} did not store: ${error.message}`);
     }
   };
+
+  const ask = (url) => tryCall(() => doFetch(url, { headers, signal: AbortSignal.timeout(answerWithinMs) }));
+  const body = async (response) => tryCall(() => response.json());
 
   // Only metered calls go through the pacer. /matches is free, so waiting on it
   // would just make the run longer for nothing.
@@ -152,7 +187,7 @@ const collect = async ({
       const delay = pacer.delayBefore(now());
       if (delay > 0) await sleep(delay);
 
-      const response = await tryCall(() => doFetch(url, { headers }));
+      const response = await ask(url);
       if (!response) continue;
       if (response.status === 429) {
         pacer.rateLimited({ resetAt: header(response.headers, "x-ratelimit-reset") });
@@ -168,54 +203,29 @@ const collect = async ({
     return null;
   };
 
-  const free = async (url) => tryCall(() => doFetch(url, { headers }));
-  const body = async (response) => tryCall(() => response.json());
-
   // 1. The sample: one metered call for ~1100 match ids.
-  const sampleUrl =
-    `${BASE}/${shard}/samples?filter[createdAt-start]=${encodeURIComponent(sampleWindowStart(now()))}`;
+  const sampleUrl = `${BASE}/${shard}/samples?filter[createdAt-start]=${encodeURIComponent(`${day}T12:00:00Z`)}`;
   const sampleResponse = await metered(sampleUrl);
   const sample = sampleResponse?.status === 200 ? await body(sampleResponse) : null;
-  if (!sample) {
-    return { windowDate: null, matchesSeen: 0, rankedMatches: 0, matchesFailed: 1, playersFailed: 0,
-      observations: [], stored: 0, aborted: false, skipped: false, ...pacer.stats() };
-  }
-  const windowDate = (sample?.data?.attributes?.createdAt ?? "").slice(0, 10) || null;
+  if (!sample) return outcome({ matchesFailed: 1, skipReason: `PUBG did not serve the sample of ${day}` });
+  windowDate = (sample?.data?.attributes?.createdAt ?? "").slice(0, 10) || null;
 
-  // A day that straddles a reset belongs to neither season, and the one metered
-  // call already spent is the whole cost of finding that out. Everything below
-  // stores under, and reads out of, this season rather than the one the run
-  // started with.
-  const season = seasonFor ? seasonFor(windowDate) : seasonId;
-  if (!season) {
-    return { windowDate, matchesSeen: 0, rankedMatches: 0, matchesFailed: 0, playersFailed: 0,
-      observations: [], stored: 0, aborted: false, skipped: true,
-      skipReason: "no season owns this window", ...pacer.stats() };
-  }
+  // Everything below stores under, and reads out of, the season of the day PUBG
+  // named, which is not always the one the run started with. A day that straddles
+  // a reset has none.
+  season = seasonFor ? seasonFor(windowDate) : seasonId;
+  if (!season) return outcome({ skipped: true, skipReason: "no season owns this window" });
 
-  // A day already in the store can only give back players from lobbies we drew
-  // last time: the extra rows sit in the same clusters, so the design effect
-  // climbs about as fast as the count and the hour of quota buys nothing. A
-  // store that cannot answer is not worth losing a day over, so a guard that
-  // throws collects.
-  let collected = false;
-  if (windowCollected && windowDate) {
-    try {
-      collected = Boolean(await windowCollected(windowDate, season));
-    } catch (error) {
-      console.log(`[census] could not check whether ${windowDate} is collected: ${error.message}`);
-    }
-  }
-  if (collected) {
-    return { windowDate, matchesSeen: 0, rankedMatches: 0, matchesFailed: 0, playersFailed: 0,
-      observations: [], stored: 0, aborted: false, skipped: true, ...pacer.stats() };
-  }
   const matchIds = (sample?.data?.relationships?.matches?.data ?? []).map((m) => m.id);
 
   // 2. Classify every match. Free, so no pacing and no sampling.
   const ranked = [];
   for (const id of matchIds) {
-    const response = await free(`${BASE}/${shard}/matches/${id}`);
+    if (msLeft() <= 0) {
+      aborted = true;
+      break;
+    }
+    const response = await ask(`${BASE}/${shard}/matches/${id}`);
     matchesSeen += 1;
     if (!response || response.status !== 200) {
       matchesFailed += 1;
@@ -241,9 +251,45 @@ const collect = async ({
     report();
   }
 
-  // 3. Read a tier for each drawn player. Metered, one call each.
-  const queue = ranked.flatMap((match) =>
-    match.players.map((player) => ({
+  // 3. Leave out the lobbies an earlier run already read: a run cut short goes on
+  // from there, and reading a lobby twice only adds players from a cluster we
+  // hold. A store that cannot answer costs quota, not the day.
+  if (lobbiesHeld) {
+    try {
+      const lobbies = await lobbiesHeld(windowDate, season);
+      held = new Map(lobbies.map(({ matchId, players }) => [matchId, players]));
+    } catch (error) {
+      console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
+    }
+  }
+  // The lobbies there is time for, a tenth of the pace held back.
+  const lobbiesIn = (ms) => Math.max(1, Math.floor((pacer.callsWithin(ms) * 0.9) / (perMatch || PER_MATCH)));
+  // What makes the day finished: all its lobbies, or as many as a whole run can
+  // read. Not what fits into the time left, or a run that lost its time on slow
+  // answers would call the day finished after a handful.
+  const needed = Math.min(ranked.length, lobbiesIn(deadlineMs));
+  // PUBG refuses some reads. Players of one lobby are much alike, so half a draw
+  // says most of what a whole one does.
+  const isRead = ({ id, players }) => held.has(id) && held.get(id) >= players.length / 2;
+  const lobbiesRead = () => ranked.filter(isRead).length;
+  const isFinished = () =>
+    !aborted &&
+    ranked.length > 0 &&
+    matchesFailed <= matchesSeen * MAX_MISSING &&
+    lobbiesRead() >= needed * (1 - MAX_MISSING);
+
+  if (isFinished()) return outcome({ lobbies: lobbiesRead(), skipped: true, finished: true });
+
+  // More lobbies than the time left can hold: read a random part of them. Whole
+  // lobbies left out at random do not bend the shares.
+  let unread = ranked.filter((match) => !isRead(match));
+  const room = lobbiesIn(msLeft());
+  if (unread.length > room) unread = pickParticipants(unread, Math.random, room);
+
+  // 4. Read a tier for each drawn player. Metered, one call each. A lobby read in
+  // part gets only the rest of its draw, or it would weigh more than the others.
+  const queue = unread.flatMap((match) =>
+    match.players.slice(held.get(match.id) ?? 0).map((player) => ({
       matchId: match.id,
       gameMode: match.gameMode,
       mapName: match.mapName,
@@ -311,24 +357,45 @@ const collect = async ({
     });
     pending.push(observations[observations.length - 1]);
     if (pending.length >= FLUSH_EVERY) await flush();
+    if (refused) break;
     report();
   }
 
   await flush();
   report();
 
-  return {
-    windowDate,
-    matchesSeen,
-    rankedMatches,
-    matchesFailed,
-    playersFailed,
-    observations,
-    stored,
-    aborted,
-    skipped: false,
-    ...pacer.stats(),
-  };
+  if (refused) {
+    return outcome({ skipped: true, skipReason: "most of its players have no tier in the season it was filed under" });
+  }
+  return outcome({ lobbies: lobbiesRead(), finished: isFinished() });
 };
 
-module.exports = { collect, sampleWindowStart, RANKED_MATCH_TYPE, FLUSH_EVERY };
+// One run: the oldest day in reach that still has lobbies to read, so a day an
+// outage, a deploy or a late schedule cost us is picked up while PUBG serves it.
+const collectNext = async ({ closedDays, closeDay, now = Date.now, deadlineMs = 90 * 60_000, ...options }) => {
+  const startedAt = now();
+  const days = daysInReach(startedAt);
+  const closed = (closedDays && (await tryCall(() => closedDays(days)))) || [];
+  const open = days.filter((day) => !closed.includes(day) && (!options.seasonFor || options.seasonFor(day)));
+
+  let calls = 0;
+  let result = {
+    windowDate: days[days.length - 1], matchesSeen: 0, rankedMatches: 0, lobbies: 0, matchesFailed: 0,
+    playersFailed: 0, observations: [], stored: 0, aborted: false, refused: false, finished: false,
+    rateLimited: 0, skipped: true, skipReason: "nothing in reach is left to collect",
+  };
+  for (const day of open) {
+    result = await collect({ ...options, now, day, startedAt, deadlineMs });
+    calls += result.calls;
+    if ((result.finished || result.refused) && closeDay) {
+      const { windowDate, seasonId, lobbies, refused } = result;
+      await tryCall(() => closeDay({ windowDate, seasonId, lobbies, refused }));
+    }
+    // A day that turned out complete, or that PUBG would not serve, leaves the
+    // whole run to the next one. A refused day ends it: the date needs a person.
+    if (result.windowDate && (!result.skipped || result.refused)) break;
+  }
+  return { ...result, calls };
+};
+
+module.exports = { collect, collectNext, RANKED_MATCH_TYPE, FLUSH_EVERY };

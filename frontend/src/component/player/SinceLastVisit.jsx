@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { getLanguage, translate } from "react-switch-lang";
 import { readStoredItem, writeStoredItem } from "../../helpers/browserStorage";
 import { trackEvent } from "../../helpers/analytics";
@@ -50,7 +50,8 @@ const SinceLastVisit = ({ t, data, now = Date.now }) => {
   clock.current = now;
   const [change, setChange] = useState(null);
 
-  useEffect(() => {
+  // Before the first paint: a frame later the line pushed the tabs down.
+  useLayoutEffect(() => {
     const current = signature ? JSON.parse(signature) : null;
     if (!current) {
       setChange(null);

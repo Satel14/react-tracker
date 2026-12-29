@@ -102,3 +102,44 @@ test("gives Crystal its own badge art for every division", () => {
     );
   }
 });
+
+// Since Season 36 every mode carries the same tier and RP, so which one speaks
+// for the player is decided by where the matches were played.
+test("between modes of equal rank the one with more rounds is the headline", () => {
+  const squad = { ...mode("Crystal", 2, 2894), roundsPlayed: 322, avgRank: 7.9 };
+  const duo = { ...mode("Crystal", 2, 2894), roundsPlayed: 8, avgRank: 15.4 };
+  const empty = { ...mode("Crystal", 2, 2894), roundsPlayed: 0, avgRank: 0 };
+
+  for (const modes of [
+    { "duo-fpp": duo, "squad-fpp": squad },
+    { "squad-fpp": squad, "duo-fpp": duo },
+    { solo: empty, "duo-fpp": duo, "squad-fpp": squad },
+  ]) {
+    const info = extractRankedInfo(modes);
+    assert.equal(info.mode, "squad-fpp", Object.keys(modes).join(", "));
+    assert.equal(info.avgRank, 7.9);
+    assert.equal(info.byMode[0].mode, "squad-fpp");
+  }
+});
+
+test("rounds never outweigh a better rank", () => {
+  const info = extractRankedInfo({
+    "squad-fpp": { ...mode("Gold", 1, 2400), roundsPlayed: 300 },
+    solo: { ...mode("Diamond", 4, 3050), roundsPlayed: 5 },
+  });
+  assert.equal(info.mode, "solo");
+});
+
+test("Master, Survivor and Unranked have no division, whatever PUBG sends beside them", () => {
+  for (const [tier, label] of [["Master", "Master"], ["Survivor", "Survivor"], ["Unranked", "Unranked"]]) {
+    for (const subTier of ["0", "1", 1, "5", ""]) {
+      const info = extractRankedInfo({ squad: { ...mode(tier, null), currentTier: { tier, subTier } } });
+      assert.equal(info.subTier, null, `${tier} ${subTier}`);
+      assert.equal(info.label, label);
+      assert.equal(info.byMode[0].label, label);
+      assert.equal(info.byMode[0].subTier, null);
+    }
+  }
+  assert.match(extractRankedInfo({ squad: mode("Survivor", 1) }).iconUrl, /survivor-1\.webp$/);
+  assert.equal(extractRankedInfo({ squad: mode("Diamond", 4) }).label, "Diamond 4");
+});
