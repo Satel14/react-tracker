@@ -17,11 +17,12 @@ export const useAddressLanguage = (pathname) => {
     applyLanguage(language);
     if (hasWords(language)) return undefined;
     // Asked for the first time, or lost earlier: a new page is a new chance.
+    const waiting = !isReady(language);
     let wanted = true;
     loadDictionary(language).then(() => {
       if (!wanted) return;
       applyLanguage(language);
-      redraw();
+      if (waiting) redraw();
     });
     return () => {
       wanted = false;

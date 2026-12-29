@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
-let useAddressLanguage, translate, dictionary;
+let useAddressLanguage, translate, dictionary, draws;
 
 const load = async () => {
   vi.resetModules();
@@ -20,7 +20,11 @@ beforeEach(async () => {
 });
 
 const mount = (path) => {
-  const Heading = translate(({ t }) => <h1>{t("menu.help")}</h1>);
+  draws = 0;
+  const Heading = translate(({ t }) => {
+    draws += 1;
+    return <h1>{t("menu.help")}</h1>;
+  });
   const App = () => {
     const { pathname } = useLocation();
     const navigate = useNavigate();
@@ -97,4 +101,19 @@ test("a new page asks again for words that were lost", async () => {
   expect(heading()).toBe("Help");
   await act(() => dictionary.loadDictionary("ua"));
   expect(heading()).toBe("Допомога");
+});
+
+// Some pages load their data again with every redraw.
+test("words that are lost once more leave the page alone", async () => {
+  vi.doMock("./ua.json", () => {
+    throw new Error("offline");
+  });
+  await load();
+  localStorage.setItem("lang", "ua");
+  await dictionary.loadDictionary("ua");
+  mount("/help");
+
+  await act(() => dictionary.loadDictionary("ua"));
+  expect(heading()).toBe("Help");
+  expect(draws).toBe(1);
 });

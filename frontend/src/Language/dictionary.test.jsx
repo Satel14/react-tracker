@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render } from "@testing-library/react";
 
 let dictionary;
 let lang;
@@ -21,6 +23,24 @@ describe("the dictionaries", () => {
     expect(dictionary.isReady("ua")).toBe(true);
     expect(lang.getLanguage()).toBe("ua");
     expect(lang.t("menu.help")).toBe("Допомога");
+  });
+
+  // Every redraw brings a new `t`, and some pages load their data again for it.
+  // Opening the language list asks for the words before anything is picked.
+  it("leaves the page alone until the language really changes", async () => {
+    const drawn = [];
+    const Page = lang.translate(({ t }) => {
+      useEffect(() => { drawn.push(t("menu.help")); }, [t]);
+      return null;
+    });
+    render(<Page />);
+
+    await act(() => dictionary.loadDictionary("ua"));
+    expect(dictionary.hasWords("ua")).toBe(true);
+    expect(drawn).toEqual(["Help"]);
+
+    act(() => dictionary.applyLanguage("ua"));
+    expect(drawn).toEqual(["Help", "Допомога"]);
   });
 
   it("declares the page's language along with the text", async () => {

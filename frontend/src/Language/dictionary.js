@@ -31,9 +31,10 @@ export const loadDictionary = (language) => {
   if (dictionaries[language]) return Promise.resolve();
   pending[language] ??= inTime(downloads[language]())
     .then((words) => {
+      // The library reads this very object. Handing it over again would redraw
+      // every page, and some load their data again with each redraw.
       dictionaries[language] = words.default;
       failed.delete(language);
-      setTranslations(dictionaries);
     })
     .catch(() => {
       failed.add(language);
