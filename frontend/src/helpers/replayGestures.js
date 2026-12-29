@@ -6,6 +6,9 @@ import { MAX_ZOOM, MIN_ZOOM, baseScale, clampCamera, scaleOf, screenToWorld } fr
 
 // Past this many pixels a press is a drag and no longer a tap.
 const SLOP = 4;
+// Letting go of a followed player takes more: the fingers of a pinch never land or lift
+// together, and the one alone on the glass slips meanwhile.
+const FOLLOW_SLOP = 16;
 
 // The clamp can be off by a rounding error, which is not a move.
 const same = (a, b) => Math.abs(a - b) < 1e-6;
@@ -16,6 +19,8 @@ export const createGestures = () => {
   const pointers = new Map();
   let from = null;
   let dragged = false;
+  // Whether the press moves the map already.
+  let moving = false;
 
   const spread = () => {
     const [a, b] = pointers.values();
@@ -23,6 +28,7 @@ export const createGestures = () => {
   };
 
   const begin = ({ cam, vw, vh }) => {
+    moving = false;
     if (pointers.size > 1) {
       const mid = spread();
       from = { pinch: true, dist: mid.dist, zoom: cam.zoom, ground: screenToWorld(cam, vw, vh, mid.x, mid.y) };
@@ -50,10 +56,12 @@ export const createGestures = () => {
     return settle(clampCamera({ ...cam, zoom, cx, cy }, vw, vh), cam);
   };
 
-  const drag = (p, { cam, vw, vh }) => {
-    if (!dragged) {
-      if (Math.hypot(p.x - from.x, p.y - from.y) <= SLOP) return cam;
-      dragged = true;
+  const drag = (p, { cam, vw, vh, follow }) => {
+    if (!moving) {
+      const gone = Math.hypot(p.x - from.x, p.y - from.y);
+      if (gone > SLOP) dragged = true;
+      if (!dragged || (follow && gone <= FOLLOW_SLOP)) return cam;
+      moving = true;
       // A camera that follows a player moved on while the finger was still.
       from.cx = cam.cx;
       from.cy = cam.cy;

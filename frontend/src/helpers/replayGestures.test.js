@@ -121,6 +121,42 @@ test("the finger left over from a pinch goes on dragging, and is no tap when it 
   expect(g.up(1, view)).toBe(false);
 });
 
+describe("while the camera follows a player", () => {
+  const following = (zoom) => ({ ...viewAt(zoom), follow: true });
+  const s = scaleOf(viewAt(4).cam, VIEW.vw, VIEW.vh);
+
+  test("a slip neither moves the map nor counts as a tap, and a drag catches up with the finger", () => {
+    const g = createGestures();
+    const view = following(4);
+    const start = view.cam;
+    g.down(1, { x: 300, y: 300 }, view);
+    expect(play(g, view, [[1, 306, 300], [1, 316, 300]])).toBe(start);
+    expect(g.up(1, view)).toBe(false);
+
+    g.down(1, { x: 300, y: 300 }, view);
+    play(g, view, [[1, 312, 300], [1, 320, 300]]);
+    expect(view.cam.cx).toBeCloseTo(start.cx - 20 / s, 6);
+    play(g, view, [[1, 321, 300]]);
+    expect(view.cam.cx).toBeCloseTo(start.cx - 21 / s, 6);
+  });
+
+  test("the last finger of a pinch may slip too, and drags on from where the player went meanwhile", () => {
+    const g = createGestures();
+    const view = following(2);
+    g.down(1, { x: 200, y: 300 }, view);
+    g.down(2, { x: 300, y: 300 }, view);
+    play(g, view, [[2, 400, 300]]);
+    g.up(2, view);
+    const pinched = view.cam;
+    expect(pinched.zoom).toBeCloseTo(4, 6);
+    expect(play(g, view, [[1, 201, 300], [1, 212, 300]])).toBe(pinched);
+    view.cam = { ...pinched, cx: pinched.cx + 200 };
+    play(g, view, [[1, 230, 300]]);
+    expect(view.cam.cx).toBeCloseTo(pinched.cx + 200 - 30 / s, 6);
+    expect(g.up(1, view)).toBe(false);
+  });
+});
+
 test("a third finger does not break the pinch, nor does lifting it", () => {
   const g = createGestures();
   const view = viewAt(2);

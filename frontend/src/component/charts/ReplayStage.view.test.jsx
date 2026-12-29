@@ -220,6 +220,31 @@ describe("following a player", () => {
     expect(onFollowChange).not.toHaveBeenCalled();
   });
 
+  it("a pinch keeps him, although fingers never land or lift together", () => {
+    const onFollowChange = vi.fn();
+    const { stage, wheel, cam } = mount({ ...followed, onFollowChange });
+    wheel(-120, 6);
+    const start = cam().zoom;
+    const finger = (type, id, x, y) => { fireEvent[type](stage, { pointerId: id, clientX: x, clientY: y }); run(); };
+    const stays = (slip) => expect([slip, Math.round(cam().cx), Math.round(cam().cy)]).toEqual([slip, 2000, 2000]);
+    // The first finger slips until the second one is down.
+    finger("pointerDown", 1, 350, 200);
+    for (const slip of [6, 12]) { finger("pointerMove", 1, 350, 200 + slip); stays(slip); }
+    finger("pointerDown", 2, 450, 212);
+    finger("pointerMove", 1, 325, 212);
+    finger("pointerMove", 2, 475, 212);
+    expect(cam().zoom).toBeCloseTo(start * 1.5, 6);
+    // And the last one until it is up.
+    finger("pointerUp", 2, 475, 212);
+    for (const slip of [1, 6, 12]) { finger("pointerMove", 1, 325, 212 + slip); stays(slip); }
+    expect(onFollowChange).not.toHaveBeenCalled();
+
+    // Going on with that finger is a drag like any other.
+    finger("pointerMove", 1, 325, 292);
+    expect(onFollowChange.mock.calls).toEqual([[false]]);
+    expect(cam().cy).toBeCloseTo(2000 - 80 / ((400 * start * 1.5) / MAP), 0);
+  });
+
   it("shows where a player died, and then leaves the camera to the viewer", () => {
     const { clockRef, wheel, cam, ui, rerender } = mount({ focusedAccountId: "a.gone", follow: true });
     const seek = (t) => { act(() => clockRef.current.seek(t)); run(); };
