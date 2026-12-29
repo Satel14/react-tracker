@@ -16,6 +16,7 @@ const { getPlayerCard } = require("../modules/getPlayerCard");
 const { ALLOWED_SHARDS } = require("../modules/pubgUrlSafety");
 const { locatePlayer } = require("../modules/locatePlayer");
 const { checkPcLauncher } = require("../modules/pcLauncher");
+const { sendFailure } = require("../modules/failure");
 
 module.exports.getPlayerData = async (req, res) => {
   try {
@@ -253,7 +254,7 @@ module.exports.getMatchReplay = async (req, res) => {
     });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return sendFailure(res, e);
   }
 };
 
@@ -276,7 +277,7 @@ module.exports.getMatchAnalysis = async (req, res) => {
     });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return sendFailure(res, e);
   }
 };
 

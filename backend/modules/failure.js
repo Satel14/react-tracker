@@ -15,4 +15,12 @@ const failureBody = (error) => ({
   code: failureCode(error),
 });
 
-module.exports = { failureCode, failureBody };
+// HTTP 200 is how this API reports a caught error. "Busy" is the exception: it
+// is over in seconds, and nothing on the way may remember it as an answer.
+function sendFailure(res, error) {
+  const body = failureBody(error);
+  if (body.code === "busy") body.status = 503;
+  return res.status(body.status).json(body);
+}
+
+module.exports = { failureCode, failureBody, sendFailure };
