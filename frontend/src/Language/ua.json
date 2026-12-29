@@ -630,6 +630,8 @@
             "hits": "Влучання",
             "thirdParty": "Третя сторона",
             "timeRange": "Проміжок часу",
+            "timeRangeStart": "Вбивства від",
+            "timeRangeEnd": "Вбивства до",
             "weapon": "Зброя",
             "serverLabel": "Сервер",
             "weatherLabel": "Погода",

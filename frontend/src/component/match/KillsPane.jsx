@@ -41,6 +41,8 @@ const KillsPane = ({ kills = [], rawMapName, duration = 0, platform, t }) => {
             value={range || [0, span]}
             onChange={setRange}
             tooltip={{ formatter: (v) => fmt(v) }}
+            ariaLabelForHandle={[t("pages.match.timeRangeStart"), t("pages.match.timeRangeEnd")]}
+            ariaValueTextFormatterForHandle={fmt}
             style={{ flex: 1, minWidth: 160 }}
           />
         </span>

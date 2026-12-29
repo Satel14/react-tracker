@@ -630,6 +630,8 @@
       "hits": "Hits",
       "thirdParty": "Third-party",
       "timeRange": "Time range",
+      "timeRangeStart": "Show kills from",
+      "timeRangeEnd": "Show kills until",
       "weapon": "Weapon",
       "serverLabel": "Server",
       "weatherLabel": "Weather",
