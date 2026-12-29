@@ -10,11 +10,10 @@ vi.mock("./fetch", () => ({
   adoptResponse: (...args) => adoptResponse(...args),
 }));
 
-import {
-  getLiveSnapshot, getMatchReplay, getPlayerData, getPlayerSteamName, getRecentSearches, prefetchMatchReplay,
-} from "./player";
+import { getMatchReplay, getPlayerData, prefetchMatchReplay } from "./player";
 import { API_TIMEOUT_MS } from "./apiBase";
 import { RANK_PRELOAD_GLOBAL } from "./rankPreload";
+import { getLiveSnapshot, getPlayerSteamName, getRecentSearches } from "./player";
 
 beforeEach(() => {
   get.mockReset();
