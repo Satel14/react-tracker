@@ -287,9 +287,10 @@
     "leaderboards": {
       "title": "PUBG ranked leaderboards",
       "subtitle": "Top 500 ranked players by season and mode",
-      "platform": "Platform",
+      "region": "Region",
       "mode": "Mode",
       "season": "Season",
+      "seasonOption": "Season #{number}",
       "search": "Search player",
       "rank": "#",
       "player": "Player",
@@ -306,10 +307,14 @@
       "refresh": "Refresh",
       "showing": "Showing {count} of {total}",
       "updated": "Updated {time}",
+      "stale": "This is an older copy: PUBG is not answering right now.",
+      "pick": "Compare {name}",
       "compare": "Compare ({count})",
       "compareLimit": "You can compare up to {max} players",
       "empty": "No leaderboard data for this season and mode.",
-      "error": "Could not load the leaderboard. Please try again.",
+      "noMatch": "No player with this name on this board.",
+      "error": "Could not load the leaderboard. Please try again in a minute.",
+      "notUpdated": "The leaderboard was not updated. Please try again in a minute.",
       "loading": "Loading leaderboard…",
       "ranksLink": "What do these tiers actually mean?",
       "about": {
@@ -345,7 +350,18 @@
       "back": "Back",
       "swap": "Swap",
       "remove": "Remove player",
-      "loading": "Loading player…"
+      "loading": "Loading player…",
+      "scope": "Normal matches, all seasons. Ranked matches are counted separately."
+    },
+    "favorites": {
+      "title": "Your saved PUBG players",
+      "empty": "Nobody here yet. Open a player's profile and press “{button}”. The list is kept on this device only.",
+      "find": "Find a player",
+      "nameless": "Name unknown",
+      "fullTitle": "Favorites are full",
+      "fullText": "The list holds {max} players. Remove one to save another.",
+      "yes": "Yes",
+      "no": "No"
     },
     "shareCard": {
       "button": "Share card",
@@ -370,27 +386,37 @@
       "not_found": {
         "title": "Player not found",
         "description": "We could not find this profile on the selected platform. Double-check the spelling and platform.",
-        "tips": "Make sure the platform matches where the player actually plays.|Account names are case-sensitive.|Try the player's account ID if the nickname keeps failing.|If they have never logged into PUBG with the linked account, the API may not know them yet."
+        "tips": "Make sure the platform matches where the player actually plays.|Capital letters matter: type the name exactly as it is in the game.|The player may have changed their name.|An account that has never played PUBG has no profile here."
       },
       "rate_limit": {
-        "title": "Hit the API rate limit",
-        "description": "PUBG API throttled our requests. Wait about a minute and try again - cached results may still load.",
-        "tips": "Refresh in 30-60 seconds.|If you only see partial data, that is the cached fallback.|Less popular profiles take longer to refresh from cache."
+        "title": "Too many lookups in the last minute",
+        "description": "PUBG limits how often this site may ask it for numbers. Wait about a minute and try again.",
+        "tips": "Try again in a minute.|Profiles that were opened a short while ago may still load."
       },
       "private": {
         "title": "Private or hidden profile",
-        "description": "This profile is private or has restricted PUBG API visibility.",
-        "tips": "Ask the player to set their PUBG profile to public.|Steam profile privacy may also block avatar fetch."
+        "description": "This profile is private or hidden, so PUBG does not share its numbers.",
+        "tips": "Ask the player to make their PUBG profile public."
       },
       "network": {
         "title": "Connection problem",
-        "description": "Could not reach the tracker backend. Check your internet and try again.",
-        "tips": "Check your internet connection.|Try a different network if you are on VPN.|If problem persists, our service may be temporarily down."
+        "description": "The site's server did not answer. Check your internet connection and try again.",
+        "tips": "Check that other sites open.|If you use a VPN, try without it.|If everything else opens, wait a minute and try again: then the problem is on our side."
+      },
+      "unavailable": {
+        "title": "PUBG is not answering",
+        "description": "Your internet is fine: the PUBG servers did not answer us. Try again in a few minutes.",
+        "tips": "This happens during PUBG maintenance and right after big updates.|If it lasts for hours, send us a bug report."
+      },
+      "busy": {
+        "title": "The site is busy",
+        "description": "Too many matches are being prepared at once. Try again in a minute.",
+        "tips": "Try again in a minute."
       },
       "generic": {
         "title": "Could not load player",
-        "description": "Something went wrong while loading the profile. The detail below may help.",
-        "tips": "Try again in a moment.|If it keeps failing, open Bug Report and include the error message."
+        "description": "Something went wrong while loading the profile. Try again in a moment.",
+        "tips": "If it keeps failing, send us a bug report with the player's name and platform."
       }
     },
     "weapons": {
@@ -1030,7 +1056,6 @@
       "update": "Update",
       "addFavorite": "Add Favorite",
       "removeFavorite": "Remove Favorite",
-      "noFavorites": "You can add players to favorites list.",
       "compareMode": "Compare mode",
       "compareGo": "Compare ({count})",
       "select": "Select",
