@@ -1,6 +1,6 @@
 import React from "react";
-import { act, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { setDefaultLanguage, setLanguage, setTranslations } from "react-switch-lang";
 import Overlay from "./Overlay";
 import en from "../Language/en.json";
@@ -51,6 +51,7 @@ afterEach(() => {
 const open = (query = "") =>
   render(
     <MemoryRouter initialEntries={[`/overlay/steam/Neo${query}`]}>
+      <Link to="/overlay/steam/Trinity">to another player</Link>
       <Routes>
         <Route path="/overlay/:platform/:gameId" element={<Overlay />} />
       </Routes>
@@ -121,15 +122,92 @@ describe("the overlay on a stream", () => {
     expect(view.container.querySelector("img.overlay-card__rank")).toBeNull();
   });
 
-  test("keeps the rank it has shown when a later answer lacks it", async () => {
-    vi.useFakeTimers();
-    getPlayerData
-      .mockResolvedValueOnce(answer())
-      .mockResolvedValue(answer({ season: null, unanswered: ["season", "ranked"] }));
+  test("takes the old card down when it is opened for another player", async () => {
+    getPlayerData.mockResolvedValueOnce(answer()).mockReturnValue(new Promise(() => {}));
     const view = await load();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60 * 1000); });
-    expect(getPlayerData).toHaveBeenCalledTimes(2);
-    expect(card(view)).toContain("Gold 3");
+    expect(card(view)).toContain("Neo");
+    fireEvent.click(screen.getByText("to another player"));
+    expect(card(view)).toBe(en.pages.overlay.loading);
+  });
+
+  test("ignores a late answer about the player before", async () => {
+    let answerAboutNeo;
+    getPlayerData
+      .mockReturnValueOnce(new Promise((resolve) => { answerAboutNeo = resolve; }))
+      .mockResolvedValue(answer({ platformInfo: { platformUserHandle: "Trinity" } }));
+    const view = await load();
+    fireEvent.click(screen.getByText("to another player"));
+    await act(async () => { answerAboutNeo(answer()); });
+    expect(card(view)).toContain("Trinity");
+    expect(card(view)).not.toContain("Neo");
+  });
+});
+
+// PUBG may leave the rank or the matches out of an answer for as long as it has
+// trouble, and a stream goes on for hours.
+describe("an answer with a part missing", () => {
+  const platinum = { rankedInfo: { label: "Platinum 5", currentRankPoint: 2010 } };
+  const played = (count) => [{ stats: { matchesPlayed: stat(String(count), count) } }];
+
+  const loadInTurn = async (...answers) => {
+    vi.useFakeTimers();
+    for (const one of answers) getPlayerData.mockResolvedValueOnce(one);
+    const view = await load();
+    for (let i = 1; i < answers.length; i += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(60 * 1000); });
+    }
+    expect(getPlayerData).toHaveBeenCalledTimes(answers.length);
+    return view;
+  };
+  const dots = (view) => view.container.querySelectorAll(".overlay-dot").length;
+
+  test("takes nothing off the card, and the rest of it is shown", async () => {
+    const view = await loadInTurn(
+      answer(),
+      answer({ season: null, segments: played(112), unanswered: ["season", "ranked"] }),
+      answer({ season: null, segments: played(113), unanswered: ["season", "ranked"] }),
+    );
+    expect(card(view)).toContain("Gold 3 - 1,972 RP");
+    expect(card(view)).toContain("113");
+  });
+
+  test("does not hold back a new rank when only the matches are missing", async () => {
+    const view = await loadInTurn(
+      answer(),
+      answer({ season: platinum, matches: { items: [] }, unanswered: ["matches"] }),
+    );
+    expect(card(view)).toContain("Platinum 5 - 2,010 RP");
+    expect(dots(view)).toBe(1);
+  });
+
+  test("does not hold back a new rank when only the numbers of the season are missing", async () => {
+    const view = await loadInTurn(answer(), answer({ season: platinum, unanswered: ["season"] }));
+    expect(card(view)).toContain("Platinum 5 - 2,010 RP");
+  });
+
+  test("fills what an even poorer first answer left open", async () => {
+    const view = await loadInTurn(
+      answer({ season: null, matches: { items: [] }, unanswered: ["season", "ranked", "matches"] }),
+      answer({ matches: { items: [] }, unanswered: ["matches"] }),
+      answer({ season: null, unanswered: ["season", "ranked"] }),
+    );
+    expect(card(view)).toContain("Gold 3 - 1,972 RP");
+    expect(dots(view)).toBe(1);
+  });
+
+  test("leaves a rank nobody has told yet out, however often it is missing", async () => {
+    const withoutRank = answer({ season: null, unanswered: ["season", "ranked"] });
+    const view = await loadInTurn(withoutRank, withoutRank);
+    expect(card(view)).toContain("Neo");
+    expect(card(view)).not.toContain(en.pages.player.rank.unranked);
+  });
+
+  test("goes on calling a player unranked who was known to be", async () => {
+    const view = await loadInTurn(
+      answer({ season: { rankedInfo: null } }),
+      answer({ season: null, unanswered: ["season", "ranked"] }),
+    );
+    expect(card(view)).toContain(en.pages.player.rank.unranked);
   });
 });
 

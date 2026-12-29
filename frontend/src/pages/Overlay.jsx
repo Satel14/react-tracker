@@ -33,6 +33,18 @@ const isMissing = (answer) => {
   return answer?.status === 422 || classifyPlayerError(answer?.message).code === "not_found";
 };
 
+// A part PUBG did not answer for stays as the card already had it.
+const fillGaps = (shown, answer) => {
+  if (!shown || !answer.unanswered?.length) return answer;
+  const lacks = (part) => answer.unanswered.includes(part);
+  return {
+    ...answer,
+    season: lacks("ranked") ? shown.season : answer.season,
+    matches: lacks("matches") ? shown.matches : answer.matches,
+    unanswered: answer.unanswered.filter((part) => shown.unanswered?.includes(part)),
+  };
+};
+
 const Overlay = () => {
   const { platform, gameId } = useParams();
   const [searchParams] = useSearchParams();
@@ -69,8 +81,7 @@ const Overlay = () => {
         setError(isMissing(answer) ? "errorNoPlayer" : "errorGeneric");
         return;
       }
-      // An answer with a part missing does not replace a card that has it.
-      setData((shown) => (shown && payload.unanswered?.length ? shown : payload));
+      setData((shown) => fillGaps(shown, payload));
       setError(null);
     };
 
@@ -90,7 +101,7 @@ const Overlay = () => {
   };
   const season = data?.season || null;
   const rankedInfo = season?.rankedInfo || null;
-  const isRankKnown = Boolean(rankedInfo) || !data?.unanswered?.some((part) => part === "season" || part === "ranked");
+  const isRankKnown = Boolean(rankedInfo) || !data?.unanswered?.includes("ranked");
   const platformInfo = data?.platformInfo || {};
   const nickname = resolvePreferredPlayerName(platformInfo.platformUserHandle, gameId) || gameId;
   const rankBadge = rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
