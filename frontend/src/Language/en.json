@@ -704,6 +704,31 @@
         }
       }
     },
+    "bugReport": {
+      "title": "Bug Report",
+      "intro": "Found something broken? Describe it below and we will look into it.",
+      "name": "Your name",
+      "nameNote": "(optional)",
+      "namePlaceholder": "Enter your name",
+      "email": "E-mail",
+      "emailNote": "(optional, if you want an answer)",
+      "description": "What went wrong",
+      "descriptionPlaceholder": "What happened, what you expected, and how to see it again. A player name and a rough time help a lot.",
+      "send": "Send report",
+      "sending": "Sending…",
+      "sent": "Thank you, the report is sent.",
+      "problems": {
+        "email": "This e-mail address does not look right. Correct it or leave the field empty.",
+        "empty": "Describe what went wrong: this field cannot stay empty.",
+        "tooLong": "The text is too long: 5,000 characters at most."
+      },
+      "failures": {
+        "tooMany": "There were too many reports within the last hour, so this one was not accepted. Your text is still here: send it later, or write to the e-mail below.",
+        "failed": "The report was not sent. Your text is still here: try again in a minute, or write to the e-mail below."
+      },
+      "otherWays": "Other ways to report",
+      "github": "Open an issue on GitHub"
+    },
     "routeError": {
       "title": "This page failed to load",
       "description": "Part of the app could not be downloaded. This usually happens right after a new release - reloading picks up the current version.",
