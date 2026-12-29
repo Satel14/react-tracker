@@ -6533,6 +6533,7 @@ body {
   // Only rendered when a layer is off, which is the whole point of it.
   &__layers-count { color: var(--warn); font-size: 12px; font-variant-numeric: tabular-nums; }
   &__layers-pop { max-width: 320px; }
+  &__scrubber { flex: 1; min-width: 180px; }
   &__layers {
     display: grid;
     grid-template-columns: 1fr 1fr;

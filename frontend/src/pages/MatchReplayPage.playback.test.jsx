@@ -46,6 +46,8 @@ const open = async () => {
 };
 
 const slider = () => screen.getByRole("slider");
+const at = () => Number(slider().getAttribute("aria-valuenow"));
+const playing = () => screen.queryByText("pages.replay.pause") !== null;
 const followButton = () => screen.getByRole("button", { name: "pages.replay.follow" });
 const row = (name) => document.querySelector(`.replay-roster__row[data-account="account.${name}"]`);
 const press = (target, code, over = {}) => fireEvent.keyDown(target, { code, ...over });
@@ -53,6 +55,90 @@ const press = (target, code, over = {}) => fireEvent.keyDown(target, { code, ...
 beforeEach(() => {
   stage.props = null;
   localStorage.clear();
+});
+
+describe("keys after a click", () => {
+  // jsdom calls every focused element :focus-visible; a browser does not after a mouse click.
+  const clickWithMouse = async (el, focusVisible = false) => {
+    const matches = vi.spyOn(el, "matches").mockImplementation((selector) =>
+      selector === ":focus-visible" ? focusVisible : Element.prototype.matches.call(el, selector));
+    el.focus();
+    fireEvent.click(el, { detail: 1 });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    matches.mockRestore();
+  };
+
+  it("gives the keys back to the player after a mouse click on a control", async () => {
+    await open();
+    await clickWithMouse(row("mate"));
+    expect(document.activeElement).toBe(document.body);
+    press(document.activeElement, "Space");
+    expect(playing()).toBe(true);
+    expect(row("mate").className).toMatch(/is-selected/);
+  });
+
+  it("leaves the focus alone when it is the keyboard's", async () => {
+    await open();
+    await clickWithMouse(row("mate"), true);
+    expect(document.activeElement).toBe(row("mate"));
+
+    row("foe").focus();
+    fireEvent.click(row("foe"), { detail: 0 });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(document.activeElement).toBe(row("foe"));
+    press(row("foe"), "Space");
+    expect(playing()).toBe(false);
+  });
+
+  it("leaves tabs their own keys", async () => {
+    await open();
+    const tab = screen.getByRole("tab", { name: "pages.match.tabReplay" });
+    press(tab, "Space");
+    expect(playing()).toBe(false);
+    press(tab, "ArrowRight");
+    expect(at()).toBe(0);
+  });
+
+  it("takes a held Space for one press", async () => {
+    await open();
+    press(window, "Space");
+    for (let i = 0; i < 5; i += 1) expect(press(window, "Space", { repeat: true })).toBe(false);
+    expect(playing()).toBe(true);
+  });
+});
+
+describe("moving through the match", () => {
+  it("has a scrubber with a name, a readable value and the page's own steps", async () => {
+    await open();
+    expect(slider()).toHaveAttribute("aria-label", "pages.replay.scrubber");
+    act(() => slider().focus());
+    press(slider(), "ArrowRight", { keyCode: 39 });
+    expect(at()).toBe(5);
+    press(slider(), "End", { keyCode: 35 });
+    expect(at()).toBe(100);
+    expect(slider()).toHaveAttribute("aria-valuetext", "01:40");
+    press(slider(), "Home", { keyCode: 36 });
+    expect(at()).toBe(0);
+    // Away from the scrubber these two belong to the page.
+    expect(press(window, "End")).toBe(true);
+    expect(at()).toBe(0);
+    press(slider(), "Space");
+    expect(playing()).toBe(true);
+  });
+
+  it("stops at the end instead of starting over when a step passes it", async () => {
+    await open();
+    for (let i = 0; i < 3; i += 1) press(window, "ArrowRight", { shiftKey: true });
+    press(window, "Space");
+    expect(playing()).toBe(true);
+    press(window, "ArrowRight", { shiftKey: true });
+    expect(at()).toBe(100);
+    expect(playing()).toBe(false);
+    // Play at the end still starts the match again.
+    press(window, "Space");
+    expect(at()).toBe(0);
+    expect(playing()).toBe(true);
+  });
 });
 
 describe("following", () => {

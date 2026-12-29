@@ -146,6 +146,20 @@ const MatchReplayPage = ({ t }) => {
     [data]
   );
 
+  // A control clicked with the mouse keeps the focus and would take the next Space or
+  // arrow for itself. The keyboard's own focus is :focus-visible and stays.
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.detail === 0) return;
+      setTimeout(() => {
+        const el = document.activeElement;
+        if (el?.closest?.(".match-replay") && !el.matches(":focus-visible")) el.blur();
+      }, 0);
+    };
+    window.addEventListener("click", onClick, true);
+    return () => window.removeEventListener("click", onClick, true);
+  }, []);
+
   // One keyboard owner for the whole replay, on window. The stage used to hold
   // half the bindings on its own div, so they only worked once the user had
   // clicked the map -- while the hint advertising them is printed page-wide --
@@ -155,6 +169,7 @@ const MatchReplayPage = ({ t }) => {
     const onKey = (e) => {
       const el = e.target;
       const tag = el && el.tagName;
+      const inside = (selector) => typeof el?.closest === "function" && !!el.closest(selector);
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el && el.isContentEditable)) return;
       // Leave browser and OS chords alone: Alt+Left is Back, Ctrl+R reloads.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -164,19 +179,31 @@ const MatchReplayPage = ({ t }) => {
       const seekBy = (d) => {
         const wasPlaying = core.playing;
         core.seek(core.t + d);
-        if (wasPlaying) core.play();
+        // At the very end play() would start the match over.
+        if (wasPlaying && core.t < core.duration) core.play();
         clock.publish();
       };
       const step = e.shiftKey ? 30 : 5;
       switch (e.code) {
         case "Space":
           // A focused control owns its own Space.
-          if (el && typeof el.closest === "function" && el.closest("button, [role='button'], .ant-slider")) return;
+          if (inside("button, [role='button'], [role='tab']")) return;
           e.preventDefault();
-          toggle();
+          if (!e.repeat) toggle();
           return;
-        case "ArrowRight": e.preventDefault(); seekBy(step); return;
-        case "ArrowLeft": e.preventDefault(); seekBy(-step); return;
+        case "ArrowRight":
+        case "ArrowLeft":
+          // On a tab the arrows lead to the next tab.
+          if (inside("[role='tab']")) return;
+          e.preventDefault();
+          seekBy(e.code === "ArrowRight" ? step : -step);
+          return;
+        case "Home":
+        case "End":
+          if (!inside("[role='slider']")) return;
+          e.preventDefault();
+          clock.seek(e.code === "Home" ? 0 : core.duration);
+          return;
         // One telemetry tick: positions arrive every 10 s, so a smaller step
         // just re-renders the same interpolated frame.
         case "Period": seekBy(10); return;
@@ -292,13 +319,16 @@ const MatchReplayPage = ({ t }) => {
           <Button onClick={clock.toggle}>
             {clock.playing ? t("pages.replay.pause") : t("pages.replay.play")}
           </Button>
+          {/* keyboard: the window handler above moves it by the steps the hint names. */}
           <Slider
             className="match-replay__scrubber"
-            style={{ flex: 1, minWidth: 180 }}
             min={0}
             max={span}
             value={Math.floor(clock.displayT)}
             onChange={clock.seek}
+            keyboard={false}
+            ariaLabelForHandle={t("pages.replay.scrubber")}
+            ariaValueTextFormatterForHandle={fmt}
             tooltip={{ formatter: (v) => fmt(v), getPopupContainer: inPlayer }}
           />
           <span className="match-replay__time">{fmt(clock.displayT)} / {fmt(span)}</span>

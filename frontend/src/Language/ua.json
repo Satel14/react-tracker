@@ -503,6 +503,7 @@
             "killsShort": "{count} вб.",
             "resetView": "Скинути вид",
             "hint": "Прокрутка — зум, перетягування — рух, подвійний клік — вписати",
+            "scrubber": "Час матчу",
             "aliveCount": "Живих: {count}",
             "teamsAlive": "Команд: {count}",
             "phase": "Фаза {phase}",
