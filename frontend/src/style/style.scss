@@ -6071,8 +6071,11 @@ body {
   background: var(--surface);
   cursor: grab;
   user-select: none;
-  touch-action: none;
+  // With the whole map in view there is nothing to drag, so one finger scrolls the
+  // page. The component sets data-zoomed as soon as there is.
+  touch-action: pan-y;
 
+  &[data-zoomed] { touch-action: none; }
   &:active { cursor: grabbing; }
 
   // 16:9 via an in-flow padding spacer, never aspect-ratio: on iOS Safari a
@@ -7598,10 +7601,11 @@ body {
   background: #080e18;
   cursor: grab;
   user-select: none;
-  // Without this the browser claims the drag for scrolling and panning dies on
-  // touch. Same rule as .map-field and .replay-stage.
-  touch-action: none;
+  // Same rule as .replay-stage: one finger scrolls the page until the map is
+  // zoomed in, and drags the map from then on.
+  touch-action: pan-y;
 
+  &[data-zoomed] { touch-action: none; }
   &:active { cursor: grabbing; }
 
   // Square sizing via a padding-ratio spacer only (NO aspect-ratio). On iOS

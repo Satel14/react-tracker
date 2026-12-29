@@ -100,18 +100,51 @@ describe("MapStage", () => {
   });
 
   it("ignores a move with no drag behind it", () => {
-    // Every mouse move across the map with no button held comes through here,
-    // so this is the common case rather than an edge one.
-    //
-    // Honest note on what this does NOT pin: dropping the `if (!v.drag)` guard
-    // makes the handler throw on a null drag, and that is indistinguishable
-    // here. The repaint count is unchanged either way, jsdom swallows the
-    // throw out of a listener, and it reaches neither expect().toThrow nor a
-    // console.error spy -- both were tried. The guard stays because a browser
-    // would show the crash even though this cannot.
+    // Every mouse move across the map with no button held comes through here.
     const { stage, cams } = mount();
     const before = cams.length;
     fireEvent.pointerMove(stage, { pointerId: 1, clientX: 120, clientY: 340 });
+    expect(cams.length).toBe(before);
+  });
+
+  it("zooms on a pinch and stays under the fingers", () => {
+    const { stage, cams } = mount();
+    const finger = (type, id, x, y) => fireEvent[type](stage, { pointerId: id, clientX: x, clientY: y });
+    finger("pointerDown", 1, 270, 200);
+    finger("pointerDown", 2, 330, 200);
+    for (let i = 1; i <= 12; i += 1) {
+      finger("pointerMove", 1, 270 - i * 5, 200);
+      finger("pointerMove", 2, 330 + i * 5, 200);
+    }
+    const pinched = cams.at(-1);
+    expect(pinched.zoom).toBeCloseTo(3, 6);
+    // 200 px down the fitted 600 px map is a third of the way, before and after.
+    expect(pinched.cy + (200 - 300) * (pinched.mapMax / 600 / 3)).toBeCloseTo(pinched.mapMax / 3, 4);
+
+    // The finger that stays down goes on dragging.
+    finger("pointerUp", 2, 390, 200);
+    finger("pointerMove", 1, 260, 200);
+    expect(cams.at(-1).cx).toBeLessThan(pinched.cx);
+    expect(cams.at(-1).zoom).toBeCloseTo(3, 6);
+  });
+
+  it("leaves the wheel and one finger to the page while the whole map is in view", () => {
+    const { stage } = mount();
+    const taken = (deltaY) => !fireEvent.wheel(stage, { deltaY, clientX: 300, clientY: 300 });
+    expect(taken(120)).toBe(false);
+    expect(stage.hasAttribute("data-zoomed")).toBe(false);
+    expect(taken(-120)).toBe(true);
+    expect(stage.hasAttribute("data-zoomed")).toBe(true);
+    expect(taken(120)).toBe(true);
+    expect(stage.hasAttribute("data-zoomed")).toBe(false);
+  });
+
+  it("does not drag with any button but the main one", () => {
+    const { stage, cams } = mount();
+    fireEvent.wheel(stage, { deltaY: -400, clientX: 300, clientY: 300 });
+    const before = cams.length;
+    fireEvent.pointerDown(stage, { pointerId: 1, button: 2, clientX: 300, clientY: 300 });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 200, clientY: 300 });
     expect(cams.length).toBe(before);
   });
 

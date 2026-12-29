@@ -7,7 +7,8 @@ import {
   createShotWindow, createThrowWindow, flightSegment, flightAlpha, landingsAlpha,
   specialZonesAt, packagesAt,
 } from "../../helpers/replayLayers";
-import { clampCamera, fitCamera, followCamera, scaleOf, zoomAt } from "../../helpers/replayCamera";
+import { clampCamera, fitCamera, followCamera, zoomAt, MIN_ZOOM } from "../../helpers/replayCamera";
+import { claimPinch, createGestures, pointIn, wheelZoom } from "../../helpers/replayGestures";
 import { buildAtlas } from "./replaySprites";
 import { zoneAt } from "./replayEngine";
 
@@ -22,6 +23,7 @@ const FLASH_CAP = 40;
 // One doubling per double-click: enough to feel like a step, small enough
 // that two of them do not overshoot the whole map.
 const DOUBLE_CLICK_ZOOM = 2;
+const DOUBLE_CLICK_MS = 250;
 
 // Fetch the 2048 raster once the map is being sampled above ~70% of its native
 // resolution. A fixed zoom constant cannot work: the break-even depends on the
@@ -100,11 +102,7 @@ const resolveColors = (el) => {
   return out;
 };
 
-const normaliseWheel = (e) => {
-  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-  const dy = Math.max(-120, Math.min(120, e.deltaY * unit));
-  return Math.exp(-dy * (e.ctrlKey ? 0.02 : 0.0025));
-};
+const onLink = (e) => !!e.target.closest?.("a");
 
 const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, mapLabel, publish, layers, follow, fullscreenLabel = "Fullscreen", exitFullscreenLabel, children }, ref) => {
   const wrapRef = useRef(null);
@@ -143,12 +141,12 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     colors: { ...FALLBACK_COLORS },
     flashes: [],
     hoveredIndex: -1,
-    pointers: new Map(),
-    gesture: null,
+    gestures: createGestures(),
+    deselect: null,
     mapGen: 0,
-    // Reused every frame by the layer selectors; never reallocated.
     follow: false,
     crateArt: null,
+    // Reused every frame by the layer selectors; never reallocated.
     shotBuf: [],
     zoneBuf: [],
     pkgBuf: [],
@@ -157,7 +155,11 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
   });
 
   const focusedRef = useRef(focusedAccountId);
-  useEffect(() => { focusedRef.current = focusedAccountId; }, [focusedAccountId]);
+  useEffect(() => {
+    const v = view.current;
+    focusedRef.current = focusedAccountId;
+    return () => clearTimeout(v.deselect);
+  }, [focusedAccountId]);
 
   // Follow is armed by the caller and disarmed by the viewer: any pan or zoom
   // means they want to look somewhere else, and a camera that snapped back
@@ -168,20 +170,6 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
   // ref rather than in state: toggling one must not re-render the tree while
   // the animation is running.
   useEffect(() => { view.current.layers = layers || {}; }, [layers]);
-
-  useEffect(() => {
-    const v = view.current;
-    v.mapGen += 1;
-    v.cam = fitCamera(data.mapMax);
-    v.bgDirty = true;
-    v.flashes.length = 0;
-    v.tier = 0;
-    v.loadedTier = 0;
-    v.image = null;
-    // Also invalidates an in-flight high-res load on unmount, so a late
-    // onload with no map change finds a stale generation and drops itself.
-    return () => { v.mapGen += 1; };
-  }, [data.mapMax, data.rawMapName]);
 
   // PUBG's own care-package artwork. Three small PNGs, loaded once and shared by
   // every crate on the map; until they arrive the drawn glyph stands in.
@@ -200,20 +188,6 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     }
     return () => { cancelled = true; };
   }, []);
-
-  // Base raster first, so there is never a blank frame.
-  useEffect(() => {
-    if (!meta.image || typeof Image === "undefined") return undefined;
-    let cancelled = false;
-    const img = new Image();
-    img.onload = () => {
-      if (cancelled || view.current.loadedTier > 0) return;
-      view.current.image = img;
-      view.current.bgDirty = true;
-    };
-    img.src = meta.image;
-    return () => { cancelled = true; };
-  }, [meta.image]);
 
   // Climb one tier at a time, and never back down: a coarser raster arriving
   // late must not replace a sharper one already on screen.
@@ -243,6 +217,44 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     };
     img.src = url;
   }, [data.rawMapName]);
+
+  // Every change of view by hand goes through here.
+  const moveCamera = useCallback((next) => {
+    const v = view.current;
+    if (next === v.cam) return;
+    v.cam = next;
+    v.bgDirty = true;
+    // Zoomed in, a finger drags the map; at the smallest zoom it scrolls the page.
+    wrapRef.current?.toggleAttribute("data-zoomed", next.zoom > MIN_ZOOM);
+    requestTier();
+  }, [requestTier]);
+
+  useEffect(() => {
+    const v = view.current;
+    v.mapGen += 1;
+    v.flashes.length = 0;
+    v.tier = 0;
+    v.loadedTier = 0;
+    v.image = null;
+    moveCamera(fitCamera(data.mapMax));
+    // Also invalidates an in-flight high-res load on unmount, so a late
+    // onload with no map change finds a stale generation and drops itself.
+    return () => { v.mapGen += 1; };
+  }, [data.mapMax, data.rawMapName, moveCamera]);
+
+  // Base raster first, so there is never a blank frame.
+  useEffect(() => {
+    if (!meta.image || typeof Image === "undefined") return undefined;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled || view.current.loadedTier > 0) return;
+      view.current.image = img;
+      view.current.bgDirty = true;
+    };
+    img.src = meta.image;
+    return () => { cancelled = true; };
+  }, [meta.image]);
 
   const measure = useCallback(() => {
     const wrap = wrapRef.current;
@@ -320,23 +332,22 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     const el = wrapRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
-      e.preventDefault();
       const v = view.current;
+      const zoom = wheelZoom(e, v.cam.zoom);
+      if (zoom === null) return;
+      e.preventDefault();
       if (!v.vw) return;
-      const rect = el.getBoundingClientRect();
       v.follow = false;
-      v.cam = zoomAt(v.cam, v.vw, v.vh, v.cam.zoom * normaliseWheel(e), e.clientX - rect.left, e.clientY - rect.top);
-      requestTier();
-      v.bgDirty = true;
+      const p = pointIn(el, e);
+      moveCamera(zoomAt(v.cam, v.vw, v.vh, zoom, p.x, p.y));
     };
-    const blockGesture = (e) => e.preventDefault();
+    const releasePinch = claimPinch(el);
     el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("gesturestart", blockGesture, { passive: false });
     return () => {
       el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("gesturestart", blockGesture);
+      releasePinch();
     };
-  }, [requestTier]);
+  }, [moveCamera]);
 
   useEffect(() => {
     let raf = null;
@@ -412,81 +423,42 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       data.knocks, data.revives, data.flight, data.focalTeamId, data.damage,
       sweep, tracks, publish, shotWindow, throwWindow, flightSeg, focalIds]);
 
-  const localPoint = (e) => {
-    const rect = wrapRef.current.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
-
   const onPointerDown = (e) => {
+    // A captured press never reaches the link under it, and only the main button drags.
+    if (e.button > 0 || onLink(e)) return;
     const v = view.current;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    v.pointers.set(e.pointerId, localPoint(e));
-    const pts = [...v.pointers.values()];
-    if (pts.length >= 2) {
-      v.gesture = {
-        mode: "pinch",
-        startDist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
-        baseZoom: v.cam.zoom,
-      };
-    } else {
-      const p = pts[0];
-      v.gesture = { mode: "pan", startX: p.x, startY: p.y, baseCx: v.cam.cx, baseCy: v.cam.cy, moved: false };
-    }
+    v.gestures.down(e.pointerId, pointIn(wrapRef.current, e), v);
   };
 
   const onPointerMove = (e) => {
     const v = view.current;
-    const p = localPoint(e);
-    if (!v.pointers.has(e.pointerId)) {
-      const hit = pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y);
-      v.hoveredIndex = hit;
+    const p = pointIn(wrapRef.current, e);
+    if (!v.gestures.has(e.pointerId)) {
+      v.hoveredIndex = pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y);
       return;
     }
-    v.pointers.set(e.pointerId, p);
-    const g = v.gesture;
-    if (!g || !v.vw) return;
-    const pts = [...v.pointers.values()];
-    if (g.mode === "pinch" && pts.length >= 2) {
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      if (g.startDist > 0) {
-        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-        v.cam = zoomAt(v.cam, v.vw, v.vh, g.baseZoom * (dist / g.startDist), mid.x, mid.y);
-        requestTier();
-        v.bgDirty = true;
-      }
-    } else if (g.mode === "pan") {
-      const s = scaleOf(v.cam, v.vw, v.vh);
-      // Dragging means the viewer wants to look elsewhere; a camera that
-      // snapped back to the followed player would be unusable.
-      if (g.moved) v.follow = false;
-      if (s > 0) {
-        g.moved = g.moved || Math.hypot(p.x - g.startX, p.y - g.startY) > 4;
-        v.cam = clampCamera(
-          { ...v.cam, cx: g.baseCx - (p.x - g.startX) / s, cy: g.baseCy - (p.y - g.startY) / s },
-          v.vw, v.vh
-        );
-        v.bgDirty = true;
-      }
-    }
+    const next = v.gestures.move(e.pointerId, p, v);
+    if (next === v.cam) return;
+    // Dragging means the viewer wants to look elsewhere; a camera that snapped
+    // back to the followed player would be unusable.
+    if (!v.gestures.pinching) v.follow = false;
+    moveCamera(next);
   };
 
-  const endPointer = (e) => {
+  const onPointerUp = (e) => {
     const v = view.current;
-    const g = v.gesture;
-    const had = v.pointers.has(e.pointerId);
-    v.pointers.delete(e.pointerId);
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (had && g && g.mode === "pan" && !g.moved && v.vw) {
-      const p = localPoint(e);
-      const hit = pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y);
-      const id = hit >= 0 ? tracks.meta[hit].accountId : null;
-      onSelect(id && id === focusedRef.current ? null : id);
-    }
-    if (v.pointers.size === 0) v.gesture = null;
-    // A pinch with one finger left is not a pinch. Without this the gesture
-    // stays stuck and the remaining finger neither pans nor zooms.
-    else if (g && g.mode === "pinch" && v.pointers.size < 2) v.gesture = null;
+    if (!v.gestures.up(e.pointerId, v) || !v.vw) return;
+    const p = pointIn(wrapRef.current, e);
+    const hit = pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y);
+    const id = hit >= 0 ? tracks.meta[hit].accountId : null;
+    clearTimeout(v.deselect);
+    if (id && id !== focusedRef.current) onSelect(id);
+    // Clearing waits: this may be the first half of a double click.
+    else if (focusedRef.current) v.deselect = setTimeout(() => onSelect(null), DOUBLE_CLICK_MS);
   };
+
+  const onPointerLost = (e) => view.current.gestures.cancel(e.pointerId, view.current);
 
   const onPointerLeave = () => {
     view.current.hoveredIndex = -1;
@@ -517,9 +489,8 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
 
   const resetView = useCallback(() => {
     const v = view.current;
-    v.cam = clampCamera(fitCamera(v.cam.mapMax), v.vw, v.vh);
-    v.bgDirty = true;
-  }, []);
+    moveCamera(clampCamera(fitCamera(v.cam.mapMax), v.vw, v.vh));
+  }, [moveCamera]);
 
   // The page's Reset view button drives the same code path as the R shortcut,
   // rather than remounting the stage and discarding its loaded rasters.
@@ -531,14 +502,12 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
   // the camera resetting on its own, because nothing they did looked like a
   // reset. Reset lives on its button and on R.
   const onDoubleClick = (e) => {
-    const el = wrapRef.current;
     const v = view.current;
-    if (!el || !v.vw) return;
-    const rect = el.getBoundingClientRect();
+    if (!v.vw || v.gestures.dragged || onLink(e)) return;
+    clearTimeout(v.deselect);
     v.follow = false;
-    v.cam = zoomAt(v.cam, v.vw, v.vh, v.cam.zoom * DOUBLE_CLICK_ZOOM, e.clientX - rect.left, e.clientY - rect.top);
-    requestTier();
-    v.bgDirty = true;
+    const p = pointIn(wrapRef.current, e);
+    moveCamera(zoomAt(v.cam, v.vw, v.vh, v.cam.zoom * DOUBLE_CLICK_ZOOM, p.x, p.y));
   };
 
   // The button does two jobs, so it needs two names -- a screen reader told
@@ -552,9 +521,9 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       className="replay-stage"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endPointer}
-      onPointerCancel={endPointer}
-      onLostPointerCapture={endPointer}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerLost}
+      onLostPointerCapture={onPointerLost}
       onPointerLeave={onPointerLeave}
       onDoubleClick={onDoubleClick}
     >

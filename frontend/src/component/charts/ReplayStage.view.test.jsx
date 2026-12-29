@@ -1,5 +1,5 @@
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import ReplayStage from "./ReplayStage";
 import { createClockCore } from "../../helpers/replayClockCore";
@@ -122,4 +122,99 @@ it("keeps the short-lived marks up longer when the match runs fast", () => {
     return marks > 0;
   };
   for (const kind of Object.keys(moments)) expect([kind, drawn(kind, 1), drawn(kind, 16)]).toEqual([kind, false, true]);
+});
+
+describe("clicks on the map", () => {
+  it("selects at once, and clears a selection only when no second click follows", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { stage, tap, at, onSelect, rerender, ui } = mount({ focusedAccountId: "a.me" });
+    tap(at(6000, 6000));
+    expect(onSelect.mock.calls).toEqual([["a.foe"]]);
+    rerender(ui({ focusedAccountId: "a.foe" }));
+    onSelect.mockClear();
+
+    tap({ clientX: 400, clientY: 20 });
+    expect(onSelect).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(300);
+    expect(onSelect.mock.calls).toEqual([[null]]);
+    onSelect.mockClear();
+
+    // A double click zooms and keeps the player.
+    tap({ clientX: 400, clientY: 20 });
+    tap({ clientX: 400, clientY: 20 });
+    fireEvent.doubleClick(stage, { clientX: 400, clientY: 20 });
+    vi.advanceTimersByTime(1000);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("a second click on the same player clears him, a double click does not", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { stage, tap, at, onSelect } = mount({ focusedAccountId: "a.foe" });
+    const foe = at(6000, 6000);
+    tap(foe);
+    fireEvent.doubleClick(stage, foe);
+    vi.advanceTimersByTime(1000);
+    expect(onSelect).not.toHaveBeenCalled();
+    run();
+    tap(at(6000, 6000));
+    vi.advanceTimersByTime(300);
+    expect(onSelect.mock.calls).toEqual([[null]]);
+  });
+
+  it("choosing somebody else in time wins over a pending clear", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { tap, onSelect, rerender, ui } = mount({ focusedAccountId: "a.me" });
+    tap({ clientX: 400, clientY: 20 });
+    rerender(ui({ focusedAccountId: "a.foe" }));
+    vi.advanceTimersByTime(1000);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("only the main button counts", () => {
+    const { stage, at, onSelect } = mount();
+    for (const button of [1, 2]) {
+      fireEvent.pointerDown(stage, { pointerId: 1, button, ...at(6000, 6000) });
+      fireEvent.pointerUp(stage, { pointerId: 1, button, ...at(6000, 6000) });
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("a press on a link in the feed is the link's own", () => {
+    const capture = vi.fn();
+    const { container, stage, onSelect } = mount({ focusedAccountId: "a.me", children: <a href="#x"><b>Name</b></a> });
+    stage.setPointerCapture = capture;
+    fireEvent.pointerDown(container.querySelector("b"), { pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(container.querySelector("b"), { pointerId: 1, clientX: 5, clientY: 5 });
+    expect(capture).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("a press the browser turned into a page scroll is not a click", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { stage, press, onSelect } = mount({ focusedAccountId: "a.me" });
+    press(400, 20);
+    fireEvent.pointerCancel(stage, { pointerId: 1 });
+    vi.advanceTimersByTime(1000);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("sharing the page with the map", () => {
+  it("lets the wheel scroll the page while the whole map is in view", () => {
+    const { stage } = mount();
+    const taken = (deltaY) => !fireEvent.wheel(stage, { deltaY, clientX: 400, clientY: 200 });
+    expect(taken(120)).toBe(false);
+    expect(taken(-120)).toBe(true);
+    expect(taken(120)).toBe(true);
+    expect(taken(120)).toBe(false);
+  });
+
+  it("marks the stage as zoomed in, which is what stops a finger from scrolling the page", () => {
+    const { stage, stageRef, wheel } = mount();
+    expect(stage.hasAttribute("data-zoomed")).toBe(false);
+    wheel(-120);
+    expect(stage.hasAttribute("data-zoomed")).toBe(true);
+    act(() => stageRef.current.resetView());
+    expect(stage.hasAttribute("data-zoomed")).toBe(false);
+  });
 });
