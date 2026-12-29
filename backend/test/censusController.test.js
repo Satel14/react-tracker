@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const { createCensusController } = require("../controllers/census");
-const { recordDbError, __resetDbHealth } = require("../modules/db/health");
+const { recordDbError, recordDbOk, __resetDbHealth } = require("../modules/db/health");
 const { ROW_MIN_LOBBIES } = require("../modules/tierCensus/lobbyMix");
 const { __setPool } = require("../modules/db/pool");
 const { __resetTierCensusStore } = require("../modules/tierCensus/pgStore");
@@ -1019,6 +1019,59 @@ test("a result built on the last-resort season is held for a minute and not cach
   await controller.getDistribution({ query: {} }, known);
   assert.equal(known.body.data.seasonId, "division.bro.official.pc-2018-45");
   assert.match(known.headers["Cache-Control"], /^public, max-age=/);
+});
+
+// PUBG can be away for days while Postgres is fine, and every build reads all the
+// rows of the week: about a megabyte of Neon transfer.
+test("while the season stays a guess the rows are read once in six hours, not every minute", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let reads = 0;
+  let asked = 0;
+  const controller = build({
+    currentSeason: async () => { asked += 1; throw new Error("PUBG API error: 503"); },
+    readCoverage: async () => coverage({ windows: 7, matches: 900 }),
+    readWindow: async () => { reads += 1; return [{ matchId: 1, tier: "gold" }]; },
+  });
+  const visit = async () => {
+    const res = makeRes();
+    await controller.getDistribution({ query: {} }, res);
+    return res;
+  };
+
+  const first = await visit();
+  for (let minute = 1; minute <= 60; minute += 1) {
+    at += 61_000;
+    await visit();
+    const later = await visit();
+    assert.deepEqual(later.body, first.body);
+    assert.equal(later.headers["Cache-Control"], "no-store");
+  }
+  assert.equal(reads, 1);
+  assert.equal(asked, 61, "PUBG is asked once a minute, so that the guess ends with the outage");
+
+  at += 5 * 3600_000;
+  await visit();
+  assert.equal(reads, 2);
+});
+
+test("a guess built without its rows is built again a minute later", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let databaseIsDown = true;
+  const controller = build({
+    currentSeason: async () => { throw new Error("PUBG API error: 503"); },
+    readWindow: async () => {
+      if (databaseIsDown) { recordDbError("census", "query timeout"); return []; }
+      recordDbOk("census");
+      return [{ matchId: 1, tier: "gold" }];
+    },
+  });
+
+  assert.equal((await bodyOf(controller)).data.accounts, 0);
+  databaseIsDown = false;
+  at += 61_000;
+  assert.equal((await bodyOf(controller)).data.accounts, 1);
 });
 
 // A failed coverage read reports no windows, which is also what a season on its

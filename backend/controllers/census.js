@@ -60,7 +60,8 @@ const DISTRIBUTION_HTTP_MAX_AGE_S = 60 * 60;
 const DISTRIBUTION_ERROR_CACHE_MS = 60 * 1000;
 
 // Last resort only. Reached when PUBG's catalog cannot be asked and no override
-// is set, so whatever is built on it is held for a minute and no longer.
+// is set, so an answer built on it goes out as no-store and PUBG is asked again
+// a minute later.
 // Kept in step with json/season-dates.json, which a rollover updates anyway --
 // censusController.test.js fails when the two drift.
 const FALLBACK_SEASON = "division.bro.official.pc-2018-44";
@@ -244,9 +245,7 @@ const createCensusController = ({
   // The published result for one window width, built from the raw observations.
   // Every caller goes through the cache in getDistribution -- this is the only
   // thing in the module that touches Postgres per request.
-  const buildDistribution = async (days) => {
-    const { season: currentSeasonId, guessed } = await resolveSeason();
-
+  const buildDistribution = async (days, currentSeasonId) => {
     let season = currentSeasonId;
     const errorSequence = getDbErrorSequence("census");
     let coverage = await doReadCoverage({ shard: SHARD, seasonId: season, days });
@@ -332,7 +331,7 @@ const createCensusController = ({
       previousEndDate: before ? endDateOf(before) : null,
     });
 
-    const body = {
+    return {
       status: 200,
       data: {
         seasonId: season,
@@ -372,7 +371,6 @@ const createCensusController = ({
         tiers,
       },
     };
-    return { body, guessed };
   };
 
   const distributionCache = new Map();
@@ -394,15 +392,26 @@ const createCensusController = ({
     const run = Promise.resolve().then(async () => {
       const errorSequence = getDbErrorSequence("census");
       try {
-        const { body, guessed } = await buildDistribution(days);
+        const { season, guessed } = await resolveSeason();
+        // Still the same guess, so still the same answer: PUBG can be away for
+        // days, and each build reads every row of the week.
+        const held = distributionCache.get(days);
+        if (guessed && held && Date.now() < held.rereadAt) {
+          held.timestamp = Date.now();
+          return held;
+        }
+
+        const body = await buildDistribution(days, season);
         // A payload assembled while Postgres was failing, or for a season we
         // only guessed at, is not the published result. It may stand in for a
         // minute, and no CDN is told to keep it.
-        const provisional =
-          guessed || isDbFailing("census") || getDbErrorSequence("census") !== errorSequence;
+        const failed = isDbFailing("census") || getDbErrorSequence("census") !== errorSequence;
+        const provisional = guessed || failed;
+        const at = Date.now();
         const entry = {
           body,
-          timestamp: Date.now(),
+          timestamp: at,
+          rereadAt: failed ? at : at + DISTRIBUTION_CACHE_MS,
           maxAge: provisional ? DISTRIBUTION_ERROR_CACHE_MS : DISTRIBUTION_CACHE_MS,
           header: provisional
             ? "no-store"
