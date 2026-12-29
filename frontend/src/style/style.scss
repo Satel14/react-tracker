@@ -3712,9 +3712,11 @@ body {
   gap: 12px;
   margin-bottom: 14px;
 
-  &--cols-1 { grid-template-columns: 1fr; }
-  &--cols-2 { grid-template-columns: 1fr 1fr; }
-  &--cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+  // A bare 1fr is never narrower than the name in it: a long one would widen
+  // the page instead of ending in an ellipsis.
+  &--cols-1 { grid-template-columns: minmax(0, 1fr); }
+  &--cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  &--cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .compare-column {
@@ -3735,9 +3737,14 @@ body {
 
   &__error {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: start;
     gap: 10px;
     color: var(--text);
+
+    .ant-alert {
+      max-width: 100%;
+    }
   }
 
   &__remove {
@@ -3895,13 +3902,38 @@ body {
   .compare-grid {
     &--cols-2,
     &--cols-3 {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
   .compare-row {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+}
+
+// Three cards side by side on a tablet: next to the two pictures only the first
+// letters of a name would fit, so it goes under them.
+@media (min-width: 701px) and (max-width: 1099px) {
+  .compare-grid--cols-3 .compare-column {
+    min-height: 134px;
+
+    &__profile {
+      flex-wrap: wrap;
+
+      > div {
+        order: 1;
+        flex-basis: 100%;
+      }
+    }
+
+    .ant-alert {
+      padding: 12px;
+    }
+
+    .ant-alert-icon {
+      display: none;
+    }
   }
 }
 
