@@ -1,7 +1,7 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { __setPool } = require("../db/pool");
-const { isDbFailing, getDbErrorSequence, recordDbError, __resetDbHealth } = require("../db/health");
+const { isDbFailing, getDbErrorSequence, getDbHealth, recordDbError, __resetDbHealth } = require("../db/health");
 const {
   recordObservations,
   readWindow,
@@ -461,6 +461,30 @@ test("reads nothing when there is no database", async () => {
 test("reads nothing when the query fails", async () => {
   __setPool(fakePool(() => { throw new Error("connection terminated unexpectedly"); }));
   assert.deepEqual(await readRankPoints({ shard: "steam", seasonId: "s", days: 7 }), []);
+});
+
+// When no address of the host answers, the driver's error has a code and no text.
+test("a database nobody can reach is called that by every statement here", async () => {
+  const season = { shard: "steam", seasonId: "s", days: 7 };
+  const day = { ...season, windowDate: "2026-12-27" };
+  const all = {
+    recordObservations: () => recordObservations([observation()]),
+    readWindow: () => readWindow(season),
+    readCoverage: () => readCoverage(season),
+    readLobbyCounts: () => readLobbyCounts(day),
+    readLobbyTiers: () => readLobbyTiers(day),
+    readClosedDays: () => readClosedDays(season),
+    closeDay: () => closeDay(day),
+    readLatestSeason: () => readLatestSeason(season),
+    readRankPoints: () => readRankPoints(season),
+  };
+  for (const [name, run] of Object.entries(all)) {
+    __resetTierCensusStore();
+    __resetDbHealth();
+    __setPool(fakePool(() => { throw Object.assign(new AggregateError([], ""), { code: "ECONNREFUSED" }); }));
+    await run();
+    assert.equal(getDbHealth().error, "unreachable", name);
+  }
 });
 
 // Every read here reports a success; the write only ever reported failures. A
