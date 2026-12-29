@@ -863,22 +863,24 @@ const PlayerPage = ({ t }) => {
     });
     return Array.from(map.values()).sort((a, b) => b.shared - a.shared || b.totalKills - a.totalKills);
   })();
-  // PUBG never says who queued together: the roster is the in-game squad, fill
-  // included, and neither the match record nor its telemetry carries a party
-  // id. The extras call measures it instead -- how much of a mate's own recent
-  // history they spent in this player's matches -- and that verdict wins when
-  // it is in. Until then, or when the leg failed, a squad-mate seen in more
-  // than one of these matches counts as party and a one-off as fill. A bot
-  // can't be in a lobby party, whatever its id does across matches.
   const matchRegions = profile?.matchRegions && typeof profile.matchRegions === "object" ? profile.matchRegions : {};
-  const partyOverlap = Array.isArray(profile?.party) ? profile.party : null;
-  const overlapByAccount = new Map((partyOverlap || []).map((row) => [row.accountId, row]));
+  // PUBG never says who queued together, so the extras call measures how much of
+  // a mate's own recent history was spent in this player's matches. A mate with
+  // no such measurement (not in yet, failed, or no history on this platform) is
+  // party when seen in more than one match here. A bot is never party.
+  const overlapByAccount = new Map(
+    (Array.isArray(profile?.party) ? profile.party : [])
+      .filter((row) => Number(row.theirMatches) > 0)
+      .map((row) => [row.accountId, row])
+  );
   const partyIds = new Set(
-    partyOverlap
-      ? partyOverlap.filter((row) => row.isParty && isAccountIdentifier(row.accountId)).map((row) => row.accountId)
-      : squadAggregates
-        .filter((mate) => mate.shared > 1 && isAccountIdentifier(mate.accountId))
-        .map((mate) => mate.accountId)
+    squadAggregates
+      .filter((mate) => isAccountIdentifier(mate.accountId))
+      .filter((mate) => {
+        const measured = overlapByAccount.get(mate.accountId);
+        return measured ? measured.isParty : mate.shared > 1;
+      })
+      .map((mate) => mate.accountId)
   );
   const standing = (
     <RankPercentile
@@ -1463,10 +1465,11 @@ const PlayerPage = ({ t }) => {
                 <div className="player-match-teammates">
                   <span className="player-match-teammates__label">
                     {t("pages.player.matches.party")}
-                    {/* The hint names the rule actually in force: the measured
-                        one, or the fallback while no measurement is in. */}
+                    {/* The hint names the rule that chose these names. */}
                     <Tooltip
-                      title={t(partyOverlap ? "pages.player.matches.partyHint" : "pages.player.matches.partyHintFallback")}
+                      title={t(mates.some((tm) => overlapByAccount.has(tm.accountId))
+                        ? "pages.player.matches.partyHint"
+                        : "pages.player.matches.partyHintFallback")}
                       mouseEnterDelay={0}
                       trigger={["hover", "focus"]}
                     >
