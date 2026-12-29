@@ -2,6 +2,8 @@ import React from "react";
 import { BugOutlined, HeartOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { translate } from "react-switch-lang";
+import { openChoice } from "../helpers/cookieChoice";
+import { localisedPath } from "../helpers/localisedPath";
 
 const AUTHOR_EMAIL = "ostaplvov@gmail.com";
 const DONATE_URL = "https://send.monobank.ua/jar/6CkbEbsxW4";
@@ -30,9 +32,11 @@ const Footer = ({ t }) => (
     <div className="footer__legal">
       <p className="footer__credit">
         <span>{t("footer.developed")}</span>
-        <a className="footer__mail" href={`mailto:${AUTHOR_EMAIL}`}>
+        <a className="footer__link" href={`mailto:${AUTHOR_EMAIL}`}>
           {t("footer.contact")}
         </a>
+        <Link className="footer__link" to={localisedPath("/privacy")}>{t("footer.privacy")}</Link>
+        <button type="button" className="footer__link" onClick={openChoice}>{t("footer.cookies")}</button>
       </p>
       <p className="footer__disclaimer">{t("footer.disclaimer")}</p>
       <p className="footer__disclaimer">{t("footer.trademark")}</p>

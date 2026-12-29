@@ -3,8 +3,8 @@ import routes from "./routes";
 describe("route table", () => {
   const ALLOWED = ["component", "exact", "fallback", "path"];
 
-  it("declares 19 routes with only path, component, exact and an optional fallback", () => {
-    expect(routes).toHaveLength(19);
+  it("declares 21 routes with only path, component, exact and an optional fallback", () => {
+    expect(routes).toHaveLength(21);
     for (const route of routes) {
       const keys = Object.keys(route).sort();
       for (const key of keys) {

@@ -194,6 +194,33 @@ export const ROUTE_META = [
     sitemap: true,
     body: true,
   },
+  {
+    path: "/privacy",
+    file: "privacy.html",
+    title: "Privacy: What PUBG Tracker Keeps and Who Gets It",
+    description:
+      "What stays in your browser, what our server keeps, which companies see something when you use PUBG Tracker, and how to ask for removal.",
+    h1: "What this site keeps and who gets it",
+    intro:
+      "There are no accounts here. Still, the site keeps a few things, and a few other companies see something when you use it. This is what and why.",
+    sitemap: true,
+    body: true,
+  },
+  {
+    path: "/ua/privacy",
+    file: "ua/privacy.html",
+    lang: "uk",
+    translations: "ua",
+    translationOf: "/privacy",
+    title: "Приватність: що зберігає PUBG Tracker і хто це отримує",
+    description:
+      "Що лишається у твоєму браузері, що зберігає наш сервер, які компанії щось бачать, коли ти користуєшся сайтом, і як попросити щось видалити.",
+    h1: "Що зберігає цей сайт і хто це отримує",
+    intro:
+      "Акаунтів тут немає. Та дещо сайт усе ж зберігає, і дещо бачать інші компанії, коли ним користуються. Ось що саме й навіщо.",
+    sitemap: true,
+    body: true,
+  },
   // The three below render an empty state for anyone who is not the visitor who
   // filled them in, so they are given a head to stop them being read as copies
   // of the homepage -- and told not to be indexed, because there is nothing on

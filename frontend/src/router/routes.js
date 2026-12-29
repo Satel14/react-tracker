@@ -10,6 +10,7 @@ import Ranks from "../pages/Ranks";
 import RankPoints from "../pages/RankPoints";
 import RankedLobbies from "../pages/RankedLobbies";
 import StatsByRank from "../pages/StatsByRank";
+import Privacy from "../pages/Privacy";
 import LeaderboardStatic from "../component/leaderboard/LeaderboardIntro";
 
 const PlayerPage = lazy(() => import("../pages/PlayerPage"));
@@ -109,6 +110,16 @@ const routes = [
   {
     path: "/ua/stats-by-rank",
     component: StatsByRank,
+    exact: true,
+  },
+  {
+    path: "/privacy",
+    component: Privacy,
+    exact: true,
+  },
+  {
+    path: "/ua/privacy",
+    component: Privacy,
     exact: true,
   },
   {

@@ -757,6 +757,49 @@
         }
       }
     },
+    "privacy": {
+      "title": "What this site keeps and who gets it",
+      "intro": "There are no accounts here. Still, the site keeps a few things, and a few other companies see something when you use it. This is what and why.",
+      "browser": {
+        "heading": "In your browser",
+        "p1": "The last 5 players you opened, up to 50 favorites, the season totals of up to 30 players (for the “Since you last looked” line), a copy of the “Recently searched” list, your language, color theme and replay layers, and your answer about cookies.",
+        "p2": "None of this is sent to us. It stays until you clear this site's data in the browser."
+      },
+      "server": {
+        "heading": "On our server",
+        "i1": "The last 20 players anybody searched for, with platform, rank and time. The home page shows the newest of them to everyone. Who searched is not saved.",
+        "i2": "For ranked players that were looked up: account ID, RP, tier and number of matches, up to 100 records a season. That is how the site knows how much RP a match gave. These records have no end date.",
+        "i3": "A daily random sample of ranked Steam matches: account IDs of players with their tier, RP and numbers from that match, without names. The pages about ranks are counted from it. It has no end date either.",
+        "i4": "Points where players landed, killed and died, for the Maps tab: up to 60 matches per player and map.",
+        "i5": "Your IP address, only in memory, so that one visitor cannot load too much.",
+        "i6": "A log of lookups and errors. It has the names that were looked up, but not who looked."
+      },
+      "sources": {
+        "heading": "Where player data comes from",
+        "p1": "From PUBG itself: KRAFTON, the company behind the game, gives these numbers to sites like this one. Clips come from pubg.report, and the number of players online comes from Steam.",
+        "p2": "Our server asks them, not your browser, and keeps the answers in memory for a while. They learn which player was looked up, but not by whom."
+      },
+      "analytics": {
+        "heading": "Google Analytics and cookies",
+        "p1": "Google Analytics counts visits for us: which pages are opened and for how long, which site people came from or went to, roughly where they are and what device they use. For this it keeps two cookies whose names start with _ga.",
+        "p2": "It is told only “a player's page on Steam”, with no name and no account ID. It is the same with matches. The OBS overlay is not counted at all.",
+        "p3": "In the European Economic Area, the United Kingdom and Switzerland, and wherever the country is not known, it starts only after you press “Accept”. In other countries it runs until you press “Decline”.",
+        "p4": "“Cookie settings” at the bottom of every page opens the question again. After “Decline” the counting stops and both cookies are deleted."
+      },
+      "others": {
+        "heading": "Who else gets something",
+        "i1": "Cloudflare delivers the site and passes your requests on to our server, so it sees your IP address, the pages you open and what you look up. It adds a visit counter of its own to the pages, and a script that hides e-mail addresses from robots.",
+        "i2": "Render runs our server and sees your IP address and what you look up.",
+        "i3": "Neon holds the database with the first three lists above. There is nothing about visitors in it.",
+        "i4": "Steam may send the pictures of players you saved long ago.",
+        "i5": "Resend delivers bug reports: your text, and your name and e-mail if you give them. They go to the developer's mailbox and are not saved on our server."
+      },
+      "removal": {
+        "heading": "If you want something removed",
+        "p1": "Write on the bug report page which nickname it is about and on which platform.",
+        "link": "Open the bug report page"
+      }
+    },
     "bugReport": {
       "title": "Bug Report",
       "intro": "Found something broken? Describe it below and we will look into it.",
@@ -1105,6 +1148,12 @@
       "seeRankPoints": "Is your rank point total good? Find out where it stands"
     }
   },
+  "consent": {
+    "label": "Cookies",
+    "question": "May we count your visits with Google Analytics? It keeps two cookies in your browser and never learns which players you look up.",
+    "accept": "Accept",
+    "decline": "Decline"
+  },
   "footer": {
     "tagline": "Real-time PUBG stats for every platform.",
     "summary": "K/D, damage, win rate and ranked progression, match by match - save the players you follow and watch a season take shape.",
@@ -1114,6 +1163,8 @@
     "supportNote": "Everything here is free and stays free.",
     "developed": "Built by Satel for the PUBG community",
     "contact": "Email the developer",
+    "privacy": "Privacy",
+    "cookies": "Cookie settings",
     "disclaimer": "PUBG Tracker is not affiliated with KRAFTON, Inc. PUBG is a registered trademark of KRAFTON, Inc.",
     "trademark": "PUBG, PLAYERUNKNOWN'S BATTLEGROUNDS and all related logos are trademarks of PUBG Corporation or its affiliates."
   },
@@ -1144,10 +1195,6 @@
       "tooMany": "Too many requests in a short time. Try again in a minute.",
       "failed": "Something went wrong on our side. Try again in a moment.",
       "dailyLimit": "This site may send only so much data a day, and today's share is gone. Come back tomorrow."
-    },
-    "cookie": {
-      "text": "We use cookies on our website to save searched players history, and for page Favorites. By clicking 'Accept', you consent to the use All the cookies",
-      "accept": "Accept"
     }
   }
 }

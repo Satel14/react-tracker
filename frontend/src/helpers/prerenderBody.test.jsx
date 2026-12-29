@@ -14,11 +14,11 @@ describe("which routes ship their article", () => {
   // sentence is the right amount of static text for a leaderboard, and the
   // homepage's file is also what Pages serves for every unmatched URL, so
   // prose in it would become duplicate copy across an unbounded set of them.
-  it("renders the article, the homepage body, the FAQ and the leaderboard prose", () => {
+  it("renders the articles, the homepage body, the FAQ, the leaderboard prose and the privacy page", () => {
     expect(PRERENDERED_ROUTES).toEqual([
       "/ranks", "/ua/ranks", "/rank-points", "/ua/rank-points",
       "/ranked-lobbies", "/ua/ranked-lobbies", "/stats-by-rank", "/ua/stats-by-rank",
-      "/", "/help", "/leaderboards",
+      "/", "/help", "/leaderboards", "/privacy", "/ua/privacy",
     ]);
   });
 
@@ -421,6 +421,12 @@ describe("the ranked lobbies pages", () => {
       expect(html, path).toMatch(/<td>[\d\s,.]+%<\/td>/);
       expect(html, path).toContain(CENSUS_SNAPSHOT.firstDate);
     }
+  });
+});
+
+describe("the privacy pages", () => {
+  it.each([["/privacy", en], ["/ua/privacy", ua]])("%s opens in its own language", (path, dictionary) => {
+    expect(decode(prerenderBody(path))).toContain(`<h1>${dictionary.pages.privacy.title}</h1>`);
   });
 });
 

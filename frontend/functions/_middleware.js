@@ -15,9 +15,10 @@
 // without that exclusion each of the ~19 hashed files a page load pulls would
 // be a billable Function invocation against the 100k/day free allowance.
 //
-// It reads the URL and nothing else. Calling the PUBG API from here would put
-// Googlebot on a ten-requests-a-minute budget shared with the live site.
+// It reads the URL and the visitor's country, nothing else. Calling the PUBG API
+// from here would put Googlebot on a budget shared with the live site.
 
+import { MAY_COUNT_UNASKED, MUST_ASK, mayCountUnasked } from "../src/helpers/consentRule.js";
 import { pageHeadMeta, properCase } from "../src/helpers/pageHeadMeta.js";
 import { SITE_ORIGIN } from "../src/helpers/routeMeta.js";
 import { webApplicationLd } from "../src/helpers/structuredData.js";
@@ -57,7 +58,7 @@ const setContent = (rewriter, kind, key, value) =>
     },
   });
 
-export const onRequest = async (context) => {
+const answer = async (context) => {
   const url = new URL(context.request.url);
 
   // Before anything else, so no aliased request is ever answered with a body.
@@ -206,4 +207,14 @@ export const onRequest = async (context) => {
 
   const page = rewriter.transform(response);
   return meta.status ? new Response(page.body, { status: meta.status, headers: page.headers }) : page;
+};
+
+// Whether this visitor has to be asked travels in a header and not in the HTML,
+// so one copy of a page serves everybody. Server-Timing is the header a page can
+// read about itself. Both answers are said: a 304 replaces only what it brings.
+export const onRequest = async (context) => {
+  const response = await answer(context);
+  const marked = new Response(response.body, response);
+  marked.headers.append("Server-Timing", mayCountUnasked(context.request.cf?.country) ? MAY_COUNT_UNASKED : MUST_ASK);
+  return marked;
 };
