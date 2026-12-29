@@ -1,57 +1,93 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, Spin } from "antd";
-import MapField from "./MapField";
-import { drawHeat, buildGradient, DEFAULT_STOPS } from "./heatLayer";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Checkbox } from "antd";
+import { getLanguage } from "react-switch-lang";
+import MapStage from "./MapStage";
+import { drawHeat } from "./heatLayer";
 import { getAggregateHeatmap } from "../../api/player";
+import { pluralUa } from "../../helpers/pluralUa";
+import { scaleOf, worldToScreen } from "../../helpers/replayCamera";
 import EmptyState from "../EmptyState";
+import RetryAlert from "../RetryAlert";
 
 const CANVAS_SIZE = 1000;
 const LAYER_KEYS = ["drop", "kill", "death"];
 
-const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerName, t }) => {
-  const canvasRef = useRef(null);
-  const gradientRef = useRef(null);
-  const [state, setState] = useState({ loading: true, data: null, error: null });
-  const [active, setActive] = useState({ drop: true, kill: true, death: false });
+// A server that does not count failures yet answers them with an empty map.
+const isUnread = ({ failed, matchesCount }) => (failed ?? (matchesCount ? 0 : 1)) > 0;
 
+// One match per request: the server reads a whole match for each, and the
+// picture grows as they come. An answer holds everything known about the player
+// on that map, so the one that counts the most matches is the one to show.
+const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
+  const [answers, setAnswers] = useState({});
+  // The map where a request itself failed: its other matches wait for Retry.
+  const [stoppedOn, setStoppedOn] = useState(null);
+
+  const waiting = matchIds.filter((id) => !answers[id]);
+  const next = stoppedOn === rawMapName ? undefined : waiting[0];
+
+  useEffect(() => {
+    if (!next) return;
+    // Kept even when the visitor has moved on to another map: it belongs to the
+    // match, not to what is on screen.
+    const settle = (data) => {
+      if (data?.layers) setAnswers((all) => ({ ...all, [next]: data }));
+      else setStoppedOn(rawMapName);
+    };
+    getAggregateHeatmap({ shard, accountId, playerName, map: rawMapName, matchIds: [next] }).then(
+      (response) => settle(response?.data),
+      () => settle(null)
+    );
+  }, [next, rawMapName, shard, accountId, playerName]);
+
+  const retry = () => {
+    setStoppedOn(null);
+    setAnswers((all) => Object.fromEntries(Object.entries(all).filter(([, data]) => !isUnread(data))));
+  };
+
+  const answered = matchIds.map((id) => answers[id]).filter(Boolean);
+  return {
+    fullest: answered.reduce((best, data) => (best && best.matchesCount > data.matchesCount ? best : data), null),
+    reading: next ? answered.length + 1 : 0,
+    failed: next ? 0 : waiting.length + answered.filter(isUnread).length,
+    retry,
+  };
+};
+
+const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerName, t }) => {
+  const [active, setActive] = useState({ drop: true, kill: true, death: false });
   const matchIds = useMemo(
     () => matches.filter((m) => m && m.rawMapName === rawMapName).map((m) => m.id),
     [matches, rawMapName]
   );
-  const matchIdsKey = matchIds.join(",");
+  const total = matchIds.length;
+  const { fullest, reading, failed, retry } = useHeatmap({ rawMapName, matchIds, shard, accountId, playerName });
 
-  useEffect(() => {
-    let cancelled = false;
-    setState({ loading: true, data: null, error: null });
-    getAggregateHeatmap({ shard, accountId, playerName, map: rawMapName, matchIds })
-      .then((res) => {
-        if (cancelled) return;
-        const payload = res?.data || null;
-        if (payload && payload.layers) setState({ loading: false, data: payload, error: null });
-        else setState({ loading: false, data: null, error: res?.message || "unavailable" });
-      })
-      .catch((err) => {
-        if (!cancelled) setState({ loading: false, data: null, error: err?.message || "error" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rawMapName, shard, accountId, playerName, matchIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heat = useMemo(() => {
+    if (!fullest) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = CANVAS_SIZE;
+    canvas.height = CANVAS_SIZE;
+    const points = LAYER_KEYS.filter((k) => active[k]).flatMap((k) => fullest.layers[k] || []);
+    drawHeat(canvas.getContext("2d"), points, { size: CANVAS_SIZE, mapMax: fullest.mapMax, radius: 16 });
+    return { canvas, mapMax: fullest.mapMax };
+  }, [fullest, active]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !state.data) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    if (!gradientRef.current) gradientRef.current = buildGradient(DEFAULT_STOPS);
-    const points = LAYER_KEYS.filter((k) => active[k]).flatMap((k) => state.data.layers[k] || []);
-    drawHeat(ctx, points, {
-      size: CANVAS_SIZE,
-      mapMax: state.data.mapMax,
-      radius: 16,
-      gradient: gradientRef.current,
-    });
-  }, [state.data, active]);
+  const paint = useCallback((ctx, { cam, vw, vh }) => {
+    if (!heat) return;
+    const corner = worldToScreen(cam, vw, vh, 0, 0);
+    const side = heat.mapMax * scaleOf(cam, vw, vh);
+    ctx.drawImage(heat.canvas, corner.x, corner.y, side, side);
+  }, [heat]);
+
+  const sample = (count) => {
+    const forms = t("pages.maps.matchWords").split("|");
+    const word = getLanguage() === "ua" ? pluralUa(count, forms) : forms[count === 1 ? 0 : 1];
+    return t("pages.maps.sampleCount", { count, matches: word });
+  };
+
+  const count = fullest?.matchesCount || 0;
+  const hasMap = reading > 0 || count > 0;
 
   return (
     <div className="aggregate-heatmap">
@@ -61,18 +97,30 @@ const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerNa
             {t(`pages.maps.layer${k.charAt(0).toUpperCase() + k.slice(1)}`)}
           </Checkbox>
         ))}
-        {state.data ? <span className="aggregate-heatmap__count">{t("pages.maps.sampleCount", { count: state.data.matchesCount })}</span> : null}
+        {hasMap ? (
+          <span className="aggregate-heatmap__count" role="status">
+            {reading ? t("pages.maps.reading", { n: reading, total }) : sample(count)}
+          </span>
+        ) : null}
       </div>
 
-      {state.loading ? (
-        <div className="aggregate-heatmap__loading"><Spin /></div>
-      ) : state.data && state.data.matchesCount > 0 ? (
-        <MapField rawMapName={rawMapName} className="aggregate-heatmap__field">
-          <canvas ref={canvasRef} width={CANVAS_SIZE} height={CANVAS_SIZE} className="aggregate-heatmap__canvas" />
-        </MapField>
-      ) : (
+      {failed ? (
+        <RetryAlert
+          type="warning"
+          message={hasMap ? t("pages.maps.someFailed", { failed, total }) : t("pages.maps.failed")}
+          onRetry={retry}
+          t={t}
+        />
+      ) : null}
+      {hasMap ? (
+        <>
+          <MapStage rawMapName={rawMapName} paint={paint} />
+          <p className="aggregate-heatmap__hint">{t("pages.replay.hint")}</p>
+        </>
+      ) : null}
+      {!hasMap && !failed ? (
         <EmptyState className="aggregate-heatmap__empty">{t("pages.maps.aggregateEmpty")}</EmptyState>
-      )}
+      ) : null}
     </div>
   );
 };

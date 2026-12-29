@@ -136,7 +136,7 @@ export const getAggregateHeatmap = ({ shard, accountId, playerName, map, matchId
   post(
     "/player/heatmap/aggregate",
     { shard, accountId, playerName, map, matchIds },
-    true
+    false
   );
 
 export const getMatchReplay = matchLoader("replay");
