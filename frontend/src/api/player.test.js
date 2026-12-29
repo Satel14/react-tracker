@@ -65,6 +65,33 @@ describe("replay request cache", () => {
   });
 });
 
+describe("how long a match answer is remembered", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("for five minutes", async () => {
+    vi.useFakeTimers();
+    get.mockResolvedValue({ data: { players: [] } });
+    await getMatchReplay("ttl-1", "steam", null, null);
+    vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+    await getMatchReplay("ttl-1", "steam", null, null);
+    expect(get).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await getMatchReplay("ttl-1", "steam", null, null);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("for the three matches opened last", async () => {
+    get.mockResolvedValue({ data: { players: [] } });
+    for (const id of ["cap-1", "cap-2", "cap-3", "cap-1", "cap-4"]) await getMatchReplay(id, "steam", null, null);
+    expect(get).toHaveBeenCalledTimes(4);
+    get.mockClear();
+    for (const id of ["cap-1", "cap-3", "cap-4"]) await getMatchReplay(id, "steam", null, null);
+    expect(get).not.toHaveBeenCalled();
+    await getMatchReplay("cap-2", "steam", null, null);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the scoreboard of a match", () => {
   const notThere = () => Object.assign(new Error("Not found"), { status: 404 });
 
