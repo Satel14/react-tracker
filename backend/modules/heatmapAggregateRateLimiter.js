@@ -11,6 +11,7 @@ const createHeatmapAggregateLimiter = (options = {}) =>
     message: {
       status: 429,
       message: "Too many heatmap requests from this IP, please try again later.",
+      code: "rate_limited",
     },
   });
 

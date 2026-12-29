@@ -9,10 +9,21 @@ function failureCode(error) {
   return "error";
 }
 
+// The text of these is about our code, not about what happened.
+const isOurBug = (error) => [TypeError, RangeError, ReferenceError, SyntaxError].some((kind) => error instanceof kind);
+
 const failureBody = (error) => ({
   status: 200,
-  message: error?.message || "Something went wrong",
+  message: (!isOurBug(error) && error?.message) || "Something went wrong",
   code: failureCode(error),
 });
 
-module.exports = { failureCode, failureBody };
+// HTTP 200 is how this API reports a caught error. "Busy" is the exception: it
+// is over in seconds, and nothing on the way may remember it as an answer.
+function sendFailure(res, error) {
+  const body = failureBody(error);
+  if (body.code === "busy") body.status = 503;
+  return res.status(body.status).json(body);
+}
+
+module.exports = { failureCode, failureBody, sendFailure };

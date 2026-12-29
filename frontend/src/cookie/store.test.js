@@ -1,8 +1,20 @@
-import { addHistory, getFavorites, getHistory, toggleFavorite } from "./store";
+import {
+  FAVORITES_UPDATED_EVENT,
+  addHistory,
+  getFavorites,
+  getFavoritesCount,
+  getHistory,
+  isFavorite,
+  refreshFavorite,
+  removeFavorite,
+  toggleFavorite,
+} from "./store";
 
 beforeEach(() => {
   window.localStorage.clear();
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 test("interleaved addHistory calls keep every write (no lost update)", async () => {
   await Promise.all([
@@ -28,10 +40,183 @@ test("interleaved toggleFavorite calls keep every write (no lost update)", async
 
   const favorites = await getFavorites();
   expect(Object.keys(favorites).sort()).toEqual([
-    "account.alpha",
-    "account.bravo",
-    "account.charlie",
+    "steam:account.alpha",
+    "steam:account.bravo",
+    "steam:account.charlie",
   ]);
+});
+
+test("the history keeps the five players looked at last", async () => {
+  for (const name of ["One", "Two", "Three", "Four", "Five", "One", "Six"]) {
+    await addHistory("steam", name, name);
+  }
+  expect(Object.keys(await getHistory())).toEqual([
+    "steam:Three",
+    "steam:Four",
+    "steam:Five",
+    "steam:One",
+    "steam:Six",
+  ]);
+});
+
+test("the history keeps the known rank points until new ones come, and zero is a value", async () => {
+  const rating = async () => (await getHistory())["steam:Neo"].rating;
+  await addHistory("steam", "Neo", "Neo", null, null, null, 1972);
+  await addHistory("steam", "Neo", "Neo");
+  expect(await rating()).toBe(1972);
+  await addHistory("steam", "Neo", "Neo", null, null, null, 0);
+  expect(await rating()).toBe(0);
+});
+
+describe("favourites", () => {
+  const ID = "account.aaaabbbbccccddddeeeeffff00001111";
+  const seed = (entries) => window.localStorage.setItem("favorites", JSON.stringify(entries));
+  const stored = () => JSON.parse(window.localStorage.getItem("favorites"));
+  const player = (accountId, nickname, platform = "steam") => ({ accountId, gameId: accountId, nickname, platform });
+  // The shape written until now: the account id alone was the key.
+  const old = (id, nickname, extra = {}) => ({
+    id, gameId: id, accountId: id, nickname, platform: "steam", avatarUrl: null, addedAt: 7, ...extra,
+  });
+
+  test("one account saved from Steam and from Kakao is two entries", async () => {
+    await toggleFavorite(player(ID, "Neo", "steam"));
+    expect(await isFavorite(ID, "kakao")).toBe(false);
+    expect((await toggleFavorite(player(ID, "Neo", "kakao"))).favorited).toBe(true);
+    expect(await isFavorite(ID, "steam")).toBe(true);
+
+    expect((await toggleFavorite(player(ID, "Neo", "kakao"))).favorited).toBe(false);
+    expect(Object.keys(await getFavorites())).toEqual([`steam:${ID}`]);
+    expect(await isFavorite(ID)).toBe(true);
+    expect(await isFavorite(ID, "kakao")).toBe(false);
+  });
+
+  test("xbl and xbox are the same slot", async () => {
+    await toggleFavorite(player(ID, "Neo", "xbl"));
+    expect(await isFavorite(ID, "xbox")).toBe(true);
+    expect((await getFavorites())[`xbox:${ID}`].platform).toBe("xbox");
+  });
+
+  test("entries saved under the old key move to their platform once, with everything they held", async () => {
+    seed({
+      [ID]: old(ID, "Neo", { platform: "kakao", avatarUrl: "/a.png" }),
+      Trinity: old("Trinity", "Trinity", { accountId: null, platform: "xbl", addedAt: 9 }),
+    });
+    const write = vi.spyOn(Storage.prototype, "setItem");
+
+    const favorites = await getFavorites();
+
+    expect(favorites).toEqual({
+      [`kakao:${ID}`]: {
+        id: `kakao:${ID}`, gameId: ID, accountId: ID, nickname: "Neo", platform: "kakao", avatarUrl: "/a.png", addedAt: 7,
+      },
+      "xbox:Trinity": {
+        id: "xbox:Trinity", gameId: "Trinity", accountId: null, nickname: "Trinity", platform: "xbox", avatarUrl: null, addedAt: 9,
+      },
+    });
+    expect(stored()).toEqual(favorites);
+    await getFavorites();
+    await getFavoritesCount();
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  test("an account id is recognised wherever the entry carries it", async () => {
+    seed({ [ID]: { id: ID, gameId: ID, nickname: "Neo", platform: "steam", addedAt: 7 } });
+    expect((await getFavorites())[`steam:${ID}`].accountId).toBe(ID);
+  });
+
+  test("a player saved again by a tab with the old code stays one entry", async () => {
+    await toggleFavorite(player(ID, "Neo"));
+    seed({ ...stored(), [ID]: old(ID, "NewName") });
+    const favorites = await getFavorites();
+    expect(Object.keys(favorites)).toEqual([`steam:${ID}`]);
+    expect(favorites[`steam:${ID}`].nickname).toBe("NewName");
+  });
+
+  const DAMAGED = { broken: null, number: 5, text: "Neo", list: [], nameless: { nickname: "Ghost" } };
+
+  test("anything that is not a saved player is dropped by every function", async () => {
+    seed({ ...DAMAGED, [ID]: old(ID, "Neo"), "account.bravo": old("account.bravo", "Bravo") });
+    expect(Object.keys(await getFavorites())).toEqual([`steam:${ID}`, "steam:account.bravo"]);
+    expect(await getFavoritesCount()).toBe(2);
+
+    seed({ ...DAMAGED, ...stored() });
+    const { removed, favorites } = await removeFavorite("steam:account.bravo");
+    expect(removed).toBe(true);
+    expect(Object.keys(favorites)).toEqual([`steam:${ID}`]);
+
+    seed({ ...DAMAGED, ...stored() });
+    expect(Object.keys((await removeFavorite("steam:nobody")).favorites)).toEqual([`steam:${ID}`]);
+
+    seed({ ...DAMAGED, ...stored() });
+    const added = await toggleFavorite(player("account.charlie", "Charlie"));
+    expect(Object.keys(added.favorites)).toEqual([`steam:${ID}`, "steam:account.charlie"]);
+  });
+
+  test("odd values inside an entry come out as plain text", async () => {
+    seed({ [ID]: old(ID, { first: "Neo" }, { platform: 5, avatarUrl: { url: "x" }, addedAt: "soon" }) });
+    const [item] = Object.values(await getFavorites());
+    expect(item).toMatchObject({ platform: "5", nickname: ID, avatarUrl: null, addedAt: 0 });
+  });
+
+  test("a full list refuses the next player instead of dropping the oldest", async () => {
+    for (let i = 0; i < 50; i += 1) await toggleFavorite(player(`account.${i}`, `Friend${i}`));
+
+    const refused = await toggleFavorite(player(ID, "Neo"));
+    expect(refused).toMatchObject({ favorited: false, full: true, max: 50 });
+    expect(await getFavoritesCount()).toBe(50);
+    expect(await isFavorite("account.0", "steam")).toBe(true);
+    expect(await isFavorite(ID, "steam")).toBe(false);
+
+    expect((await toggleFavorite(player("account.0", "Friend0"))).favorited).toBe(false);
+    const accepted = await toggleFavorite(player(ID, "Neo"));
+    expect(accepted.favorited).toBe(true);
+    expect(accepted.full).toBeUndefined();
+  });
+
+  describe("refreshFavorite", () => {
+    const info = (extra = {}) => ({
+      platformUserId: ID, platformUserHandle: "NewName", avatarUrl: "/new.png", ...extra,
+    });
+    let updates;
+    const count = () => { updates += 1; };
+    beforeEach(() => {
+      updates = 0;
+      seed({
+        [`steam:${ID}`]: old(ID, "OldName", { id: `steam:${ID}`, avatarUrl: "/old.png" }),
+        "steam:account.bravo": old("account.bravo", "Bravo", { id: "steam:account.bravo" }),
+      });
+      window.addEventListener(FAVORITES_UPDATED_EVENT, count);
+    });
+    afterEach(() => window.removeEventListener(FAVORITES_UPDATED_EVENT, count));
+
+    test("gives a saved player the name and picture they have now", async () => {
+      expect(await refreshFavorite("steam", info())).toBe(true);
+      const favorites = await getFavorites();
+      expect(favorites[`steam:${ID}`]).toMatchObject({ nickname: "NewName", avatarUrl: "/new.png", addedAt: 7 });
+      expect(Object.keys(favorites)).toEqual([`steam:${ID}`, "steam:account.bravo"]);
+      expect(updates).toBe(1);
+
+      expect(await refreshFavorite("steam", info())).toBe(false);
+      expect(updates).toBe(1);
+    });
+
+    test("never stores an account id as the name, nor forgets a picture", async () => {
+      expect(await refreshFavorite("steam", info({ platformUserHandle: ID, avatarUrl: null }))).toBe(false);
+      expect((await getFavorites())[`steam:${ID}`]).toMatchObject({ nickname: "OldName", avatarUrl: "/old.png" });
+    });
+
+    test.each([
+      ["somebody who is not saved", ["steam", info({ platformUserId: "account.nobody" })]],
+      ["the same account on a platform that is not saved", ["kakao", info()]],
+      ["a profile that has not loaded", ["steam", undefined]],
+      ["a profile without an id", ["steam", null]],
+    ])("changes nothing for %s", async (_case, args) => {
+      const before = window.localStorage.getItem("favorites");
+      expect(await refreshFavorite(...args)).toBe(false);
+      expect(window.localStorage.getItem("favorites")).toBe(before);
+      expect(updates).toBe(0);
+    });
+  });
 });
 
 test("getHistory drops entries whose nickname and gameId are both account ids and persists the cleanup", async () => {

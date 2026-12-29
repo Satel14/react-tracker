@@ -23,6 +23,9 @@ module.exports.validate = (method) => {
                 body("name").optional({ nullable: true }).isString().isLength({ max: 100 }),
                 body("email")
                     .optional({ nullable: true, checkFalsy: true })
+                    .isString()
+                    .bail()
+                    .trim()
                     .isEmail()
                     .isLength({ max: 254 }),
                 body("description").exists().isString().trim().isLength({ min: 1, max: 5000 }),
@@ -58,6 +61,9 @@ module.exports.sendBugReport = async (req, res) => {
         const { error: sendError } = await resend.emails.send({
             from: "PubG Tracker <onboarding@resend.dev>",
             to: process.env.EMAIL_USER || "ostaplvov@gmail.com",
+            // Left out for an address the service might not take: that would
+            // cost the whole report.
+            replyTo: /^[!-~]+$/.test(email || "") ? email : undefined,
             subject: `Bug Report from ${name || "Anonymous"}`,
             html: `
                 <h2>Bug Report</h2>
@@ -81,6 +87,6 @@ module.exports.sendBugReport = async (req, res) => {
         return res.status(200).json({ status: 200, message: "Bug report sent successfully" });
     } catch (e) {
         console.error("Email error:", e);
-        return res.status(500).json({ status: 500, message: "Failed to send bug report", error: e.message });
+        return res.status(500).json({ status: 500, message: "Failed to send bug report" });
     }
 };

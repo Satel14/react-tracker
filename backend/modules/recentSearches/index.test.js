@@ -6,9 +6,16 @@ const path = require("path");
 const {
   addRecentSearch,
   getRecentSearches,
+  flushRecentSearches,
   __setRecentSearchesFile,
   __setRecentSearchesPool,
 } = require("./index");
+const { buildFallbackAvatarDataUri } = require("../playerRank/avatar");
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const NOW = Date.parse("2026-09-21T12:00:00Z");
+const RAW_ID = `account.${"a".repeat(32)}`;
 
 let tmpFile;
 let savedDatabaseUrl;
@@ -32,75 +39,43 @@ afterEach(async () => {
   await fs.rm(tmpFile, { force: true });
 });
 
-function createFakePool(handler) {
-  const calls = [];
-  return {
-    calls,
-    query: async (text, params) => {
-      calls.push({ text, params });
-      return handler(text, params);
-    },
-  };
-}
-
-test("routes to the pg store when a pool is configured, without touching the file", async () => {
-  const pool = createFakePool(async (text) => {
-    if (text.includes("SELECT")) {
-      return {
-        rows: [{
-          id: "steam:Neo",
-          game_id: "Neo",
-          platform: "steam",
-          nickname: "Neo",
-          avatar: null,
-          rank_icon_url: null,
-          rank_label: null,
-          rating: 2100,
-          searched_at: "1783084548082",
-        }],
-      };
-    }
-    return { rows: [] };
-  });
-  __setRecentSearchesPool(pool);
-
-  const added = await addRecentSearch({ gameId: "Neo", platform: "steam" });
-  const fetched = await getRecentSearches(10);
-
-  assert.equal(added[0].id, "steam:Neo");
-  assert.equal(fetched[0].id, "steam:Neo");
-  assert.ok(pool.calls.some((c) => c.text.includes("ON CONFLICT")), "write must hit Postgres");
-  await assert.rejects(fs.access(tmpFile), "file store must not be touched on the pg path");
-});
-
-test("falls back to the file store when pg is not configured", async () => {
-  await addRecentSearch({ gameId: "Trinity", platform: "steam" });
-
-  const parsed = JSON.parse(await fs.readFile(tmpFile, "utf8"));
-  assert.equal(parsed[0].id, "steam:Trinity");
-
-  const records = await getRecentSearches(10);
-  assert.equal(records[0].id, "steam:Trinity");
-});
-
-const SELECT_ROW = {
-  id: "steam:Neo",
-  game_id: "Neo",
+const row = (name, searchedAt, extra = {}) => ({
+  id: `steam:${name}`,
+  game_id: name,
   platform: "steam",
-  nickname: "Neo",
+  nickname: name,
   avatar: null,
   rank_icon_url: null,
   rank_label: null,
-  rating: 2100,
-  searched_at: "1783084548082",
-};
+  rating: null,
+  searched_at: String(searchedAt), // pg returns BIGINT as a string
+  ...extra,
+});
 
-function countSelects(pool) {
-  return pool.calls.filter((c) => c.text.includes("SELECT") && !c.text.includes("DELETE")).length;
-}
+const KINDS = { SELECT: "selects", INSERT: "upserts", DELETE: "trims" };
 
-function createSelectPool(rows) {
-  return createFakePool(async (text) => (text.includes("SELECT") ? { rows } : { rows: [] }));
+// A pool in front of one table: it keeps what is written and answers a SELECT
+// with what was there when it was asked. `before` can hold or fail a statement.
+function createTable(rows = []) {
+  const table = { rows: [...rows], selects: 0, upserts: 0, trims: 0, before: async () => {} };
+  const newest = (limit) =>
+    [...table.rows].sort((a, b) => Number(b.searched_at) - Number(a.searched_at)).slice(0, limit);
+
+  table.query = async (text, params) => {
+    const kind = KINDS[text.trim().split(/\s/)[0]];
+    if (kind) table[kind] += 1;
+    const answer = kind === "selects" ? newest(params[0]) : [];
+    await table.before(kind);
+    if (kind === "trims") table.rows = newest(params[0]);
+    if (kind === "upserts") {
+      const [id, game_id, platform, nickname, avatar, rank_icon_url, rank_label, rating, searched_at] = params;
+      table.rows = table.rows.filter((r) => r.id !== id);
+      table.rows.push({ id, game_id, platform, nickname, avatar, rank_icon_url, rank_label, rating, searched_at });
+    }
+    return { rows: answer };
+  };
+  __setRecentSearchesPool(table);
+  return table;
 }
 
 function deferred() {
@@ -109,138 +84,243 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("a pre-write SELECT cannot repopulate an invalidated recent-search cache", async () => {
-  const started = deferred();
-  const oldSelect = deferred();
-  const updated = { ...SELECT_ROW, id: "steam:Trinity", game_id: "Trinity", nickname: "Trinity" };
-  let reads = 0;
-  const pool = createFakePool(async (text) => {
-    if (!text.trimStart().startsWith("SELECT")) return { rows: [] };
-    reads += 1;
-    if (reads === 1) {
-      started.resolve();
-      return oldSelect.promise;
-    }
-    return { rows: [updated] };
-  });
-  __setRecentSearchesPool(pool);
-  const beforeWrite = getRecentSearches(10);
-  await started.promise;
-  await addRecentSearch({ gameId: "Trinity", platform: "steam" }, 10);
-  oldSelect.resolve({ rows: [SELECT_ROW] });
-  await beforeWrite;
-  assert.equal((await getRecentSearches(10))[0].id, "steam:Trinity");
-  assert.equal(reads, 2, "the write already supplied a fresh cached result");
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const hold = (table, kind) => {
+  const gate = deferred();
+  table.before = async (asked) => { if (asked === kind) await gate.promise; };
+  return gate.resolve;
+};
+const refuse = (table, kind) => {
+  table.before = async (asked) => { if (asked === kind) throw new Error("connection terminated"); };
+};
+
+const names = (list) => list.map((item) => item.gameId);
+const search = (name, extra = {}) => addRecentSearch({ gameId: name, platform: "steam", nickname: name, ...extra });
+
+test("with a database the file is not touched", async () => {
+  const table = createTable();
+  await search("Neo");
+
+  assert.deepEqual(names(await getRecentSearches(10)), ["Neo"]);
+  assert.equal(table.rows[0].id, "steam:Neo");
+  await assert.rejects(fs.access(tmpFile), "file store must not be touched on the pg path");
 });
 
-test("post-write readers coalesce on a new SELECT even while the old SELECT finishes", async () => {
-  const started = deferred();
-  const oldSelect = deferred();
-  const newSelect = deferred();
-  const updated = { ...SELECT_ROW, id: "steam:Trinity", game_id: "Trinity", nickname: "Trinity" };
-  let reads = 0;
-  const pool = createFakePool(async (text, params) => {
-    if (!text.trimStart().startsWith("SELECT")) return { rows: [] };
-    reads += 1;
-    if (params[0] === 20) return { rows: [updated] };
-    if (reads === 1) {
-      started.resolve();
-      return oldSelect.promise;
-    }
-    return newSelect.promise;
-  });
-  __setRecentSearchesPool(pool);
-  const beforeWrite = getRecentSearches(10);
-  await started.promise;
-  await addRecentSearch({ gameId: "Trinity", platform: "steam" }, 20);
-  const afterWrite = getRecentSearches(10);
-  try {
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(reads, 3, "a new reader must not join the obsolete SELECT");
-    oldSelect.resolve({ rows: [SELECT_ROW] });
-    await beforeWrite;
-    const concurrent = getRecentSearches(10);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(reads, 3, "the obsolete SELECT must not delete the newer flight");
-    newSelect.resolve({ rows: [updated] });
-    assert.equal((await concurrent)[0].id, "steam:Trinity");
-    assert.equal((await afterWrite)[0].id, "steam:Trinity");
-  } finally {
-    oldSelect.resolve({ rows: [SELECT_ROW] });
-    newSelect.resolve({ rows: [updated] });
-    await Promise.all([beforeWrite, afterWrite]);
+test("without a database the list is kept in the file", async () => {
+  await search("Trinity");
+
+  const parsed = JSON.parse(await fs.readFile(tmpFile, "utf8"));
+  assert.equal(parsed[0].id, "steam:Trinity");
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity"]);
+
+  __setRecentSearchesFile(tmpFile); // as after a restart
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity"]);
+});
+
+test("a search costs one upsert and one trim, and the home page after it nothing", async () => {
+  const table = createTable([row("Neo", NOW)]);
+  await getRecentSearches(10);
+
+  await search("Trinity");
+
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity", "Neo"]);
+  assert.deepEqual([table.selects, table.upserts, table.trims], [1, 1, 1]);
+});
+
+test("both list lengths come from one read", async () => {
+  const table = createTable(Array.from({ length: 20 }, (_, i) => row(`P${i}`, NOW - i)));
+
+  const [ten, twenty, byDefault] = await Promise.all([getRecentSearches(10), getRecentSearches(20), getRecentSearches()]);
+
+  assert.equal(ten.length, 10);
+  assert.equal(twenty.length, 20);
+  assert.deepEqual(names(byDefault), names(ten));
+  assert.deepEqual(names(twenty).slice(0, 2), ["P0", "P1"]);
+  assert.equal(table.selects, 1);
+});
+
+test("the list never grows past twenty, here and in the table", async () => {
+  const table = createTable();
+  for (let i = 0; i < 25; i += 1) await search(`P${i}`);
+
+  assert.equal((await getRecentSearches(50)).length, 20);
+  assert.equal(table.rows.length, 20);
+});
+
+test("the same player again within ten minutes moves up without being written", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable();
+  const seen = { rankLabel: "Gold 2", rating: 2300 };
+  await search("Neo", seen);
+  t.mock.timers.tick(MINUTE);
+  await search("Trinity");
+  t.mock.timers.tick(8 * MINUTE);
+  await search("Neo", seen);
+
+  assert.deepEqual(names(await getRecentSearches(10)), ["Neo", "Trinity"]);
+  assert.deepEqual([table.upserts, table.trims], [2, 2], "Neo once and Trinity once");
+
+  t.mock.timers.tick(MINUTE);
+  await search("Neo", seen);
+  assert.equal(table.upserts, 3, "ten minutes after the last write it is written again");
+});
+
+test("a change a visitor could see is written at once", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable();
+  let seen = { nickname: "Neo", avatar: "https://a.example/1.jpg", rankIconUrl: "/gold-2.webp", rankLabel: "Gold 2", rating: 2300 };
+  await search("Neo", seen);
+
+  const changes = { nickname: "NEO", avatar: "https://a.example/2.jpg", rankIconUrl: "/gold-1.webp", rankLabel: "Gold 1", rating: 2301 };
+  for (const [index, [key, value]] of Object.entries(changes).entries()) {
+    t.mock.timers.tick(1000);
+    seen = { ...seen, [key]: value };
+    await search("Neo", seen);
+    assert.equal(table.upserts, index + 2, `a new ${key} was not written`);
   }
+  assert.equal(table.rows[0].rank_label, "Gold 1");
 });
 
-test("serves a repeat read from cache instead of querying Postgres again", async () => {
-  const pool = createSelectPool([SELECT_ROW]);
-  __setRecentSearchesPool(pool);
+test("a player who fell off the list is written again", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable();
+  await search("Neo");
+  for (let i = 0; i < 20; i += 1) {
+    t.mock.timers.tick(1000);
+    await search(`P${i}`);
+  }
+  assert.ok(!table.rows.some((r) => r.id === "steam:Neo"));
 
-  const first = await getRecentSearches(10);
-  const second = await getRecentSearches(10);
-
-  assert.equal(first[0].id, "steam:Neo");
-  assert.deepEqual(second, first);
-  assert.equal(countSelects(pool), 1, "second read must be served from cache");
+  t.mock.timers.tick(1000);
+  await search("Neo");
+  assert.ok(table.rows.some((r) => r.id === "steam:Neo"));
 });
 
-test("coalesces concurrent reads into a single Postgres query", async () => {
-  const pool = createSelectPool([SELECT_ROW]);
-  __setRecentSearchesPool(pool);
+test("after a restart the ten minutes still count from the last write", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const seen = { avatar: buildFallbackAvatarDataUri("Neo"), rankLabel: "Gold 2" };
+  const table = createTable([row("Neo", NOW - 5 * MINUTE, { rank_label: "Gold 2" })]);
+  await getRecentSearches(10);
 
-  const [a, b, c] = await Promise.all([
-    getRecentSearches(10),
-    getRecentSearches(10),
-    getRecentSearches(10),
+  await search("Neo", seen);
+  assert.equal(table.upserts, 0);
+
+  t.mock.timers.tick(5 * MINUTE);
+  await search("Neo", seen);
+  assert.equal(table.upserts, 1);
+});
+
+test("a failed write is made up for by the next search of that player", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable();
+  refuse(table, "upserts");
+  await search("Neo");
+  assert.deepEqual(table.rows, []);
+
+  table.before = async () => {};
+  t.mock.timers.tick(MINUTE);
+  await search("Neo");
+  assert.deepEqual(table.rows.map((r) => r.id), ["steam:Neo"]);
+});
+
+test("a search made while the first read is running is not lost", async () => {
+  const table = createTable([row("Neo", NOW)]);
+  const release = hold(table, "selects");
+  const early = getRecentSearches(10);
+  await settle();
+
+  await search("Trinity");
+  release();
+
+  assert.deepEqual(names(await early), ["Trinity", "Neo"]);
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity", "Neo"]);
+  assert.equal(table.selects, 1);
+});
+
+test("the table is read again only hours later, and nobody waits for that", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable([row("Neo", NOW)]);
+  await getRecentSearches(10);
+  // From the instance this one replaced, which was still answering for a while.
+  table.rows.push(row("Late", NOW + 1000));
+
+  t.mock.timers.tick(3 * HOUR);
+  await search("Trinity");
+  await getRecentSearches(10);
+  assert.equal(table.selects, 1);
+
+  t.mock.timers.tick(4 * HOUR);
+  const release = hold(table, "selects");
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity", "Neo"]);
+  assert.equal(table.selects, 2);
+  release();
+  await settle();
+  assert.deepEqual(names(await getRecentSearches(10)), ["Trinity", "Late", "Neo"]);
+  assert.equal(table.selects, 2);
+});
+
+test("an older row in the table does not undo a newer search", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const table = createTable([row("Neo", NOW - HOUR, { rank_label: "Gold 2" })]);
+  await getRecentSearches(10);
+  refuse(table, "upserts");
+  await search("Neo", { rankLabel: "Gold 1" });
+
+  t.mock.timers.tick(7 * HOUR);
+  await getRecentSearches(10);
+  await settle();
+  const list = await getRecentSearches(10);
+  assert.equal(table.selects, 2);
+  assert.deepEqual(list.map((item) => item.rankLabel), ["Gold 1"]);
+});
+
+test("rows that no link could open are dropped when the table is read", async () => {
+  createTable([
+    row("Neo", NOW),
+    row("Neo", NOW + 1, { id: "stadia,stadia:Neo", platform: "stadia,stadia" }),
+    row("Neo", NOW + 2, { id: "nintendo:Neo", platform: "nintendo" }),
+    row(RAW_ID, NOW + 3),
+    row("Trinity", NOW + 4, { id: "xbox:Trinity", platform: "xbox" }),
   ]);
 
-  assert.deepEqual(b, a);
-  assert.deepEqual(c, a);
-  assert.equal(countSelects(pool), 1, "concurrent reads must share one in-flight query");
+  assert.deepEqual((await getRecentSearches(10)).map((item) => item.id), ["xbox:Trinity", "steam:Neo"]);
 });
 
-test("re-reads a populated list once the cache duration expires", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
-  const pool = createSelectPool([SELECT_ROW]);
-  __setRecentSearchesPool(pool);
+test("a raw account id is never listed as a player", async () => {
+  const table = createTable();
+  await search(RAW_ID);
+  await search("Neo", { nickname: RAW_ID });
 
-  await getRecentSearches(10);
-  t.mock.timers.tick(31 * 1000);
-  await getRecentSearches(10);
-
-  assert.equal(countSelects(pool), 2, "cache must expire after its TTL");
+  const list = await getRecentSearches(10);
+  assert.deepEqual(list.map((item) => [item.gameId, item.nickname]), [["Neo", "Neo"]]);
+  assert.equal(table.upserts, 1);
 });
 
-test("expires a cached empty list quickly so a failed read cannot pin a blank widget", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
-  // Both stores swallow storage errors and return [], so an empty answer may
-  // really be a failure in disguise.
-  const pool = createSelectPool([]);
-  __setRecentSearchesPool(pool);
+test("a generated picture is not stored, and is back after a restart", async () => {
+  const generated = buildFallbackAvatarDataUri("Neo");
+  const table = createTable();
+  await search("Neo", { avatar: generated });
+  await search("Trinity", { avatar: "https://avatars.example/t.jpg" });
+  const stored = Object.fromEntries(table.rows.map((r) => [r.game_id, r.avatar]));
+  assert.deepEqual(stored, { Neo: null, Trinity: "https://avatars.example/t.jpg" });
 
-  await getRecentSearches(10);
-  t.mock.timers.tick(6 * 1000);
-  await getRecentSearches(10);
-
-  assert.equal(countSelects(pool), 2, "an empty result must not be held for the full TTL");
+  __setRecentSearchesPool(table); // as after a restart
+  const shown = Object.fromEntries((await getRecentSearches(10)).map((item) => [item.gameId, item.avatar]));
+  assert.deepEqual(shown, { Neo: generated, Trinity: "https://avatars.example/t.jpg" });
 });
 
-test("a write invalidates the cached list", async () => {
-  let rows = [SELECT_ROW];
-  const pool = createFakePool(async (text) => {
-    if (text.includes("SELECT")) return { rows };
-    if (text.includes("ON CONFLICT")) {
-      rows = [{ ...SELECT_ROW, id: "steam:Trinity", game_id: "Trinity", nickname: "Trinity" }];
-    }
-    return { rows: [] };
-  });
-  __setRecentSearchesPool(pool);
+test("flush waits for a write nobody else is waiting for", async () => {
+  const table = createTable();
+  const release = hold(table, "upserts");
+  search("Neo");
+  await settle();
 
-  const before = await getRecentSearches(10);
-  assert.equal(before[0].id, "steam:Neo");
+  let flushed = false;
+  const flushing = flushRecentSearches().then(() => { flushed = true; });
+  await settle();
+  assert.equal(flushed, false);
 
-  await addRecentSearch({ gameId: "Trinity", platform: "steam" });
-
-  const after = await getRecentSearches(10);
-  assert.equal(after[0].id, "steam:Trinity", "cached list must not survive a write");
+  release();
+  await flushing;
+  assert.equal(table.trims, 1);
 });

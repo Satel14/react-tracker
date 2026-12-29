@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { failureCode, failureBody } = require("./failure");
+const { failureCode, failureBody, sendFailure } = require("./failure");
 
 const error = (details) => Object.assign(new Error("text"), details);
 
@@ -23,4 +23,15 @@ test("every kind of failure has a word of its own", () => {
 test("the envelope keeps HTTP 200 inside and always has a message", () => {
   assert.deepEqual(failureBody(error({ status: 404 })), { status: 200, message: "text", code: "not_found" });
   assert.equal(typeof failureBody(null).message, "string");
+  assert.doesNotMatch(failureBody(new TypeError("x is not iterable")).message, /iterable/, "our own bugs are not explained to a visitor");
+});
+
+test("only a passing shortage changes the HTTP status", () => {
+  const answer = (details) => {
+    const sent = {};
+    sendFailure({ status(code) { sent.http = code; return this; }, json(body) { sent.body = body; } }, error(details));
+    return sent;
+  };
+  assert.deepEqual(answer({ status: 404 }), { http: 200, body: { status: 200, message: "text", code: "not_found" } });
+  assert.deepEqual(answer({ status: 503, busy: true }), { http: 503, body: { status: 503, message: "text", code: "busy" } });
 });

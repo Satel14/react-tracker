@@ -5,6 +5,7 @@ const {
   leaderboardCache,
   LEADERBOARD_CACHE_DURATION,
   setRateLimited,
+  isRateLimited,
 } = require("./playerRank/state");
 
 const PUBG_API_KEY = process.env.PUBG_API_KEY;
@@ -12,6 +13,7 @@ const PUBG_API_KEY = process.env.PUBG_API_KEY;
 const { doRequest } = createPubgApiClient({
   apiKey: PUBG_API_KEY,
   onRateLimit: setRateLimited,
+  isPaused: isRateLimited,
 });
 
 const { getLeaderboard, getSeasons } = createLeaderboardService({

@@ -14,6 +14,7 @@ module.exports = (app) => {
   router.get(
     "/api/seasons/:platform",
     leaderboardLimiter,
+    LeaderboardController.validate("getSeasons"),
     LeaderboardController.getSeasons
   );
 };

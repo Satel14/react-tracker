@@ -25,6 +25,8 @@ function createCorsOptions(rawValue) {
   }
 
   return {
+    // Chrome's ceiling. Without it a browser asks again before almost every POST.
+    maxAge: 2 * 60 * 60,
     origin(origin, callback) {
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);

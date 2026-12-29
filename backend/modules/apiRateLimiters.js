@@ -8,7 +8,7 @@ const createApiLimiter = ({ limit, windowMs = 60 * 1000 }) =>
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: clientKey,
-    message: { status: 429, message: "Too many requests, please try again in a minute." },
+    message: { status: 429, message: "Rate limit reached. Please try again in a minute.", code: "rate_limited" },
   });
 
 // Requests a minute from one visitor. What a visitor may cost PUBG is capped
