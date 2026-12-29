@@ -40,7 +40,7 @@
         "playerPage": {
           "heading": "What a player page shows",
           "p1": "The season view carries K/D, win rate, average damage, longest kill, headshot percentage, top 10 finishes and time played, split by game mode. Beside it sits the ranked picture: current RP, the tier that RP puts the player in, and where that stands against everyone else on the ladder.",
-          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival and weapon mastery and the clan load beside all of it."
+          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival mastery, weapon mastery and the clan load beside all of it."
         },
         "ranked": {
           "heading": "Ranked, RP and where you stand",
