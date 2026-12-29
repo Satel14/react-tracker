@@ -16,6 +16,14 @@ describe("content that fades in", () => {
     expect(reduced).toMatch(/animation-delay:\s*0s !important/);
   });
 
+  // An animation that stays in effect after its end keeps the text in a layer of
+  // its own, where Chrome on Windows draws it less sharp.
+  it("lets go of the content when it is over", () => {
+    const [, block] = /^\.fade-in \{([\s\S]*?)^\}/m.exec(scss);
+    expect(block).toMatch(/animation:[^;]*\bfadeIn\b[^;]*\bbackwards;/);
+    expect(block).not.toMatch(/\b(both|forwards)\b/);
+  });
+
   it("is used, and defined once", () => {
     expect(scss.match(/^\.fade-in \{/gm)).toHaveLength(1);
     expect(sources.filter((file) => /fade-in/.test(read(file))).length).toBeGreaterThan(2);
