@@ -448,11 +448,12 @@
     "overlay": {
       "loading": "Loading...",
       "errorNoPlayer": "Player not found",
-      "errorGeneric": "Failed to load overlay",
+      "errorGeneric": "No stats right now. Trying again soon.",
       "statKd": "K/D",
       "statWin": "Win %",
       "statAvgDmg": "Avg DMG",
       "statMatches": "Matches",
+      "scope": "Normal matches, all seasons",
       "lastMatches": "Last:",
       "copyButton": "Get OBS overlay",
       "copyTitle": "Overlay URL copied",

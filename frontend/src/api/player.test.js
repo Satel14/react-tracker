@@ -223,6 +223,16 @@ describe("requests that raise no toast", () => {
     expect(get).toHaveBeenCalledWith(path, false);
   });
 
+  it("the overlay's lookup, which is not somebody's search either", async () => {
+    post.mockResolvedValue({ data: null });
+    await getPlayerData("steam", "Neo", null, { notify: false, source: "overlay" });
+    expect(post).toHaveBeenCalledWith(
+      "/player/rank",
+      { platform: "steam", gameId: "Neo", seasonId: null, source: "overlay" },
+      false
+    );
+  });
+
   it("a Steam link", async () => {
     post.mockResolvedValue({ data: null });
     await getPlayerSteamName("https://steamcommunity.com/id/Neo");

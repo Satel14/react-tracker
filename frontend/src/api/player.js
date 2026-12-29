@@ -55,19 +55,21 @@ export const getPlayerSteamName = (text) =>
     false
   );
 
-export const getPlayerData = async (platform, gameId, seasonId = null) => {
+// `notify` is off for a request whose failure the page shows itself or keeps
+// quiet about. `source` marks a lookup nobody typed in: "overlay" or "refresh".
+export const getPlayerData = async (platform, gameId, seasonId = null, { notify = true, source } = {}) => {
   // Only the page's first lookup can match: the inline script asks for the
   // current season, and by the time anything requests a past one the preload is
   // long consumed.
   const preloaded = seasonId ? null : takeRankPreload(rankPreloadKey(platform, gameId));
 
-  const body = { platform, gameId, seasonId };
+  const body = { platform, gameId, seasonId, ...(source ? { source } : {}) };
 
   if (preloaded) {
     const result = await preloaded;
 
     if (!result?.preloadFailed && result) {
-      return adoptResponse(result, true);
+      return adoptResponse(result, notify);
     }
 
     if (result?.preloadFailed) {
@@ -81,12 +83,12 @@ export const getPlayerData = async (platform, gameId, seasonId = null) => {
 
       if (remainingMs <= 0) throw requestTimeoutError();
 
-      return post("/player/rank", body, true, { timeoutMs: remainingMs });
+      return post("/player/rank", body, notify, { timeoutMs: remainingMs });
     }
     // Anything unrecognisable: fall through to an ordinary request.
   }
 
-  return post("/player/rank", body, true);
+  return post("/player/rank", body, notify);
 };
 
 export const getPlayerReports = (accountId, playerName) =>
