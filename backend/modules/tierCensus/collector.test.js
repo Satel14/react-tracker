@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { collect, collectNext, sampleWindowStart } = require("./collector");
+const { collect, collectNext } = require("./collector");
 
 const SEASON = "division.bro.official.pc-2018-42";
 const account = (i) => `account.${String(i).padStart(32, "0")}`;
@@ -80,6 +80,7 @@ const run = (api, over = {}) =>
     shard: "steam",
     seasonId: SEASON,
     apiKey: "k",
+    day: "2026-08-30",
     fetch: api.fetch,
     sleep: async () => {},
     now: () => 0,
@@ -227,6 +228,7 @@ test("waits a full fallback window before retrying a 429 without a reset header"
     shard: "steam",
     seasonId: SEASON,
     apiKey: "k",
+    day: "2026-08-30",
     now: () => at,
     sleep: async (ms) => { slept.push(ms); at += ms; },
     fetch: async () => {
@@ -346,33 +348,44 @@ test("reports progress as it goes so a stuck run is visible", async () => {
 
 const at = (iso) => Date.parse(iso);
 
-test("the window is a fixed calendar day, not an offset from now", () => {
-  assert.equal(sampleWindowStart(at("2026-09-01T05:04:00Z")), "2026-08-30T12:00:00Z");
+// What a run that fires at this moment asks PUBG for, oldest first: a sample
+// that will not load sends it on through every day in reach.
+const windowsAsked = async (fired) => {
+  const api = fakeApi({ fail: (url) => (url.includes("/samples") ? { status: 404, headers: new Map() } : null) });
+  await collectNext({ shard: "steam", seasonId: SEASON, apiKey: "k", fetch: api.fetch, sleep: async () => {}, now: () => at(fired) });
+  return api.asked.map((url) => decodeURIComponent(url).match(/\[createdAt-start\]=(.+)$/)[1]);
+};
+
+test("the windows are fixed calendar days, not offsets from now", async () => {
+  assert.deepEqual(await windowsAsked("2026-09-01T05:04:00Z"), [
+    "2026-08-28T12:00:00Z", "2026-08-29T12:00:00Z", "2026-08-30T12:00:00Z",
+  ]);
 });
 
-test("the hour the run fires does not move the window", () => {
-  const early = sampleWindowStart(at("2026-09-01T00:10:00Z"));
-  const late = sampleWindowStart(at("2026-09-01T05:04:00Z"));
-  const latest = sampleWindowStart(at("2026-09-01T23:50:00Z"));
+test("the hour the run fires does not move the windows", async () => {
+  const early = await windowsAsked("2026-09-01T00:10:00Z");
+  const late = await windowsAsked("2026-09-01T05:04:00Z");
+  const latest = await windowsAsked("2026-09-01T23:50:00Z");
 
-  assert.equal(early, late, "a run delayed by five hours must ask for the same day");
-  assert.equal(late, latest, "even a run delayed most of a day must ask for the same day");
+  assert.deepEqual(early, late, "a run delayed by five hours must ask for the same days");
+  assert.deepEqual(late, latest, "even a run delayed most of a day must ask for the same days");
 });
 
-test("the window never sits inside PUBG's 24-hour cutoff", () => {
+test("no window sits inside PUBG's 24-hour cutoff", async () => {
   // Asking for anything under a day old answers HTTP 400. The earliest a run
   // can fire is midnight, and that is the case with the least margin.
   for (const hour of ["00:00:00", "06:00:00", "12:00:00", "23:59:59"]) {
-    const fired = at(`2026-09-01T${hour}Z`);
-    const hoursBack = (fired - Date.parse(sampleWindowStart(fired))) / 3600e3;
+    const fired = `2026-09-01T${hour}Z`;
+    const newest = (await windowsAsked(fired)).pop();
+    const hoursBack = (at(fired) - at(newest)) / 3600e3;
     assert.ok(hoursBack >= 36, `fired at ${hour}, window only ${hoursBack}h back`);
     assert.ok(hoursBack <= 60, `fired at ${hour}, window ${hoursBack}h back is needlessly stale`);
   }
 });
 
-test("the window steps back across a month boundary", () => {
-  assert.equal(sampleWindowStart(at("2026-09-01T12:00:00Z")), "2026-08-30T12:00:00Z");
-  assert.equal(sampleWindowStart(at("2026-03-01T12:00:00Z")), "2026-02-27T12:00:00Z");
+test("the windows step back across a month boundary", async () => {
+  assert.equal((await windowsAsked("2026-09-01T12:00:00Z")).pop(), "2026-08-30T12:00:00Z");
+  assert.equal((await windowsAsked("2026-03-01T12:00:00Z")).pop(), "2026-02-27T12:00:00Z");
 });
 
 
@@ -707,6 +720,18 @@ test("a day PUBG will not serve does not hold up the ones behind it", async () =
 
   assert.equal(result.windowDate, D3);
   assert.equal(result.stored, 15);
+});
+
+test("a run PUBG gave no sample at all says which day it last asked for", async () => {
+  const api = fakeApi({
+    servesAskedDay: true,
+    fail: (url) => (url.includes("/samples") ? { status: 503, headers: new Map() } : null),
+  });
+  const result = await runNext(api);
+
+  assert.equal(result.windowDate, null);
+  assert.equal(result.skipReason, `PUBG did not serve the sample of ${D2}`);
+  assert.equal(result.skipped, false);
 });
 
 test("a ledger that cannot be read opens every day, and one that cannot be written stops nothing", async () => {

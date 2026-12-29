@@ -91,10 +91,8 @@ const tryCall = async (what) => {
 // PUBG buckets its sample by calendar day and answers 400 for a filter under a
 // day old, so the window is a DATE at midday, not an offset from now. Buckets
 // four days old are still served.
-const daysBack = (at, days) => new Date(at - days * 24 * 3600 * 1000).toISOString().slice(0, 10);
-const windowStart = (day) => `${day}T12:00:00Z`;
-const sampleWindowStart = (at) => windowStart(daysBack(at, 2));
-const daysInReach = (at) => [4, 3, 2].map((days) => daysBack(at, days));
+const daysInReach = (at) =>
+  [4, 3, 2].map((days) => new Date(at - days * 24 * 3600 * 1000).toISOString().slice(0, 10));
 
 // The share of a day's lobbies, or of its matches, that may be missing from a
 // day we call finished. PUBG always drops a few calls, and holding out for the
@@ -199,11 +197,10 @@ const collect = async ({
   const body = async (response) => tryCall(() => response.json());
 
   // 1. The sample: one metered call for ~1100 match ids.
-  const sampleUrl =
-    `${BASE}/${shard}/samples?filter[createdAt-start]=${encodeURIComponent(day ? windowStart(day) : sampleWindowStart(now()))}`;
+  const sampleUrl = `${BASE}/${shard}/samples?filter[createdAt-start]=${encodeURIComponent(`${day}T12:00:00Z`)}`;
   const sampleResponse = await metered(sampleUrl);
   const sample = sampleResponse?.status === 200 ? await body(sampleResponse) : null;
-  if (!sample) return outcome({ matchesFailed: 1 });
+  if (!sample) return outcome({ matchesFailed: 1, skipReason: `PUBG did not serve the sample of ${day}` });
   windowDate = (sample?.data?.attributes?.createdAt ?? "").slice(0, 10) || null;
 
   // Everything below stores under, and reads out of, the season of the day PUBG
@@ -387,4 +384,4 @@ const collectNext = async ({ closedDays, closeDay, now = Date.now, deadlineMs = 
   return { ...result, calls };
 };
 
-module.exports = { collect, collectNext, sampleWindowStart, RANKED_MATCH_TYPE, FLUSH_EVERY };
+module.exports = { collect, collectNext, RANKED_MATCH_TYPE, FLUSH_EVERY };

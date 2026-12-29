@@ -179,6 +179,12 @@ describe("the nightly job judges what the run reported", { skip }, () => {
     assert.match(run.log, /::error::the run stored no rows/);
   });
 
+  test("a run without a sample is a failure that names the day", () => {
+    const run = judge(result({ windowDate: null, stored: 0, finished: false, skipReason: "PUBG did not serve the sample of 2026-12-25" }));
+    assert.equal(run.code, 1);
+    assert.match(run.log, /::error::.*PUBG did not serve the sample of 2026-12-25/);
+  });
+
   // The last lobby of a resumed day may hold only players already stored.
   test("a finished day that added no row is not a failure", () => {
     assert.equal(judge(result({ stored: 0 })).code, 0);

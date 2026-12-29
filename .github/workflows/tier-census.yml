@@ -121,7 +121,7 @@ jobs:
           finished=$(field finished)
 
           if [ -z "$window" ]; then
-            echo "::error::the census finished without reporting a window"
+            echo "::error::the census finished without a sample. $(field skipReason)"
             exit 1
           fi
 
