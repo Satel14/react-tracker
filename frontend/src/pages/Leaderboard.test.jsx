@@ -268,6 +268,10 @@ describe("a board that did not load", () => {
     await act(async () => again.resolve({ status: 200, message: "Rate Limit Reached", code: "rate_limited" }));
     expect(screen.getByRole("alert")).toHaveTextContent("pages.leaderboards.notUpdated");
     expect(screen.getByText("Alpha")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "pages.leaderboards.refresh" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
   });
 
   test("a failed switch of region does not leave the old region's rows", async () => {
@@ -414,6 +418,7 @@ test("follows season changes in the URL and returns to the current season", asyn
   fireEvent.click(screen.getByRole("link", { name: "Open current season" }));
   await screen.findByText("Current season row");
   expect(getLeaderboard).toHaveBeenLastCalledWith("pc-eu", "squad-fpp", null);
+  expect(getSeasons).toHaveBeenCalledTimes(1);
 });
 
 test("filters rows by the debounced player search box", async () => {
@@ -486,6 +491,30 @@ test("players found through separate searches can be compared", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: /pages.leaderboards.compare/ }));
   expect(decodeURIComponent(navigate.mock.calls[0][0])).toBe("/compare?p1=steam:Alpha&p2=steam:Bravo");
+});
+
+test.each([
+  ["region", "?platform=pc-kakao"],
+  ["mode", "?mode=solo"],
+  ["season", "?season=s-old"],
+])("another %s starts with nobody picked, also when it has the same players", async (_what, search) => {
+  render(
+    <MemoryRouter initialEntries={["/leaderboards"]}>
+      <Link to={`/leaderboards${search}`}>Other board</Link>
+      <Leaderboard t={t} />
+    </MemoryRouter>,
+  );
+  await screen.findByText("Alpha");
+  screen.getAllByRole("checkbox").forEach((box) => fireEvent.click(box));
+  const compare = { name: /pages.leaderboards.compare/ };
+  expect(screen.getByRole("button", compare)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("link", { name: "Other board" }));
+  expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", compare)).not.toBeInTheDocument();
+  await screen.findByText("Alpha");
+  expect(screen.queryByRole("button", compare)).not.toBeInTheDocument();
+  screen.getAllByRole("checkbox").forEach((box) => expect(box).not.toBeChecked());
 });
 
 test("a picked player who is gone after a refresh gives the place back", async () => {
@@ -566,6 +595,7 @@ test("re-links rows when the region dropdown switches to KAKAO", async () => {
   await waitFor(async () => {
     expect(await screen.findByRole("link", { name: "Alpha" })).toHaveAttribute("href", "/player/kakao/Alpha");
   });
+  expect(getSeasons.mock.calls).toEqual([["pc-eu"], ["pc-kakao"]]);
 });
 
 // The render before any effect runs -- which is the frame the browser paints.

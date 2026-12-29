@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
+import { toggleFavorite } from "../cookie/store";
 import FavoritesList from "./FavoritesList";
 
 const ACCOUNT_ID = "account.fa405e76bea343a59dc8bc4d3cece7a6";
@@ -109,6 +110,28 @@ test("one damaged entry does not take the list down, not even after a removal", 
   fireEvent.click(screen.getByText("Delete player"));
   await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "delete" })[0]));
   expect(screen.queryAllByText(/^(Alpha|Bravo)$/)).toHaveLength(1);
+});
+
+test("a list with players in it is never announced as empty, not even at first", async () => {
+  save({ alpha: favorite("alpha", "Alpha") });
+  const { container } = renderList();
+  expect(container).toBeEmptyDOMElement();
+  expect(await screen.findByText("Alpha")).toBeInTheDocument();
+});
+
+test("the player saved last comes first", async () => {
+  const clock = vi.spyOn(Date, "now");
+  try {
+    for (const [index, name] of ["Alpha", "Bravo", "Charlie"].entries()) {
+      clock.mockReturnValue(1000 + index);
+      await toggleFavorite({ gameId: name, nickname: name, platform: "steam" });
+    }
+  } finally {
+    clock.mockRestore();
+  }
+  renderList();
+  expect((await screen.findAllByText(/^(Alpha|Bravo|Charlie)$/)).map((name) => name.textContent))
+    .toEqual(["Charlie", "Bravo", "Alpha"]);
 });
 
 test("a favourite whose name was never known does not show its id", async () => {

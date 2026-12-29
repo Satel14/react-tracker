@@ -182,6 +182,32 @@ test("a request that broke off is a connection problem, with a way to repeat it"
   expect(await screen.findByText("A")).toBeInTheDocument();
 });
 
+const refused = (details) => () => Promise.reject(Object.assign(new Error("boom"), details));
+
+test.each([
+  ["the code of an answer", () => Promise.resolve({ status: 200, message: "boom", code: "unavailable" }), "unavailable"],
+  ["the code of a refused request", refused({ status: 503, payload: { code: "busy" } }), "busy"],
+  ["the status of a refused request", refused({ status: 422, payload: null }), "not_found"],
+])("a failed column goes by %s, and wants no toast on top", async (_what, answer, code) => {
+  getPlayerData.mockImplementation(answer);
+  renderCompare("?p1=steam:A");
+  expect(await screen.findByText(en.pages.playerError[code].title)).toBeInTheDocument();
+  expect(getPlayerData.mock.calls).toEqual([["steam", "A", null, { notify: false }]]);
+});
+
+test("removing a column while the names are looked up asks for each of the others once", async () => {
+  const answers = [];
+  resolvePlayers.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+  getPlayerData.mockReturnValue(new Promise(() => {}));
+  const { container } = renderCompare("?p1=steam:A&p2=steam:B&p3=steam:C");
+  await flush();
+  expect(getPlayerData).not.toHaveBeenCalled();
+
+  fireEvent.click(within(columns(container)[0]).getByRole("button", { name: en.pages.compare.remove }));
+  await act(async () => answers.forEach((resolve) => resolve({ status: 200, data: { resolved: [], missing: [] } })));
+  expect(getPlayerData.mock.calls.map(([, id]) => id)).toEqual(["B", "C"]);
+});
+
 test("removing a column does not ask again for the ones still loading, and late answers find their column", async () => {
   const answers = {};
   getPlayerData.mockImplementation((_platform, id) => new Promise((resolve) => { answers[id] = resolve; }));
