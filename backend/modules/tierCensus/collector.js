@@ -112,6 +112,8 @@ const collect = async ({
   fetch: doFetch,
   sleep,
   now = Date.now,
+  // Both belong to the whole run, which may have spent time on an earlier day.
+  startedAt = now(),
   deadlineMs = 90 * 60_000,
   perMatch,
   day,
@@ -120,7 +122,6 @@ const collect = async ({
   lobbiesHeld,
 }) => {
   const pacer = createPacer({ now });
-  const startedAt = now();
   const headers = { Authorization: `Bearer ${apiKey}`, Accept: "application/vnd.api+json" };
 
   let windowDate = null;
@@ -254,24 +255,26 @@ const collect = async ({
       console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
     }
   }
-  let planned = ranked.length;
+  // The lobbies there is time for, a tenth of the pace held back.
+  const lobbiesIn = (ms) => Math.max(1, Math.floor((pacer.callsWithin(ms) * 0.9) / (perMatch || PER_MATCH)));
+  // What makes the day finished: all its lobbies, or as many as a whole run can
+  // read. Not what fits into the time left, or a run that lost its time on slow
+  // answers would call the day finished after a handful.
+  const needed = Math.min(ranked.length, lobbiesIn(deadlineMs));
   const lobbiesRead = () => ranked.filter(({ id }) => held.has(id)).length;
   const isFinished = () =>
     !aborted &&
     ranked.length > 0 &&
     matchesFailed <= matchesSeen * MAX_MISSING &&
-    lobbiesRead() >= planned * (1 - MAX_MISSING);
+    lobbiesRead() >= needed * (1 - MAX_MISSING);
 
   if (isFinished()) return outcome({ lobbies: lobbiesRead(), skipped: true, finished: true });
 
   // More lobbies than the time left can hold: read a random part of them. Whole
   // lobbies left out at random do not bend the shares.
   let unread = ranked.filter(({ id }) => !held.has(id));
-  const room = Math.max(1, Math.floor((pacer.callsWithin(msLeft()) * 0.9) / (perMatch || PER_MATCH)));
-  if (unread.length > room) {
-    planned -= unread.length - room;
-    unread = pickParticipants(unread, Math.random, room);
-  }
+  const room = lobbiesIn(msLeft());
+  if (unread.length > room) unread = pickParticipants(unread, Math.random, room);
 
   // 4. Read a tier for each drawn player. Metered, one call each.
   const queue = unread.flatMap((match) =>
@@ -371,7 +374,7 @@ const collectNext = async ({ closedDays, closeDay, now = Date.now, deadlineMs = 
     rateLimited: 0, skipped: true, skipReason: "nothing in reach is left to collect",
   };
   for (const day of open) {
-    result = await collect({ ...options, now, day, deadlineMs: deadlineMs - (now() - startedAt) });
+    result = await collect({ ...options, now, day, startedAt, deadlineMs });
     calls += result.calls;
     if ((result.finished || result.refused) && closeDay) {
       const { windowDate, seasonId, lobbies, refused } = result;

@@ -553,6 +553,28 @@ test("a day with more lobbies than the time allows is read in part, not given up
   assert.ok(last >= 264, "took the head of the list instead of a random part");
 });
 
+// What a day needs is measured by a whole run. A run that lost its time on slow
+// match reads used to settle for the little that still fitted in, and no later
+// run looked at that day again.
+test("a run short of time leaves the day open", async () => {
+  let clock = 0;
+  const api = fakeApi({ matchTypes: competitive(126) });
+  const result = await run(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    fetch: async (url) => {
+      if (url.includes("/matches/")) clock += 30_000;
+      return api.fetch(url);
+    },
+    deadlineMs: 80 * 60_000,
+    onObservations: keepAll,
+  });
+
+  assert.equal(result.lobbies, 56, "what the 17 minutes left could hold");
+  assert.equal(result.aborted, false);
+  assert.equal(result.finished, false);
+});
+
 // --- a sample that does not fit its season ---
 //
 // The season of a sample day comes from a date typed by hand. When that date was
@@ -806,6 +828,27 @@ test("the time spent checking earlier days comes off the run's deadline", async 
 
   assert.equal(result.windowDate, D3);
   assert.equal(result.aborted, true, "the second day was given a fresh deadline");
+});
+
+test("what an earlier day left of the run is not what the next one needs", async () => {
+  let clock = RUN_AT;
+  const api = fakeApi({ matchTypes: competitive(126), servesAskedDay: true });
+  const closed = [];
+  const result = await runNext(api, {
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    deadlineMs: 80 * 60_000,
+    lobbiesHeld: async (day) => {
+      if (day !== D4) return [];
+      clock += 70 * 60_000;
+      return api.ids;
+    },
+    closeDay: async (day) => closed.push(day.windowDate),
+  });
+
+  assert.equal(result.windowDate, D3);
+  assert.ok(result.lobbies > 0 && result.lobbies < 40, `${result.lobbies} lobbies in ten minutes`);
+  assert.deepEqual(closed, [D4]);
 });
 
 // --- which season the sample day is measured against ---
