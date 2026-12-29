@@ -64,6 +64,11 @@ before(async () => {
           { type: "asset", id: "a", attributes: { URL: `${addressOf(upstream)}/telemetry/${id}` } }],
       }));
     }
+    if (req.headers.range) {
+      calls.push(`head ${id}`);
+      res.writeHead(206);
+      return res.end(JSON.stringify(played()).slice(0, 1000));
+    }
     calls.push(`telemetry ${id}`);
     await hold;
     if (id === REFUSED) { res.writeHead(503); return res.end(); }
@@ -127,12 +132,12 @@ test("the tabs of one match cost one download, another viewer's replay none", as
   assert.deepEqual(bobs.body.data.loadout.weapons.map((w) => w.name), ["AKM"], "a player's own events are read for that player");
 });
 
-test("the scoreboard needs no telemetry", async () => {
+test("the scoreboard does not wait for the telemetry", async () => {
   const id = fresh();
   const { body, cache } = await get(`/api/match/${id}/scoreboard?accountId=account.bob`);
   assert.equal(cache, "public, max-age=86400");
-  assert.deepEqual([body.data.focalTeamId, body.data.scoreboard.totalPlayers], [2, 3]);
-  assert.deepEqual(calls, [`record ${id}`]);
+  assert.deepEqual([body.data.focalTeamId, body.data.scoreboard.totalPlayers, body.data.region], [2, 3, "eu"]);
+  assert.deepEqual(calls, [`record ${id}`, `head ${id}`]);
 });
 
 test("a failure is named, never kept by the browser, and logged only when it is news", async (t) => {

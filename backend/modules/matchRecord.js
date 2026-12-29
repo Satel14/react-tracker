@@ -1,6 +1,7 @@
 const { BoundedMap } = require("./boundedMap");
 const { getMapMeta } = require("./mapMeta");
-const { shardForMatch, fetchPubgJson, findTelemetryUrl } = require("./pubgTelemetry");
+const { shardForMatch, fetchPubgJson, fetchTelemetryHead, findTelemetryUrl } = require("./pubgTelemetry");
+const { readRegionFromTelemetryHead } = require("./matchContext");
 const { setRateLimited, matchRegionCache } = require("./playerRank/state");
 const { isFocalActor } = require("./telemetryUtils");
 
@@ -138,13 +139,22 @@ function matchHeader({ matchId, attributes, teams }, focal) {
   };
 }
 
+// Only the telemetry names the region, in its first lines. The match cards have
+// usually read it before.
+async function regionOf(record) {
+  record.region ||= matchRegionCache.get(record.matchId);
+  if (!record.region && record.telemetryUrl) {
+    record.region = readRegionFromTelemetryHead(await fetchTelemetryHead(record.telemetryUrl));
+  }
+  return record.region || null;
+}
+
 async function getMatchScoreboard({ shard, matchId, accountId = null, playerName = null }) {
   const record = await getMatchRecord({ shard, matchId });
   if (!record.teams.length) throw new Error("The match record holds no teams");
   return {
     ...matchHeader(record, playerIn(record, { accountId, playerName })),
-    // Only telemetry knows the region; the match cards have read it before.
-    region: matchRegionCache.get(matchId) ?? null,
+    region: await regionOf(record),
   };
 }
 

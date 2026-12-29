@@ -21,13 +21,17 @@ const answer = (id) => ({
     participant("p3", "ai.7", "Botty", 0),
     team(4, 2, ["p1", "p3"]),
     team(9, 1, ["p2"]),
-    { type: "asset", id: "a1", attributes: { URL: "https://telemetry.example/t.json" } },
+    { type: "asset", id: "a1", attributes: { URL: TELEMETRY } },
   ],
 });
+
+const TELEMETRY = "https://telemetry.example/t.json";
+const firstLines = `[{"MatchId":"match.bro.official.pc-2018-44.steam.squad-fpp.na.2026.12.20.18.x","_T":"LogMatchDefinition"},{"acc`;
 
 const realFetch = globalThis.fetch;
 let asked;
 let reply;
+let head;
 let n = 0;
 let matchId;
 beforeEach(() => {
@@ -35,19 +39,23 @@ beforeEach(() => {
   matchId = `match-${n}`;
   asked = [];
   reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
-  globalThis.fetch = async (url) => {
+  head = () => new Response(firstLines, { status: 206 });
+  globalThis.fetch = async (url, options) => {
     asked.push(String(url));
-    return reply(url);
+    return String(url) === TELEMETRY ? head(options) : reply(url);
   };
 });
 afterEach(() => { globalThis.fetch = realFetch; });
 
-test("the scoreboard comes from the match record alone", async () => {
+test("the scoreboard comes from the match record, the region from the first lines of the telemetry", async () => {
+  let range;
+  head = ({ headers }) => { range = headers.Range; return new Response(firstLines, { status: 206 }); };
   const board = await getMatchScoreboard({ shard: "steam", matchId, accountId: "account.alice" });
-  assert.deepEqual(asked, [`https://api.pubg.com/shards/steam/matches/${matchId}`]);
+  assert.deepEqual(asked, [`https://api.pubg.com/shards/steam/matches/${matchId}`, TELEMETRY]);
+  assert.equal(range, "bytes=0-16383");
   assert.deepEqual({ ...board, scoreboard: null }, {
     matchId, rawMapName: "Baltic_Main", mapName: "Erangel", mapMax: 8160, duration: 1800,
-    createdAt: "2026-12-20T18:00:00Z", region: null, focalAccountId: "account.alice", focalTeamId: 4, scoreboard: null,
+    createdAt: "2026-12-20T18:00:00Z", region: "na", focalAccountId: "account.alice", focalTeamId: 4, scoreboard: null,
   });
   assert.deepEqual(board.scoreboard.teams.map((t) => [t.rank, t.isFocalTeam]), [[1, false], [2, true]]);
   assert.deepEqual(board.scoreboard.teams[1].players.map((p) => [p.name, p.isFocal]), [["Alice", true], ["Botty", false]]);
@@ -57,7 +65,7 @@ test("the scoreboard comes from the match record alone", async () => {
 test("two viewers of one match share the record but not the highlight", async () => {
   const alice = await getMatchScoreboard({ shard: "steam", matchId, accountId: "account.alice" });
   const bob = await getMatchScoreboard({ shard: "steam", matchId, playerName: "bOB" });
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, 2, "one record, one look at the region");
   assert.equal(bob.focalAccountId, "account.bob");
   assert.equal(alice.scoreboard.teams[1].isFocalTeam, true);
   assert.equal(bob.scoreboard.teams[1].isFocalTeam, false);
@@ -116,9 +124,17 @@ test("a bad shard or no match id is refused before any call", async () => {
   assert.equal(asked.length, 0);
 });
 
-test("a region already known from the match cards is passed on", async () => {
+test("a region known from the match cards is not read again, an unreadable one is no failure", async () => {
   matchRegionCache.set(matchId, "eu");
   assert.equal((await getMatchScoreboard({ shard: "steam", matchId })).region, "eu");
+  assert.equal(asked.length, 1);
+
+  head = () => new Response("no", { status: 503 });
+  const other = { shard: "steam", matchId: `${matchId}-b` };
+  const board = await getMatchScoreboard(other);
+  assert.deepEqual([board.region, board.scoreboard.totalTeams], [null, 2]);
+  head = () => new Response(firstLines, { status: 206 });
+  assert.equal((await getMatchScoreboard(other)).region, "na", "and is tried again");
 });
 
 test("the player asked for is found by id, by name only without one", async () => {
