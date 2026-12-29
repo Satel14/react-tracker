@@ -1,5 +1,5 @@
 import { describe, it, test, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, Link, MemoryRouter, useLocation } from "react-router-dom";
 import SetLanguage from "./SetLanguage";
 import { applyLanguage, loadDictionary } from "./dictionary";
@@ -60,6 +60,21 @@ describe("the language switch", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("marks the chosen language in the list", async () => {
+    const marked = () => screen.getAllByRole("menuitem")
+      .filter((item) => item.matches(".ant-dropdown-menu-item-selected[aria-current=true]"))
+      .map((item) => item.textContent);
+    localStorage.setItem("lang", "ua");
+    open("/help");
+    fireEvent.click(screen.getByRole("button"));
+    await screen.findAllByRole("menuitem");
+    expect(marked()).toEqual(["UA"]);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "EN" }));
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(marked()).toEqual(["EN"]));
   });
 
   it("moves to the twin of a page that has one, and remembers the choice", async () => {

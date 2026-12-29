@@ -31,22 +31,22 @@ const SetLanguage = ({ t }) => {
 
   const items = [
     {
-      key: "eng",
+      key: "en",
       label: "EN",
-      className: currentLang === "en" ? "dropdown-lang-active" : "",
+      "aria-current": currentLang === "en",
       onClick: handleSetLanguage("en"),
     },
     {
       key: "ua",
       label: "UA",
-      className: currentLang === "ua" ? "dropdown-lang-active" : "",
+      "aria-current": currentLang === "ua",
       onClick: handleSetLanguage("ua"),
     },
   ];
 
   return (
     <Dropdown
-      menu={{ items }}
+      menu={{ items, selectedKeys: [currentLang] }}
       className="dropdown-lang"
       trigger={["click"]}
       autoFocus

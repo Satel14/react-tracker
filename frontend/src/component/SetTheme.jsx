@@ -31,13 +31,13 @@ const SetTheme = ({ t }) => {
   const items = Object.keys(themes).map((key) => ({
     key,
     label: <div className="theme-swatch" style={{ background: themes[key] }}>{t(`menu.themes.${key}`)}</div>,
-    className: currentTheme === key ? "dropdown-theme-active" : "",
+    "aria-current": currentTheme === key,
     onClick: handleSetTheme(key),
   }));
 
   return (
     <Dropdown
-      menu={{ items }}
+      menu={{ items, selectedKeys: [currentTheme] }}
       className="dropdown-theme"
       trigger={["click"]}
       autoFocus

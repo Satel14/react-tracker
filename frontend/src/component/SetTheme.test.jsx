@@ -24,6 +24,9 @@ afterEach(() => {
 });
 
 const names = async () => (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+const marked = () => screen.getAllByRole("menuitem")
+  .filter((item) => item.matches(".ant-dropdown-menu-item-selected[aria-current=true]"))
+  .map((item) => item.textContent);
 
 // The site was green and the menu said brown, for everyone who never chose.
 test("shows the theme the page is really in on a first visit", () => {
@@ -56,6 +59,20 @@ test("every theme has a name to read, in both languages", async () => {
   render(<SetTheme />);
   await user.click(screen.getByRole("button"));
   expect(await names()).toEqual(Object.keys(themes).map((key) => ua.menu.themes[key]));
+});
+
+// The list opens with its first theme highlighted, which must not be the only
+// sign in it.
+test("marks the chosen theme in the list", async () => {
+  const user = userEvent.setup();
+  render(<SetTheme />);
+  await user.click(screen.getByRole("button"));
+  await names();
+  expect(marked()).toEqual(["Green"]);
+
+  await user.click(screen.getByRole("menuitem", { name: "Red" }));
+  await user.click(screen.getByRole("button"));
+  await vi.waitFor(() => expect(marked()).toEqual(["Red"]));
 });
 
 // Arrow keys need a layout, which jsdom has not got: the list opens on its first

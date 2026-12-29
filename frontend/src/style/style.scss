@@ -2246,6 +2246,18 @@ body {
   text-align: center;
 }
 
+// The theme or the language in use. antd writes it in a blue that is too pale
+// to read on its own tint, and a swatch covers most of that tint.
+.ant-dropdown .ant-dropdown-menu li.ant-dropdown-menu-item-selected {
+  color: var(--bg);
+  font-weight: 600;
+
+  .theme-swatch {
+    outline: 2px solid var(--bg);
+    outline-offset: 1px;
+  }
+}
+
 // One rule rather than a per-component mixin, so a new interactive element
 // cannot be shipped without a focus indicator. Keyboard focus only; mouse
 // clicks should not flash a ring.
