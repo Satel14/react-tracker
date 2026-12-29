@@ -1,16 +1,10 @@
 name: Tier census
 
-# Collects one day of the PUBG ranked tier sample.
+# Collects the PUBG ranked tier sample, one calendar day a run.
 #
-# It runs here rather than inside the API because the free Render service spins
-# down after 15 minutes of inactivity, so an in-process timer would simply not
-# exist at 03:00. This wakes the service instead, and Actions is free and
-# unmetered on a public repository.
-#
-# The schedule is deliberately quiet-hours in Kyiv, though the audience is
-# spread across the US, Asia and Europe so there is no truly idle window. That
-# matters less than it sounds: the pacer holds a reserve the census never
-# touches, so a live lookup keeps its quota either way.
+# It runs here rather than as a timer inside the API, which a restart would take
+# with it. The pacer holds a reserve the census never touches, so a live lookup
+# keeps its quota at any hour.
 
 # It also commits the reading it just collected, which is what puts the numbers
 # in the static HTML: a Pages build runs no effects, so before this the one
@@ -20,10 +14,12 @@ name: Tier census
 
 on:
   schedule:
-    # 03:10 Kyiv (UTC+3 in summer), and a preference rather than a requirement:
-    # GitHub delivered this one 4h54m late. The API asks for a fixed calendar
-    # day two days back, so a late fire collects exactly the same window.
+    # Twice a day, because GitHub delivers these hours late and sometimes not at
+    # all. A run takes the oldest day, two to four back, that still has lobbies
+    # to read: the second one finishes what the first did not, and with nothing
+    # left to read it costs no PUBG call.
     - cron: "10 0 * * *"
+    - cron: "10 12 * * *"
   workflow_dispatch:
 
 # A late fire must not land on a run already going. The API refuses a second
@@ -38,16 +34,20 @@ jobs:
     # The API stops itself at 80 minutes and the poll gives up at 100. Reaching
     # this cap means something is wrong rather than slow.
     timeout-minutes: 120
-    # The snapshot step pushes one commit back to the branch.
+    # The snapshot step pushes one commit back to the branch, so nothing from
+    # npm may run in this job: the token stays in .git/config.
     permissions:
       contents: write
+    outputs:
+      committed: ${{ steps.commit.outputs.committed }}
     env:
       API: https://api.pubgtracker.top
       SNAPSHOT: frontend/src/data/tierCensus.json
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ask the API to collect today's sample
+      - name: Ask the API to collect the oldest missing day
+        id: census
         env:
           CENSUS_TOKEN: ${{ secrets.CENSUS_TOKEN }}
         run: |
@@ -57,9 +57,9 @@ jobs:
           fi
           auth="Authorization: Bearer $CENSUS_TOKEN"
 
-          # The service is asleep; waking it takes up to a minute.
+          # A cold start takes up to a minute, and /healthz costs no PUBG call.
           echo "Waking the API..."
-          curl -sS -o /dev/null -m 120 "$API/api/player/live" || true
+          curl -sS -o /dev/null -m 120 "$API/healthz" || true
 
           # The run outlives this request. It used to BE this request, and
           # Render's proxy cut the connection at thirty minutes: the job saw a
@@ -80,10 +80,9 @@ jobs:
             exit 1
           fi
 
-          # Polling is not only how the outcome comes back. A free Render
-          # instance spins down after 15 minutes without inbound traffic, and
-          # its own background work does not count as traffic, so this loop is
-          # also what keeps the census alive. Do not stretch the interval.
+          # Not only how the outcome comes back: Render stops a free instance
+          # after 15 minutes without inbound traffic, and its own work does not
+          # count. Do not stretch the interval.
           deadline=$(( $(date +%s) + 100 * 60 ))
           state=running
           status=""
@@ -109,37 +108,86 @@ jobs:
           echo "$status" | jq . 2>/dev/null || echo "$status"
 
           if [ "$state" != "done" ]; then
-            echo "::error::the run ended in state '$state' -- see the body above"
+            echo "::error::the run ended in state '$state' -- see the body above. The next run goes on with the same day."
             exit 1
           fi
 
-          window=$(printf '%s' "$status" | jq -r '.data.result.windowDate // ""')
-          stored=$(printf '%s' "$status" | jq -r '.data.result.stored // 0')
-          aborted=$(printf '%s' "$status" | jq -r '.data.result.aborted // false')
-          skipped=$(printf '%s' "$status" | jq -r '.data.result.skipped // false')
-          why=$(printf '%s' "$status" | jq -r '.data.result.skipReason // "it is already in the table"')
+          # tostring, because jq's // would turn a false into an empty answer.
+          field() {
+            printf '%s' "$status" | jq -r ".data.result.$1 | if . == null then \"\" else tostring end"
+          }
+          window=$(field windowDate)
+          stored=$(field stored)
+          finished=$(field finished)
 
-          if [ -z "$window" ] || [ "$window" = "null" ]; then
+          if [ -z "$window" ]; then
             echo "::error::the census finished without reporting a window"
             exit 1
           fi
 
-          # Nothing stored and nothing wrong: the day was already in the table,
-          # or it straddles a season reset and belongs to neither season.
-          # Either way the run stopped before spending a single player read.
-          if [ "$skipped" = "true" ]; then
-            echo "::notice::$window was not collected -- $why; the run stopped without spending quota"
+          # The sample contradicts the season it would be filed under, and only a
+          # person can correct the date.
+          if [ "$(field refused)" = "true" ]; then
+            echo "::error::$window was not stored: $(field skipReason). Check the season dates in backend/json/season-dates.json."
+            exit 1
+          fi
+
+          # Nothing stored and nothing wrong.
+          if [ "$(field skipped)" = "true" ]; then
+            why=$(field skipReason)
+            echo "::notice::$window was not collected: ${why:-its lobbies are already in the table}"
             exit 0
           fi
-          if [ "$stored" -eq 0 ]; then
+          if [ "${stored:-0}" -eq 0 ] && [ "$finished" != "true" ]; then
             echo "::error::the run stored no rows"
             exit 1
           fi
-          if [ "$aborted" = "true" ]; then
-            echo "::warning::the run aborted early; today's sample is partial"
+
+          echo "Stored $stored rows for $window; $(field lobbies) of its $(field rankedMatches) ranked lobbies are in the table."
+          echo "window=$window" >> "$GITHUB_OUTPUT"
+          echo "season=$(field seasonId)" >> "$GITHUB_OUTPUT"
+
+          # Only a warning while a later run can go on with the day. The API
+          # reaches four days back, so on the fourth a person has to know.
+          if [ "$finished" = "false" ]; then
+            age=$(( ( $(date -u +%s) - $(date -u -d "$window" +%s) ) / 86400 ))
+            if [ "$age" -ge 4 ]; then
+              echo "::error::$window is not finished and today is the last day it can be. Run this workflow again."
+              exit 1
+            fi
+            echo "::warning::$window is not finished; the next run goes on with it"
           fi
 
-          echo "Stored $stored rows for $window."
+      # The rows cannot be collected twice, and the database holds the only copy.
+      # Counts per lobby are enough to recompute every published share, and they
+      # name no player: artifacts of a public repository are public.
+      - name: Save the day as tier counts per lobby
+        id: export
+        if: steps.census.outputs.window != ''
+        continue-on-error: true
+        env:
+          CENSUS_TOKEN: ${{ secrets.CENSUS_TOKEN }}
+          WINDOW: ${{ steps.census.outputs.window }}
+          SEASON: ${{ steps.census.outputs.season }}
+        run: |
+          file="$RUNNER_TEMP/tier-census-$WINDOW.json"
+          curl -fsS -m 60 -H "Authorization: Bearer $CENSUS_TOKEN" \
+            "$API/api/census/lobbies?day=$WINDOW&season=$SEASON" | jq -c '.data' > "$file"
+          lobbies=$(jq '(.lobbies // []) | length' "$file")
+          if [ "${lobbies:-0}" -eq 0 ]; then
+            echo "::warning::the API handed out no lobbies for $WINDOW; no copy saved"
+            exit 0
+          fi
+          echo "$WINDOW: $lobbies lobbies"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.export.outputs.file != ''
+        continue-on-error: true
+        with:
+          name: tier-census-${{ steps.census.outputs.window }}
+          path: ${{ steps.export.outputs.file }}
+          retention-days: 90
 
       # Only after a healthy collection, which is also what the "already
       # collected" early exit above counts as: while the pipeline is broken the
@@ -150,7 +198,24 @@ jobs:
         run: |
           # Read the endpoint /ranks itself reads, not the database: the file
           # and the live fetch then cannot differ in shape, only in age.
-          body=$(curl -sS -m 120 "$API/api/census/distribution?days=7")
+          #
+          # no-store is how the API marks a reading it does not stand behind,
+          # because a query failed or the season was a guess. It holds one for a
+          # minute, so wait that out and ask again.
+          settled=false
+          for attempt in 1 2 3; do
+            body=$(curl -fsS -m 120 -D "$RUNNER_TEMP/headers" "$API/api/census/distribution?days=7" || echo "")
+            if [ -n "$body" ] && ! grep -qi '^cache-control:.*no-store' "$RUNNER_TEMP/headers"; then
+              settled=true
+              break
+            fi
+            echo "attempt $attempt: no settled reading"
+            if [ "$attempt" -lt 3 ]; then sleep 70; fi
+          done
+          if [ "$settled" != "true" ]; then
+            echo "::warning::the API had no settled reading in three tries; keeping the committed one"
+            exit 0
+          fi
 
           # A publishable tier is not enough: it has to be a tier on the
           # ladder. The first run after a reset measures a day of the previous
@@ -181,6 +246,18 @@ jobs:
           if [ "$usable" != "true" ]; then
             echo "::warning::the distribution came back unusable; keeping the committed reading"
             printf '%s' "$body" | head -c 400
+            exit 0
+          fi
+
+          # A thin or half-lost new season makes the API stand on the one before.
+          # The committed reading of the new season is still the better answer.
+          season_number() { printf '%s' "$1" | sed -n 's/.*-\([0-9][0-9]*\)$/\1/p'; }
+          was=$(jq -r '.seasonId // ""' "$SNAPSHOT" 2>/dev/null || echo "")
+          now_season=$(printf '%s' "$body" | jq -r '.data.seasonId // ""')
+          held_number=$(season_number "$was")
+          measured=$(season_number "$now_season")
+          if [ -n "$held_number" ] && [ -n "$measured" ] && [ "$measured" -lt "$held_number" ]; then
+            echo "::warning::the API answered with season $measured and the page shows season $held_number; keeping the committed reading"
             exit 0
           fi
 
@@ -250,12 +327,6 @@ jobs:
           # readings differ there.
           fresh=$(printf '%s' "$body" | jq -f "$RUNNER_TEMP/reading.jq")
 
-          # Hoisted above the splice below, which needs both: the held mix may
-          # only stand in for a missing fresh one when the two name the same
-          # season, and this is also the season-rollover check further down.
-          was=$(jq -r '.seasonId // ""' "$SNAPSHOT" 2>/dev/null || echo "")
-          now_season=$(printf '%s' "$body" | jq -r '.data.seasonId // ""')
-
           # The tier gate above says nothing about lobbyMix: the controller
           # builds it from a separate aggregator and answers with null when
           # that one throws, which must not freeze a good tier table -- but
@@ -317,7 +388,6 @@ jobs:
             # their window are true, and it is the prose that a person rewrites.
             article=$(sed -n 's/.*ARTICLE_SEASON = "\([0-9][0-9]*\)".*/\1/p' \
               frontend/src/helpers/articleSeason.js)
-            measured=$(printf '%s' "$now_season" | sed -n 's/.*-\([0-9][0-9]*\)$/\1/p')
             if [ -z "$article" ] || [ -z "$measured" ]; then
               echo "::warning::the season moved from $was to $now_season, and the season numbers could not be read -- check the ranks copy by hand"
             elif [ "$measured" -gt "$article" ]; then
@@ -405,30 +475,35 @@ jobs:
             echo "::warning::IndexNow answered HTTP $code: $(head -c 300 "$RUNNER_TEMP/indexnow.out" 2>/dev/null)"
           fi
 
-      # The commit above is the one thing that reaches the branch without CI
-      # ever seeing it: GitHub does not trigger workflows on a push made with
-      # GITHUB_TOKEN. On 2026-09-15 the snapshot that first carried lobbyMix
-      # turned a prerender test red and left it that way behind a wholly green
-      # Actions list -- the failure would have surfaced on whatever pull
-      # request came next, wearing that request's name.
-      #
-      # The frontend only: the snapshot is a frontend data file and nothing
-      # under backend/ reads it. `build` as well as `test`, because the
-      # prerender runs at build time and is the step that actually renders
-      # these numbers into the static files.
-      #
-      # After the push rather than before, and deliberately: the reading and
-      # its window are true, so the pages should have them. What is stale in
-      # that situation is the test, and this job failing is what says so.
+  # The commit above is the one thing that reaches the branch without CI ever
+  # seeing it: GitHub starts no workflow for a push made with GITHUB_TOKEN. The
+  # frontend only, because nothing under backend/ reads the snapshot, and after
+  # the push on purpose: the reading is true, and what fails here is a stale test.
+  #
+  # Its own job, so that several hundred npm packages run without a token that
+  # can push to main.
+  prove:
+    needs: collect
+    if: needs.collect.outputs.committed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # The branch rather than the commit this run started from, which is the one
+      # before the snapshot.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+
       - uses: actions/setup-node@v4
-        if: steps.commit.outputs.committed == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Prove the snapshot did not break the pages that render it
-        if: steps.commit.outputs.committed == 'true'
         working-directory: frontend
         run: |
           npm ci
