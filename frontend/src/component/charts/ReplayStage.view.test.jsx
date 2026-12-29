@@ -2,6 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import ReplayStage from "./ReplayStage";
+import { useReplayClock } from "./useReplayClock";
 import { createClockCore } from "../../helpers/replayClockCore";
 
 // The stage with a size, a canvas that records, and frames that run when told to.
@@ -100,6 +101,68 @@ const mount = (props = {}) => {
   const wheel = (deltaY, n = 1, point = { clientX: 400, clientY: 200 }) => { for (let i = 0; i < n; i += 1) fireEvent.wheel(stage, { deltaY, ...point }); run(); };
   return { ...utils, ui, stage, stageRef, clockRef, onSelect, publish, cam, at, press, drag, tap, wheel };
 };
+
+describe("drawing only when there is something new", () => {
+  it("stops asking for frames while the replay is paused", () => {
+    const { clockRef } = mount();
+    expect(frames.size).toBe(0);
+    const before = draws.scene;
+    act(() => clockRef.current.play());
+    expect(run(20)).toBe(20);
+    expect(draws.scene).toBe(before + 20);
+    act(() => clockRef.current.pause());
+    expect(run()).toBe(1);
+    expect(frames.size).toBe(0);
+  });
+
+  it("wakes up for everything that changes the picture", () => {
+    const { ui, rerender, stage, stageRef, clockRef, at, wheel } = mount();
+    const redraws = (change) => { const before = draws.scene; act(change); run(); return draws.scene - before; };
+    expect(redraws(() => {})).toBe(0);
+    expect(redraws(() => clockRef.current.seek(5))).toBe(1);
+    expect(redraws(() => clockRef.current.setSpeed(16))).toBe(1);
+    expect(redraws(() => fireEvent.pointerMove(stage, { pointerId: 9, ...at(6000, 6000) }))).toBe(1);
+    expect(redraws(() => fireEvent.pointerMove(stage, { pointerId: 9, ...at(6010, 6000) }))).toBe(0);
+    expect(redraws(() => fireEvent.pointerLeave(stage))).toBe(1);
+    expect(redraws(() => rerender(ui({ focusedAccountId: "a.foe" })))).toBe(1);
+    expect(redraws(() => rerender(ui({ focusedAccountId: "a.foe", layers: { shots: true } })))).toBe(1);
+    expect(redraws(() => wheel(-120))).toBe(1);
+    expect(redraws(() => stageRef.current.resetView())).toBe(1);
+    expect(redraws(() => images.at(-1).onload())).toBe(1);
+  });
+
+  it("goes on until a kill line has faded, and then stops", () => {
+    const { clockRef } = mount({ data: { ...data, kills: [{ t: 1, kx: 1, ky: 1, vx: 2, vy: 2 }] } });
+    act(() => { clockRef.current.setSpeed(16); clockRef.current.play(); });
+    run(10);
+    act(() => clockRef.current.pause());
+    expect(run(10)).toBe(10);
+    expect(run(200)).toBeLessThan(200);
+    expect(frames.size).toBe(0);
+  });
+
+  it("leaves the page showing the end of the match, however recently it was told the time", () => {
+    const Player = () => {
+      const clock = useReplayClock(10);
+      return (
+        <>
+          <ReplayStage data={data} clockRef={clock.clockRef} publish={clock.publish} focusedAccountId={null} onSelect={() => {}} mapLabel="Erangel" />
+          <button onClick={() => { clock.setSpeed(16); clock.toggle(); }}>{clock.playing ? "Pause" : "Play"}</button>
+          <output>{Math.floor(clock.displayT)}</output>
+        </>
+      );
+    };
+    // Whatever the length of a frame, so that some run ends right after a tick was published.
+    for (const step of [7, 16, 33, 45]) {
+      const { getByRole, unmount } = render(<Player />);
+      run(5, step);
+      fireEvent.click(getByRole("button"));
+      expect(run(500, step)).toBeLessThan(500);
+      expect([getByRole("button").textContent, getByRole("status").textContent]).toEqual(["Play", "10"]);
+      unmount();
+    }
+  });
+});
 
 it("keeps the short-lived marks up longer when the match runs fast", () => {
   const moments = {

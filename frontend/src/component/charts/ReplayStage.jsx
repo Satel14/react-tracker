@@ -145,6 +145,8 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     gestures: createGestures(),
     deselect: null,
     mapGen: 0,
+    // Asks for one more frame. The loop sleeps while nothing on the map changes.
+    wake: () => {},
     follow: false,
     shownDeath: null,
     crateArt: null,
@@ -160,6 +162,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
   useEffect(() => {
     const v = view.current;
     focusedRef.current = focusedAccountId;
+    v.wake();
     return () => clearTimeout(v.deselect);
   }, [focusedAccountId]);
 
@@ -169,12 +172,17 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     const v = view.current;
     v.follow = !!follow && !!focusedAccountId;
     v.shownDeath = null;
+    v.wake();
   }, [follow, focusedAccountId]);
 
   // Layer flags are read by the draw loop every frame, so they live in the view
   // ref rather than in state: toggling one must not re-render the tree while
   // the animation is running.
-  useEffect(() => { view.current.layers = layers || {}; }, [layers]);
+  useEffect(() => {
+    const v = view.current;
+    v.layers = layers || {};
+    v.wake();
+  }, [layers]);
 
   // PUBG's own care-package artwork. Three small PNGs, loaded once and shared by
   // every crate on the map; until they arrive the drawn glyph stands in.
@@ -187,7 +195,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       img.onload = () => {
         if (cancelled) return;
         v.crateArt = { ...(v.crateArt || {}), [key]: img };
-        v.bgDirty = true;
+        v.wake();
       };
       img.src = `/map-icons/${file}.png`;
     }
@@ -214,6 +222,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       v.loadedTier = climbing;
       v.image = img;
       v.bgDirty = true;
+      v.wake();
     };
     img.onerror = () => {
       // The tier is not there; drop back so a later zoom can retry the one
@@ -232,6 +241,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     // Zoomed in, a finger drags the map; at the smallest zoom it scrolls the page.
     wrapRef.current?.toggleAttribute("data-zoomed", next.zoom > MIN_ZOOM);
     requestTier();
+    v.wake();
   }, [requestTier]);
 
   useEffect(() => {
@@ -253,9 +263,11 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
-      if (cancelled || view.current.loadedTier > 0) return;
-      view.current.image = img;
-      view.current.bgDirty = true;
+      const v = view.current;
+      if (cancelled || v.loadedTier > 0) return;
+      v.image = img;
+      v.bgDirty = true;
+      v.wake();
     };
     img.src = meta.image;
     return () => { cancelled = true; };
@@ -288,6 +300,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     v.bgDirty = true;
     // A retina display can already be past the trigger at zoom 1.
     requestTier();
+    v.wake();
   }, [requestTier]);
 
   useEffect(() => {
@@ -311,6 +324,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       v.colors = resolveColors(fx);
       v.atlas = buildAtlas({ dpr: v.dpr, colors: v.colors });
       v.bgDirty = true;
+      v.wake();
     };
     const mo = new MutationObserver(onThemeChange);
     mo.observe(app, { attributes: true, attributeFilter: ["class"] });
@@ -354,16 +368,21 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     };
   }, [moveCamera]);
 
+  // Runs while the clock does, or while a kill line is fading. Otherwise a frame is
+  // drawn only when something calls wake().
   useEffect(() => {
     let raf = null;
     const frame = (nowMs) => {
+      raf = null;
       const v = view.current;
       const core = clockRef.current;
       const fx = fxRef.current;
       const bg = bgRef.current;
       if (core && v.vw) {
-        const { t } = core.advance(nowMs);
-        if (publish && core.shouldPublish(nowMs)) publish();
+        const wasPlaying = core.playing;
+        const { t, playing } = core.advance(nowMs);
+        // The last frame is always told: no other one comes after it.
+        if (publish && (core.shouldPublish(nowMs) || (wasPlaying && !playing))) publish();
         for (const kill of sweep.sweepTo(t)) {
           v.flashes.push({ bornMs: nowMs, kx: kill.kx, ky: kill.ky, vx: kill.vx, vy: kill.vy });
         }
@@ -424,14 +443,30 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
             stretch,
           });
         }
+        if (playing || v.flashes.length > 0) wake();
       }
-      raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
-    return () => { if (raf !== null) cancelAnimationFrame(raf); };
+    const wake = () => { if (raf === null) raf = requestAnimationFrame(frame); };
+    const v = view.current;
+    const core = clockRef.current;
+    v.wake = wake;
+    core?.onWake(wake);
+    wake();
+    return () => {
+      v.wake = () => {};
+      core?.offWake(wake);
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   }, [clockRef, data.zones, data.specialZones, data.packages, data.landings,
       data.knocks, data.revives, data.flight, data.focalTeamId, data.damage,
       sweep, tracks, publish, shotWindow, throwWindow, flightSeg, focalIds]);
+
+  const hover = (index) => {
+    const v = view.current;
+    if (index === v.hoveredIndex) return;
+    v.hoveredIndex = index;
+    v.wake();
+  };
 
   const onPointerDown = (e) => {
     // A captured press never reaches the link under it, and only the main button drags.
@@ -445,7 +480,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     const v = view.current;
     const p = pointIn(wrapRef.current, e);
     if (!v.gestures.has(e.pointerId)) {
-      v.hoveredIndex = pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y);
+      hover(pickIndex(tracks, v.cam, v.vw, v.vh, p.x, p.y));
       return;
     }
     const next = v.gestures.move(e.pointerId, p, v);
@@ -472,10 +507,6 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
   };
 
   const onPointerLost = (e) => view.current.gestures.cancel(e.pointerId, view.current);
-
-  const onPointerLeave = () => {
-    view.current.hoveredIndex = -1;
-  };
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen =
@@ -539,7 +570,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerLost}
       onLostPointerCapture={onPointerLost}
-      onPointerLeave={onPointerLeave}
+      onPointerLeave={() => hover(-1)}
       onDoubleClick={onDoubleClick}
     >
       <canvas ref={bgRef} className="replay-stage__layer replay-stage__layer--bg" aria-hidden="true" />

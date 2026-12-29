@@ -9,9 +9,14 @@ export const createClockCore = ({ duration = 0, publishIntervalMs = 100 } = {}) 
   let lastNow = null;
   let lastPublish = -Infinity;
   const seekListeners = new Set();
+  const wakeListeners = new Set();
 
+  const wake = () => {
+    for (const cb of wakeListeners) cb();
+  };
   const notifySeek = () => {
     for (const cb of seekListeners) cb(t);
+    wake();
   };
 
   return {
@@ -20,7 +25,7 @@ export const createClockCore = ({ duration = 0, publishIntervalMs = 100 } = {}) 
     get speed() { return speed; },
     get duration() { return duration; },
 
-    setSpeed(v) { speed = v; },
+    setSpeed(v) { speed = v; wake(); },
 
     setDuration(d) {
       duration = d;
@@ -34,6 +39,7 @@ export const createClockCore = ({ duration = 0, publishIntervalMs = 100 } = {}) 
       playing = true;
       lastNow = null;
       if (restarted) notifySeek();
+      else wake();
     },
     pause() { playing = false; lastNow = null; },
     toggle() { if (playing) this.pause(); else this.play(); },
@@ -64,5 +70,9 @@ export const createClockCore = ({ duration = 0, publishIntervalMs = 100 } = {}) 
 
     onSeek(cb) { seekListeners.add(cb); },
     offSeek(cb) { seekListeners.delete(cb); },
+
+    // Heard whenever a stage that stopped drawing has something new to show.
+    onWake(cb) { wakeListeners.add(cb); },
+    offWake(cb) { wakeListeners.delete(cb); },
   };
 };
