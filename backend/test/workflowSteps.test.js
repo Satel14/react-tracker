@@ -60,7 +60,7 @@ code=$(cat "$STUBS/$key.$n.code")
 cat "$STUBS/$key.$n.body"
 `;
 const GIT = `#!/usr/bin/env bash
-echo "$*" >> "$STUBS/git"
+echo "$*" >> "$STUBS/git-calls"
 [ "$1" = "log" ] && cat "$STUBS/git-log" 2>/dev/null
 exit 0
 `;
@@ -71,7 +71,7 @@ echo "$1" >> "$STUBS/slept"
 const rooms = [];
 after(() => rooms.forEach((room) => fs.rmSync(room, { recursive: true, force: true })));
 
-const runStep = (file, step, { answers = {}, env = {}, files = {}, gitLog = "" } = {}) => {
+const runStep = (file, step, { answers = {}, env = {}, files = {}, temp = {}, gitLog = "" } = {}) => {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-"));
   rooms.push(room);
   const stubs = path.join(room, "stubs");
@@ -94,6 +94,7 @@ const runStep = (file, step, { answers = {}, env = {}, files = {}, gitLog = "" }
     fs.mkdirSync(path.dirname(path.join(work, name)), { recursive: true });
     fs.writeFileSync(path.join(work, name), body);
   }
+  for (const [name, body] of Object.entries(temp)) fs.writeFileSync(path.join(room, name), body);
   fs.writeFileSync(path.join(stubs, "git-log"), gitLog);
   const script = path.join(room, "step.sh");
   fs.writeFileSync(script, scriptOf(file, step));
@@ -127,7 +128,7 @@ const runStep = (file, step, { answers = {}, env = {}, files = {}, gitLog = "" }
     outputs: Object.fromEntries(fs.readFileSync(output, "utf8").trim().split("\n").filter(Boolean).map((line) => line.split(/=(.*)/s))),
     asked: lines("asked"),
     slept: lines("slept"),
-    git: lines("git"),
+    git: lines("git-calls"),
     read: (name) => fs.readFileSync(path.join(work, name), "utf8"),
   };
 };
@@ -216,8 +217,9 @@ describe("the nightly job commits only a reading the API stands behind", { skip 
   const held = JSON.parse(fs.readFileSync(path.join(REPO, SNAPSHOT), "utf8"));
   const season = (number) => `division.bro.official.pc-2018-${number}`;
   const reading = (over = {}) => {
-    const { capturedAt, ...data } = held;
-    return { status: 200, data: { ...data, seasonId: season(44), seasonDay: 52, metricWindows: 7, ...over } };
+    const data = { ...held, seasonId: season(44), seasonDay: 52, missingDays: [], metricWindows: 7, ...over };
+    delete data.capturedAt;
+    return { status: 200, data };
   };
   const commit = (answers, heldSeason = 44) =>
     runStep("tier-census.yml", "Commit the reading the page renders", {
@@ -237,6 +239,7 @@ describe("the nightly job commits only a reading the API stands behind", { skip 
     const file = JSON.parse(run.read(SNAPSHOT));
     assert.equal(file.accounts, 15000);
     assert.equal(file.seasonDay, 52);
+    assert.deepEqual(file.missingDays, []);
     assert.equal(file.metricWindows, undefined);
   });
 
@@ -318,7 +321,258 @@ describe("the nightly job keeps a copy of the day", { skip }, () => {
   });
 });
 
+const secondsAgo = (seconds) => Math.floor(Date.now() / 1000) - seconds;
+const HOUR = 3600;
+
+describe("the health watch reads /healthz", { skip }, () => {
+  const watch = (answer) =>
+    runStep("healthz-watch.yml", "Read /healthz and judge the database", { answers: { "/healthz": answer } });
+  const failing = (error) => ({ body: { status: 200, uptime: 900, db: { status: "failing", scope: "census", error, at: "2026-12-28T10:00:00Z" } } });
+
+  test("an answering database passes", () => {
+    const run = watch({ body: { status: 200, uptime: 900, db: { status: "ok", scope: "census", at: "2026-12-28T10:00:00Z" } } });
+    assert.equal(run.code, 0, run.log);
+    assert.doesNotMatch(run.log, /::/);
+  });
+
+  // It used to end the retries and report "an old build".
+  test("an error page from the proxy is a failed attempt, not an answer", () => {
+    const run = watch([{ code: 502, body: "<html>Bad Gateway</html>" }, { body: { db: { status: "ok" } } }]);
+    assert.equal(run.code, 0, run.log);
+    assert.equal(run.asked.length, 2);
+
+    const down = watch({ code: 503, body: "<html>Service Unavailable</html>" });
+    assert.equal(down.code, 1);
+    assert.match(down.log, /did not answer at all/);
+  });
+
+  test("a spent Neon allowance is named, in the short code and in Postgres's words", () => {
+    for (const error of [
+      "quota",
+      "Your project has exceeded the data transfer quota.",
+      "Your account or project has exceeded the compute time quota.",
+    ]) {
+      const run = watch(failing(error));
+      assert.equal(run.code, 1);
+      assert.match(run.log, /::error::.*Neon allowance/, error);
+    }
+    const run = watch(failing("timeout"));
+    assert.equal(run.code, 1);
+    assert.doesNotMatch(run.log, /Neon allowance/);
+  });
+});
+
+describe("the health watch looks for a restart and a full heap", { skip }, () => {
+  const look = (health, mergedHoursAgo) =>
+    runStep("healthz-watch.yml", "Look for a restart nobody deployed and a heap near its limit", {
+      temp: health ? { "healthz.json": JSON.stringify(health) } : {},
+      gitLog: mergedHoursAgo === undefined ? "" : `${secondsAgo(mergedHoursAgo * HOUR)}\n`,
+    });
+
+  test("a process much younger than the newest backend merge is a warning", () => {
+    const run = look({ uptime: 2 * HOUR }, 72);
+    assert.equal(run.code, 0, run.log);
+    assert.match(run.log, /::warning::the API restarted at \d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("a process that came up with the merge is not", () => {
+    const run = look({ uptime: 72 * HOUR - 300 }, 72);
+    assert.equal(run.code, 0, run.log);
+    assert.doesNotMatch(run.log, /::/);
+  });
+
+  // The branch commit is older than the merge that deployed it.
+  test("asks git when the change reached main, not when it was written", () => {
+    assert.match(look({ uptime: 60 }, 1).git[0], /--first-parent.*-- backend$/);
+  });
+
+  test("a heap above four fifths of its limit is a warning", () => {
+    const full = look({ memory: { rssMb: 420, heapUsedMb: 221, heapLimitMb: 259 }, node: "v24.14.1" });
+    assert.equal(full.code, 0, full.log);
+    assert.match(full.log, /::warning::the heap is at 85% of its limit/);
+    assert.doesNotMatch(look({ memory: { heapUsedMb: 150, heapLimitMb: 259 } }).log, /::/);
+  });
+
+  test("an answer without these fields, or no answer, is no alarm", () => {
+    for (const health of [{ status: 200 }, { uptime: null, memory: null }, { memory: { heapUsedMb: 100 } }, null]) {
+      const run = look(health, 72);
+      assert.equal(run.code, 0, run.log);
+      assert.doesNotMatch(run.log, /::/);
+    }
+  });
+});
+
+describe("the health watch looks at the pages that fail quietly", { skip }, () => {
+  const SEASON = "division.bro.official.pc-2018-44";
+  const live = (over = {}) => ({
+    body: { status: 200, data: { playersOnline: { value: 412345 }, season: { id: SEASON, startDate: `${daysAgo(30)}T08:30:00.000Z` }, ...over } },
+  });
+  const board = (entries, message) => ({ body: message ? { status: 200, message } : { status: 200, data: { entries } } });
+  const look = (lives, boards = board([{ rank: 1 }])) =>
+    runStep("healthz-watch.yml", "Look at the live data and one leaderboard", {
+      answers: { "/api/player/live": lives, "/api/leaderboard/pc-eu/squad-fpp": boards },
+    });
+  const boardsAsked = (run) => run.asked.filter((url) => url.includes("/leaderboard/"));
+
+  test("numbers on both pages pass for two metered calls", () => {
+    const run = look(live());
+    assert.equal(run.code, 0, run.log);
+    assert.doesNotMatch(run.log, /::/);
+    // Named, the season costs the API no call of its own.
+    assert.deepEqual(run.asked.map((url) => url.replace("https://api.example", "")), [
+      "/api/player/live", `/api/leaderboard/pc-eu/squad-fpp?season=${SEASON}`,
+    ]);
+  });
+
+  test("a number missing twice in ten minutes fails, and spends no third call", () => {
+    const noPlayers = look(live({ playersOnline: { value: null } }));
+    assert.equal(noPlayers.code, 1);
+    assert.match(noPlayers.log, /::error::.*player count/);
+    assert.deepEqual(noPlayers.slept, ["600"]);
+    assert.equal(noPlayers.asked.length, 2);
+    assert.deepEqual(boardsAsked(noPlayers), []);
+
+    const noSeason = look(live({ season: { id: null } }));
+    assert.equal(noSeason.code, 1);
+    assert.match(noSeason.log, /::error::.*no season/);
+  });
+
+  test("a number back on the second look is nobody's mail", () => {
+    const run = look([live({ playersOnline: { value: null } }), live()]);
+    assert.equal(run.code, 0, run.log);
+    assert.equal(run.asked.length, 2);
+  });
+
+  test("an API that is starting is asked again before that counts as a look", () => {
+    const run = look([{ code: 502, body: "<html>Bad Gateway</html>" }, live()]);
+    assert.equal(run.code, 0, run.log);
+    assert.deepEqual(run.slept, ["20"]);
+    assert.equal(boardsAsked(run).length, 1);
+  });
+
+  test("an empty leaderboard fails in mid-season and only then", () => {
+    const empty = look(live(), board([]));
+    assert.equal(empty.code, 1);
+    assert.match(empty.log, /::error::the leaderboard came back empty/);
+    const refused = look(live(), board(null, "API Key Invalid"));
+    assert.equal(refused.code, 1);
+    assert.match(refused.log, /API Key Invalid/);
+
+    for (const startDate of [`${daysAgo(2)}T08:30:00.000Z`, null]) {
+      const young = look(live({ season: { id: SEASON, startDate } }), board([]));
+      assert.equal(young.code, 0, young.log);
+      assert.match(young.log, /::warning::/);
+    }
+  });
+});
+
+describe("the health watch reads the committed census", { skip }, () => {
+  const judge = (over = {}) =>
+    runStep("healthz-watch.yml", "Judge how old the committed census reading is", {
+      files: {
+        [SNAPSHOT]: JSON.stringify({
+          seasonId: "division.bro.official.pc-2018-44", current: true, windows: 7, days: 7,
+          firstDate: daysAgo(8), lastDate: daysAgo(2), missingDays: [], ...over,
+        }),
+      },
+    });
+
+  test("a whole week up to two or three days ago is normal", () => {
+    for (const age of [2, 3]) {
+      const run = judge({ lastDate: daysAgo(age), firstDate: daysAgo(age + 6) });
+      assert.equal(run.code, 0, run.log);
+      assert.doesNotMatch(run.log, /::/);
+    }
+  });
+
+  test("a missing day fails while a run by hand can still bring it back", () => {
+    const run = judge({ windows: 6, missingDays: [daysAgo(4)] });
+    assert.equal(run.code, 1);
+    assert.match(run.log, new RegExp(`::error::${daysAgo(4)} is missing.*Run the Tier census workflow`));
+  });
+
+  test("a day nobody can fetch any more is only a warning", () => {
+    const lost = judge({ windows: 6, missingDays: [daysAgo(6)] });
+    assert.equal(lost.code, 0, lost.log);
+    assert.match(lost.log, new RegExp(`::warning::${daysAgo(6)} is missing.*for good`));
+
+    const finished = judge({ windows: 6, missingDays: [daysAgo(4)], current: false });
+    assert.equal(finished.code, 0, finished.log);
+  });
+
+  // The reading in the repository today was written before the field.
+  test("a reading that cannot name its gap is counted instead", () => {
+    for (const missingDays of [undefined, null]) {
+      const run = judge({ windows: 6, missingDays });
+      assert.equal(run.code, 0, run.log);
+      assert.match(run.log, /::warning::1 day\(s\) between/);
+      assert.doesNotMatch(judge({ missingDays }).log, /::/);
+    }
+  });
+
+  test("no new day for five days fails while the next one can still be had", () => {
+    assert.match(judge({ lastDate: daysAgo(4), firstDate: daysAgo(10) }).log, /::warning::.*has not collected/);
+    const run = judge({ lastDate: daysAgo(5), firstDate: daysAgo(11) });
+    assert.equal(run.code, 1);
+    assert.match(run.log, /::error::the census has collected nothing/);
+  });
+
+  // The page keeps the finished season until the new one has three days, and all
+  // that time its newest day only gets older.
+  test("the switch to a new season is no alarm", () => {
+    const run = judge({ current: false, lastDate: daysAgo(7), firstDate: daysAgo(13) });
+    assert.equal(run.code, 0, run.log);
+    assert.doesNotMatch(run.log, /::/);
+    assert.equal(judge({ current: false, lastDate: daysAgo(9), firstDate: daysAgo(15) }).code, 1);
+  });
+});
+
+describe("the health watch reads the season dates", { skip }, () => {
+  const look = (...ends) =>
+    runStep("healthz-watch.yml", "Warn when no season is recorded after the current one", {
+      files: {
+        "backend/json/season-dates.json": JSON.stringify({
+          seasons: Object.fromEntries(ends.map((days, i) => [
+            `division.bro.official.pc-2018-${43 + i}`,
+            { startDate: "2026-01-01T00:00:00Z", endDate: days === null ? null : `${daysAgo(-days)}T00:00:00Z` },
+          ])),
+        }),
+      },
+    });
+
+  test("warns in the last week of the last season it knows, and after it", () => {
+    for (const days of [5, 0, -3]) {
+      const run = look(-60, days);
+      assert.equal(run.code, 0, run.log);
+      assert.match(run.log, /::warning::Season 44 .*no season after it/);
+    }
+  });
+
+  test("says nothing while the end is far off or the next season is there", () => {
+    assert.doesNotMatch(look(-60, 20).log, /::/);
+    assert.doesNotMatch(look(-60, 5, 60).log, /::/);
+  });
+
+  // Its start is announced before anybody can read its end.
+  test("a next season without an end is not enough for the countdown", () => {
+    assert.match(look(-60, 5, null).log, /::warning::Season 44/);
+  });
+
+  test("reads the file as it is", () => {
+    const run = runStep("healthz-watch.yml", "Warn when no season is recorded after the current one", {
+      files: { "backend/json/season-dates.json": fs.readFileSync(path.join(REPO, "backend/json/season-dates.json"), "utf8") },
+    });
+    assert.equal(run.code, 0, run.log);
+    assert.match(run.log, /Season \d+ is the last one/);
+  });
+});
+
 // Read as text: there is no YAML parser among the dependencies.
+test("the health watch cannot write to the repository", () => {
+  assert.match(workflow("healthz-watch.yml"), /^permissions:\n {2}contents: read\n/m);
+  assert.doesNotMatch(workflow("healthz-watch.yml"), /: write/);
+});
+
 describe("the shape of the census workflow", () => {
   const text = workflow("tier-census.yml");
   const jobs = Object.fromEntries(
