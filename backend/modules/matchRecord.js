@@ -8,6 +8,9 @@ const { isFocalActor } = require("./telemetryUtils");
 // PUBG does not count it against the key, and a finished match does not change.
 const records = new BoundedMap(100);
 const inFlight = new Map();
+// Matches PUBG does not know, and until when it is not asked about them again.
+const unknown = new BoundedMap(500);
+const UNKNOWN_MS = 10 * 60 * 1000;
 
 const matchKey = ({ shard, matchId }) => `${shardForMatch(shard)}:${matchId}`;
 
@@ -84,6 +87,7 @@ async function readRecord({ shard, matchId }) {
     payload = await fetchPubgJson(`https://api.pubg.com/shards/${shardForMatch(shard)}/matches/${encodeURIComponent(matchId)}`, true);
   } catch (e) {
     if (e.status === 429) setRateLimited();
+    if (e.status === 404) unknown.set(matchKey({ shard, matchId }), Date.now() + UNKNOWN_MS);
     throw e;
   }
   const { mapName = "", duration, createdAt = null } = payload?.data?.attributes || {};
@@ -100,6 +104,7 @@ async function getMatchRecord({ shard, matchId }) {
   if (!matchId) throw new Error("matchId is required");
   const key = matchKey({ shard, matchId });
   if (records.has(key)) return records.get(key);
+  if (Date.now() < unknown.get(key)) throw Object.assign(new Error("Match not found"), { status: 404 });
   if (!inFlight.has(key)) {
     inFlight.set(key, readRecord({ shard, matchId })
       .then((record) => {

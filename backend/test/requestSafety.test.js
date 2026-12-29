@@ -75,6 +75,7 @@ test("names and ids are short single-line text", async (t) => {
     ["/api/player/reports", { playerName: "ok", accountId: long }],
     ["/api/player/reports", { playerName: "a\nb" }],
     ["/api/player/steamid", { text: "x".repeat(301) }],
+    ["/api/player/heatmap/aggregate", { accountId: ACCOUNT, map: "Baltic_Main", matchIds: ["../players"] }],
   ];
   for (const [path, body] of cases) {
     const res = await app.post(path, body);

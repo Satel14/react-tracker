@@ -36,6 +36,9 @@ const roster = (teamId, rank, ids) => ({
   relationships: { participants: { data: ids.map((id) => ({ type: "participant", id })) } },
 });
 
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [GONE, REFUSED, CUT_OFF, DAMAGED, HUGE] = [901, 902, 903, 904, 905].map(uuid);
+
 const realFetch = globalThis.fetch;
 let upstream;
 let api;
@@ -54,7 +57,7 @@ before(async () => {
     const json = (body, headers = {}) => { res.writeHead(200, headers); res.end(body); };
     if (req.url.includes("/matches/")) {
       calls.push(`record ${id}`);
-      if (id === "gone") { res.writeHead(404); return res.end("{}"); }
+      if (id === GONE) { res.writeHead(404); return res.end("{}"); }
       return json(JSON.stringify({
         data: { id, attributes: { mapName: "Baltic_Main", duration: 700, createdAt: iso(0) }, relationships: { assets: { data: [{ id: "a" }] } } },
         included: [participant("p1", alice), participant("p2", mate), participant("p3", bob), roster(1, 1, ["p1", "p2"]), roster(2, 2, ["p3"]),
@@ -63,10 +66,10 @@ before(async () => {
     }
     calls.push(`telemetry ${id}`);
     await hold;
-    if (id === "refused") { res.writeHead(503); return res.end(); }
-    if (id === "cut-off") { res.writeHead(200); res.write("[{"); return setTimeout(() => res.destroy(), 20); }
-    if (id === "damaged") return json("[{\"_T\":\"LogMatchStart\",oops}]");
-    return json(zlib.gzipSync(JSON.stringify(played(id === "huge" ? 60_000 : 0))), { "content-encoding": "gzip" });
+    if (id === REFUSED) { res.writeHead(503); return res.end(); }
+    if (id === CUT_OFF) { res.writeHead(200); res.write("[{"); return setTimeout(() => res.destroy(), 20); }
+    if (id === DAMAGED) return json("[{\"_T\":\"LogMatchStart\",oops}]");
+    return json(zlib.gzipSync(JSON.stringify(played(id === HUGE ? 60_000 : 0))), { "content-encoding": "gzip" });
   });
   globalThis.fetch = (url, options) => realFetch(String(url).replace("https://api.pubg.com", addressOf(upstream)), options);
   const app = express();
@@ -94,7 +97,7 @@ const get = async (url, options) => {
 };
 const downloads = () => calls.filter((call) => call.startsWith("telemetry"));
 let n = 0;
-const fresh = () => `m${(n += 1)}`;
+const fresh = () => uuid((n += 1));
 
 test("a replay travels from the worker to the page, highlighted for its viewer", async () => {
   const id = fresh();
@@ -142,21 +145,23 @@ test("a failure is named, never kept by the browser, and logged only when it is 
     assert.ok(body.message);
     return body.code;
   };
-  assert.equal(await failure("gone"), "not_found");
-  assert.equal(await failure("gone", "scoreboard"), "not_found");
+  assert.equal(await failure(GONE), "not_found");
+  assert.equal(await failure(GONE, "scoreboard"), "not_found");
   assert.equal(log.mock.callCount(), 0);
-  assert.equal(await failure("refused"), "unavailable");
-  assert.equal(await failure("cut-off"), "unavailable");
-  assert.match(log.mock.calls[1].arguments[0], /replay of cut-off failed: .* \(ECONNRESET: aborted\)$/, "with what broke underneath");
-  assert.equal(await failure("damaged", "analysis"), "error");
+  assert.equal(await failure(REFUSED), "unavailable");
+  assert.equal(await failure(CUT_OFF), "unavailable");
+  assert.match(log.mock.calls[1].arguments[0], /replay of \S+903 failed: .* \(ECONNRESET: aborted\)$/, "with what broke underneath");
+  assert.equal(await failure(DAMAGED, "analysis"), "error");
   assert.equal(log.mock.callCount(), 3);
-  assert.match(log.mock.calls[2].arguments[0], /^\[MATCH\] analysis of damaged failed: SyntaxError: .* \| at /);
+  assert.match(log.mock.calls[2].arguments[0], /^\[MATCH\] analysis of \S+904 failed: SyntaxError: .* \| at /);
 });
 
 test("an odd address is refused before anything is asked of PUBG", async () => {
   for (const page of ["replay", "analysis", "scoreboard"]) {
-    assert.equal((await get(`/api/match/m/${page}?shard=nowhere`)).status, 422, page);
-    assert.equal((await get(`/api/match/${"x".repeat(65)}/${page}`)).status, 422, page);
+    assert.equal((await get(`/api/match/${fresh()}/${page}?shard=nowhere`)).status, 422, page);
+    for (const id of ["m", `${uuid(1)}0`, uuid(1).replace("4", "x"), `${uuid(1)}%0A`]) {
+      assert.equal((await get(`/api/match/${id}/${page}`)).status, 422, `${page} of ${id}`);
+    }
   }
   assert.deepEqual(calls, []);
 });
@@ -167,7 +172,7 @@ test("a match too large for the worker ends the worker, not the API", async (t) 
   t.after(() => __setWorker(null));
 
   const [huge, waiting] = await Promise.all([
-    get("/api/match/huge/analysis?accountId=account.alice"),
+    get(`/api/match/${HUGE}/analysis?accountId=account.alice`),
     get(`/api/match/${fresh()}/replay?accountId=account.alice`),
   ]);
   assert.equal(huge.body.code, "unavailable");
@@ -203,7 +208,7 @@ test("the maps read landings and kills, and say what could not be read", async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ shard: "steam", accountId, map: "Baltic_Main", matchIds }),
   })).body;
-  const { data } = await ask([fresh(), "gone", "refused"]);
+  const { data } = await ask([fresh(), GONE, REFUSED]);
   assert.equal(data.failed, 2);
   assert.equal(data.mapMax, 8160);
 

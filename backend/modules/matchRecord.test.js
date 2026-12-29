@@ -73,6 +73,31 @@ test("requests at the same moment make one call, and a failure is not kept", asy
   await getMatchRecord({ shard: "steam", matchId: `${matchId}-b` });
 });
 
+test("a match PUBG does not know is asked about once in ten minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 20) });
+  reply = () => new Response("{}", { status: 404 });
+  const ask = () => getMatchRecord({ shard: "steam", matchId });
+  const isGone = (e) => failureCode(e) === "not_found" && e.message === "Match not found";
+  await assert.rejects(ask(), isGone);
+  t.mock.timers.tick(10 * 60 * 1000 - 1);
+  await assert.rejects(ask(), isGone);
+  assert.equal(asked.length, 1);
+
+  t.mock.timers.tick(1);
+  reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
+  assert.equal((await ask()).matchId, matchId);
+});
+
+test("the list of unknown matches does not grow with every made-up id", async () => {
+  reply = () => new Response("{}", { status: 404 });
+  const first = { shard: "steam", matchId };
+  await assert.rejects(getMatchRecord(first));
+  for (let i = 0; i < 1000; i += 1) await assert.rejects(getMatchRecord({ shard: "steam", matchId: `${matchId}-${i}` }));
+  asked = [];
+  await assert.rejects(getMatchRecord(first));
+  assert.equal(asked.length, 1, "the oldest is forgotten");
+});
+
 test("a record without teams is no scoreboard, and is asked for again", async () => {
   reply = (url) => Response.json({ ...answer(String(url).split("/").at(-1)), included: [] });
   await assert.rejects(getMatchScoreboard({ shard: "steam", matchId }), /no teams/);
@@ -108,7 +133,7 @@ test("the player asked for is found by id, by name only without one", async () =
 // Last in the file: the pause it starts is shared.
 test("only a real refusal of the match itself starts the pause, and the pause stops no match", async () => {
   reply = () => new Response("{}", { status: 404 });
-  await assert.rejects(getMatchRecord({ shard: "steam", matchId }), (e) => failureCode(e) === "not_found");
+  await assert.rejects(getMatchRecord({ shard: "steam", matchId: `${matchId}-gone` }), (e) => failureCode(e) === "not_found");
   assert.equal(isRateLimited(), false);
 
   reply = () => new Response("{}", { status: 429 });

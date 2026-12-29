@@ -325,6 +325,8 @@ const shortText = (chain, max = NAME_LENGTH) =>
 const optionalText = (chain) =>
   chain.optional({ nullable: true }).isString().bail().trim().isLength({ max: NAME_LENGTH }).not().matches(/\p{Cc}/u);
 // Without the request-level bail the item checks still walk the whole list.
+// PUBG names a match by a UUID. Anything else is not worth a question to it.
+const matchId = (chain) => chain.isString().bail().matches(/^[0-9a-f-]{36}$/i);
 const shortList = (chain, limits) => chain.isArray(limits).bail({ level: "request" });
 
 module.exports.validate = (method) => {
@@ -366,7 +368,7 @@ module.exports.validate = (method) => {
         optionalText(body("playerName")),
         optionalText(body("map")),
         shortList(body("matchIds").optional({ nullable: true }), { max: 12 }),
-        shortText(body("matchIds.*")),
+        matchId(body("matchIds.*")),
       ];
     }
     case "getPlayerCard": {
@@ -376,7 +378,7 @@ module.exports.validate = (method) => {
     case "getMatchScoreboard":
     case "getMatchAnalysis": {
       return [
-        shortText(param("matchId")),
+        matchId(param("matchId")),
         oneOf(query("shard").optional({ nullable: true }), ALLOWED_SHARDS),
         optionalText(query("accountId")),
         optionalText(query("playerName")),

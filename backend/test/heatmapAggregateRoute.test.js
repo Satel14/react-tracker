@@ -34,16 +34,18 @@ const postAggregate = async (port, body, ip) => {
   return { status: response.status, body: await response.json() };
 };
 
-const validBody = { shard: "steam", accountId: "account.me", map: "Baltic_Main", matchIds: ["m1"] };
+const MATCH = "1fdfedd8-25ad-47c6-8c06-4d6e1c401d89";
+const validBody = { shard: "steam", accountId: "account.me", map: "Baltic_Main", matchIds: [MATCH] };
 
 test("the aggregate route rejects malformed bodies with 422 and never reaches the loader", async () => {
   const { server, port } = await startRouteServer();
   warmCalls = 0;
   try {
     const badBodies = {
-      "matchIds is not an array": { ...validBody, matchIds: "m1" },
-      "too many matchIds": { ...validBody, matchIds: Array.from({ length: 13 }, (_, i) => `m${i}`) },
+      "matchIds is not an array": { ...validBody, matchIds: MATCH },
+      "too many matchIds": { ...validBody, matchIds: Array(13).fill(MATCH) },
       "a 5000-character matchId": { ...validBody, matchIds: ["x".repeat(5000)] },
+      "something else than a matchId": { ...validBody, matchIds: [MATCH, "m1"] },
       "a bogus shard": { ...validBody, shard: "nintendo" },
       "a 5000-character playerName": { ...validBody, accountId: null, playerName: "x".repeat(5000) },
     };
