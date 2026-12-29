@@ -28,6 +28,17 @@ describe("the replay player's stylesheet", () => {
     expect(block?.[1]).toMatch(/position: sticky;\s*bottom: 0;/);
   });
 
+  it("hides the squad card and the older feed lines on a small map, but not in fullscreen", () => {
+    const small = css.match(/@media \(max-width: 760px\) \{\s*\.replay-stage::before[\s\S]*?\n\}/)?.[0];
+    const hidden = small?.match(/([^{}]+)\{\s*display: none;/)?.[1].replace(/\s+/g, " ").trim();
+    const outside = ".match-replay__layout:not(:fullscreen)";
+    expect(hidden).toBe(`${outside} .replay-overlay__team, ${outside} .replay-feed__line:nth-child(n+3)`);
+  });
+
+  it("keeps the layers panel inside a phone, and scrolls it on a low screen", () => {
+    expect(rule(".match-replay__layers-pop")).toMatch(/max-width: min\(320px, 100vw - 72px\);\s*max-height: 60vh;\s*overflow-y: auto;/);
+  });
+
   it("outranks antd's own hover colours, and shows a pressed Follow as pressed", () => {
     const button = ".match-replay__controls .ant-btn";
     const hover = ":not(:disabled):not(.ant-btn-disabled):hover";

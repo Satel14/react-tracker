@@ -174,6 +174,14 @@ it("takes the controls to fullscreen together with the map, and opens the layers
   expect(player.querySelector(".replay-roster")).toBeNull();
   fireEvent.click(screen.getByText("pages.replay.layers"));
   expect(player).toContainElement(await screen.findByText("pages.replay.layerShots"));
+  // The only placement antd shifts back onto a narrow screen.
+  expect(player.querySelector(".match-replay__pop").className).toMatch(/ant-popover-placement-top(\s|$)/);
+});
+
+it("explains its own gestures and not the kill map's, where a double click fits the map", async () => {
+  await open();
+  expect(screen.getByText("pages.replay.stageHint")).toBeInTheDocument();
+  expect(screen.queryByText("pages.replay.hint")).toBeNull();
 });
 
 it("tells the overlay how fast the match runs", async () => {
