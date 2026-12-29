@@ -188,9 +188,9 @@ const MatchReplayPage = ({ t }) => {
     return () => window.removeEventListener("keydown", onKey);
   }, [tab, toggle, clock]);
 
-  // You arrive here from your own profile, so a replay opens on you. After that
-  // null means the viewer deselected.
   useEffect(() => {
+    // You arrive here from your own profile, so a replay opens on you. After
+    // that null means the viewer deselected.
     setFocusedAccountId(data?.focalAccountId ?? null);
   }, [data]);
 
