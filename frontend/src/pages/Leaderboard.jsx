@@ -310,7 +310,7 @@ const Leaderboard = ({ t }) => {
         ) : null}
         {selected.length >= 2 ? (
           <Button
-            className="leaderboard-page__compare-btn"
+            className="leaderboard-page__compare-btn brand-btn"
             type="primary"
             size="small"
             icon={<SwapOutlined />}

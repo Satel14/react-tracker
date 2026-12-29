@@ -351,6 +351,14 @@
       "remove": "Remove player",
       "loading": "Loading player…"
     },
+    "favorites": {
+      "title": "Your saved PUBG players",
+      "empty": "Nobody here yet. Open a player's profile and press “{button}”. The list is kept on this device only.",
+      "find": "Find a player",
+      "nameless": "Name unknown",
+      "yes": "Yes",
+      "no": "No"
+    },
     "shareCard": {
       "button": "Share card",
       "copyTitle": "Card URL copied"
@@ -1034,7 +1042,6 @@
       "update": "Update",
       "addFavorite": "Add Favorite",
       "removeFavorite": "Remove Favorite",
-      "noFavorites": "You can add players to favorites list.",
       "compareMode": "Compare mode",
       "compareGo": "Compare ({count})",
       "select": "Select",

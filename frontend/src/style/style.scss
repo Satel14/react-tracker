@@ -1899,6 +1899,25 @@ body {
 
   .favoritespage {
     padding-top: 14px;
+
+    h1 {
+      margin: 0 0 12px;
+      color: var(--text-strong);
+      font-size: 24px;
+      line-height: 1.25;
+    }
+  }
+
+  .favorites-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    max-width: 460px;
+    margin: 40px auto;
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.5;
   }
 
   .favorites-list {
@@ -5948,26 +5967,6 @@ body {
   }
 }
 
-.can-add-favoritelist {
-  color: color-mix(in srgb, var(--text-strong) 85.098%, transparent);
-  line-height: 1;
-  font-size: 18px;
-  text-align: center;
-  font-weight: 700;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  padding: 10px 15px;
-  border-radius: 6px;
-  white-space: nowrap;
-  text-transform: uppercase;
-  margin: 0 15px;
-  font-family: "Avenir Next LT Pro Bold";
-  letter-spacing: 1px;
-  transition: 0.3s all;
-}
-
 .site-cookie {
   width: 100%;
   max-width: 280px;
@@ -7153,6 +7152,21 @@ body {
   }
 }
 
+// The one thing to press: antd's own blue leaves its white label under AA.
+.brand-btn.ant-btn {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--bg);
+  font-weight: 700;
+
+  &:hover,
+  &:focus {
+    background: #ffe94d !important;
+    border-color: #ffe94d !important;
+    color: var(--bg) !important;
+  }
+}
+
 .leaderboard-page {
   max-width: 1100px;
   margin: 0 auto;
@@ -7348,17 +7362,6 @@ body {
 
   &__compare-btn {
     margin-left: auto;
-    background: var(--brand);
-    border-color: var(--brand);
-    color: var(--bg);
-    font-weight: 700;
-
-    &:hover,
-    &:focus {
-      background: #ffe94d !important;
-      border-color: #ffe94d !important;
-      color: var(--bg) !important;
-    }
   }
 
   &__table {

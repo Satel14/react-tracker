@@ -17,12 +17,16 @@ import {
   removeFavorite,
 } from "../cookie/store";
 import { getIconComponentPlatfrom, getPlatformAvatar } from "../helpers/other";
-import { resolveRouteIdentifier } from "../helpers/playerIdentity";
+import { isAccountIdentifier, resolveRouteIdentifier } from "../helpers/playerIdentity";
+import EmptyState from "./EmptyState";
 
 const MAX_COMPARE_SLOTS = 3;
 
+// The account id survives a change of name, the saved name does not.
+const routeIdOf = (item) => item.accountId || resolveRouteIdentifier(item);
+
 const FavoritesList = ({ t }) => {
-  const [favoritesList, setFavoritesList] = useState({});
+  const [favoritesList, setFavoritesList] = useState(null);
   const [deleteOn, setDeleteOn] = useState(false);
   const [compareOn, setCompareOn] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -90,9 +94,7 @@ const FavoritesList = ({ t }) => {
     selectedIds.slice(0, MAX_COMPARE_SLOTS).forEach((id, index) => {
       const item = lookup[id];
       if (!item) return;
-      const playerId = resolveRouteIdentifier(item) || item.id;
-      const platform = item.platform || "steam";
-      params.set(`p${index + 1}`, `${platform}:${playerId}`);
+      params.set(`p${index + 1}`, `${item.platform}:${routeIdOf(item)}`);
     });
     if ([...params.keys()].length >= 2) {
       navigate(`/compare?${params.toString()}`);
@@ -101,11 +103,16 @@ const FavoritesList = ({ t }) => {
 
   const entries = Object.values(favoritesList || {}).sort((a, b) => (b?.addedAt || 0) - (a?.addedAt || 0));
 
+  if (!favoritesList) return null;
+
   if (!entries.length) {
     return (
-      <div className="can-add-favoritelist">
-        {t("other.words.noFavorites")}
-      </div>
+      <EmptyState className="favorites-empty">
+        <span>{t("pages.favorites.empty", { button: t("other.words.addFavorite") })}</span>
+        <Button className="brand-btn" type="primary" onClick={() => navigate("/")}>
+          {t("pages.favorites.find")}
+        </Button>
+      </EmptyState>
     );
   }
 
@@ -154,8 +161,8 @@ const FavoritesList = ({ t }) => {
             placement="bottomRight"
             title={text}
             onConfirm={cleanFavorites}
-            okText="Yes"
-            cancelText="No"
+            okText={t("pages.favorites.yes")}
+            cancelText={t("pages.favorites.no")}
             className="pubg-pop"
           >
             <Button type='link' icon={<DeleteOutlined />} size="small">
@@ -166,11 +173,8 @@ const FavoritesList = ({ t }) => {
 
         <div className="favorites-list__grid">
           {entries.map((item, index) => {
-            const playerId = resolveRouteIdentifier(item) || item?.id;
-            const playerNickname = item?.nickname || playerId || "Unknown";
-            const playerPlatform = item?.platform || "steam";
-            const displayPlatform = playerPlatform === "xbl" ? "xbox" : playerPlatform;
-            const avatar = item?.avatarUrl || getPlatformAvatar(playerPlatform);
+            const playerNickname = isAccountIdentifier(item.nickname) ? t("pages.favorites.nameless") : item.nickname;
+            const avatar = item.avatarUrl || getPlatformAvatar(item.platform);
 
             const isSelected = selectedIds.includes(item.id);
             const reachedSelectionCap =
@@ -190,8 +194,8 @@ const FavoritesList = ({ t }) => {
                 <div className="favorite-card__meta">
                   <div className="favorite-card__name">{playerNickname}</div>
                   <div className="favorite-card__sub">
-                    <span className="favorite-card__platform">{getIconComponentPlatfrom(playerPlatform)}</span>
-                    <span>{displayPlatform.toUpperCase()}</span>
+                    <span className="favorite-card__platform">{getIconComponentPlatfrom(item.platform)}</span>
+                    <span>{item.platform.toUpperCase()}</span>
                   </div>
                 </div>
                 <div className="favorite-card__link">
@@ -224,7 +228,7 @@ const FavoritesList = ({ t }) => {
                     {cardBody}
                   </button>
                 ) : (
-                  <Link to={`/player/${playerPlatform}/${playerId}`} className="favorite-card__main">
+                  <Link to={`/player/${item.platform}/${encodeURIComponent(routeIdOf(item))}`} className="favorite-card__main">
                     {cardBody}
                   </Link>
                 )}
