@@ -7,9 +7,10 @@ import { MAP_META } from "../helpers/mapMeta";
 
 const MapsTab = ({ matches = [], shard, accountId, playerName, t }) => {
   // An arena or a brand-new map has no picture here to draw on.
+  const drawable = matches.filter((m) => m && MAP_META[m.rawMapName]);
   const playedMaps = Array.from(
     new Map(
-      matches.filter((m) => m && MAP_META[m.rawMapName]).map((m) => [m.rawMapName, { value: m.rawMapName, label: m.mapName || MAP_META[m.rawMapName].displayName }])
+      drawable.map((m) => [m.rawMapName, { value: m.rawMapName, label: m.mapName || m.rawMapName }])
     ).values()
   );
   const [picked, setPicked] = useState(null);
