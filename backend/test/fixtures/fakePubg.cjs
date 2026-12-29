@@ -127,6 +127,15 @@ function createFakePubg() {
   console.error = (...args) => pubg.logged.push(args.join(" "));
 
   pubg.count = (...kinds) => pubg.asked.filter((kind) => kinds.includes(kind)).length;
+  // Lets pending work go on until the condition holds. Gives up instead of
+  // hanging the whole run when it never does.
+  pubg.until = async (condition) => {
+    for (let turn = 0; turn < 1000; turn += 1) {
+      if (condition()) return;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("waited for something that never happened");
+  };
   pubg.restore = () => {
     globalThis.fetch = real.fetch;
     Date.now = real.now;

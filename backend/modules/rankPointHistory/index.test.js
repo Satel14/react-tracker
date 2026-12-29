@@ -291,6 +291,17 @@ test("readings that arrive together are written in order, each against the one b
   assert.equal(table.count("UPDATE"), 1);
 });
 
+test("a failed read is tried again with the next reading, not remembered", async () => {
+  const store = fakeStore({ loadError: new Error("neon waking up") });
+  const service = createRankPointHistoryService({ store, now: () => NOW });
+  const ask = () => service.annotate({ ...KEY, rankedGameModeStats: RANKED, rankedInfo: RANKED_INFO, matches: MATCHES });
+
+  assert.equal(await ask(), MATCHES);
+  store.loadSeries = async (key) => { store.calls.load.push(key); return [BASELINE]; };
+  assert.deepEqual((await ask()).items[0].rpDelta, { kind: "exact", value: 23 });
+  assert.equal(store.calls.load.length, 2);
+});
+
 test("a series that arrives after the wait is used for the next reading", async () => {
   let release;
   const store = fakeStore();

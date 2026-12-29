@@ -108,14 +108,12 @@ function compose({ shard, accountId, playerName, seasonId, catalog, parts, extra
 // Replaces parts of a stored answer, keeping its age. An answer that has been
 // fetched anew in the meantime wins over whatever was made from the old one.
 function amend(key, entry, change) {
-  const current = statsCache.get(key);
-  if (current && current.timestamp > entry.timestamp) return current;
+  const current = statsCache.get(key) || entry;
+  if (current.timestamp !== entry.timestamp) return current;
 
-  const isStored = current?.timestamp === entry.timestamp;
-  const base = isStored ? current : entry;
-  const next = { ...base, ...change(base) };
+  const next = { ...current, ...change(current) };
   next.data = compose(next);
-  if (isStored) statsCache.set(key, next);
+  statsCache.set(key, next);
   return next;
 }
 
@@ -241,7 +239,7 @@ function createParsePlayerRank({
     // Without lifetime stats there is no payload to build.
     const lifetime = lifetimeIsWarm ? oldLifetime : settle(lifetimeResult, (answer) => answer?.data?.attributes, oldLifetime);
     if (!lifetime?.value) throw lifetimeResult.reason || new Error("No stats found for this player");
-    if (!lifetimeIsWarm && !lifetime.carried) lifetimeStatsCache.set(lifetimeKey, lifetime);
+    lifetimeStatsCache.set(lifetimeKey, lifetime);
 
     const parts = { lifetime, season: null, ranked: null, matches: null };
     if (seasonId) {
@@ -290,7 +288,7 @@ function createParsePlayerRank({
     // One visitor's used-up share must not decide what the others see.
     const cutShort = [...results.map(({ reason }) => reason), extras.failure].some((error) => error?.ownShare);
     if (!cutShort) statsCache.set(key, entry);
-    return { entry, askedInVain: !answered.length };
+    return { entry, cutShort, askedInVain: !answered.length };
   }
 
   // The match list with an RP change on every ranked row, and the reading stored
@@ -403,6 +401,7 @@ function createParsePlayerRank({
         fetchEntry({ key, shard, accountId, text, catalog, catalogMissing: missing, seasonId, previous: known })
       );
       recordRankLookup(fetched.joined ? "coalesced" : fetched.askedInVain ? "stale" : "fresh");
+      if (fetched.cutShort) return fetched.entry.data;
       entry = withCurrentName(key, fetched.entry, text);
     }
 

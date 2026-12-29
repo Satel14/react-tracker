@@ -10,6 +10,7 @@ const { getMapMeta } = require("../mapMeta");
 const { buildPartyOverlap } = require("./party");
 const { isNoAnswer } = require("./pubgApi");
 const { encodeSegment } = require("../pubgUrlSafety");
+const { logFailure } = require("../logFailure");
 
 const MAX_MATCH_HISTORY = 8;
 const MATCH_CACHE_DURATION = 6 * 60 * 60 * 1000;
@@ -483,6 +484,8 @@ function createPlayerEnrichmentService({
       .filter(Boolean)
       .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
     const missing = limitedIds.length - items.length;
+    const failures = results.map(({ reason }) => reason).filter((reason) => reason && isNoAnswer(reason));
+    if (failures.length) logFailure(`${failures.length} of ${limitedIds.length} matches of ${playerName}`, failures[0]);
 
     return {
       matches: {
@@ -495,7 +498,7 @@ function createPlayerEnrichmentService({
         complete: Boolean(profile) && ids.length <= MAX_MATCH_HISTORY,
         ...(missing > 0 && { missing }),
       },
-      failed: results.filter(({ status, reason }) => status === "rejected" && isNoAnswer(reason)).length,
+      failed: failures.length,
     };
   }
 

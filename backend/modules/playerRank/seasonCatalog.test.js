@@ -104,7 +104,7 @@ test("a failed refresh keeps the old list, whatever its age, and waits a minute 
 test("a list without seasons is no answer: it never replaces a good one and is not kept", async () => {
   const { getSeasonCatalog } = service();
   answer = async () => ({ data: [] });
-  await assert.rejects(getSeasonCatalog("steam"));
+  await assert.rejects(getSeasonCatalog("steam"), /empty season list/);
 
   answer = async () => listOf(44);
   assert.equal((await getSeasonCatalog("steam")).currentSeasonId, seasonId(44), "asked again right away");

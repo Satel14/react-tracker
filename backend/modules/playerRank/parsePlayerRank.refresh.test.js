@@ -17,7 +17,7 @@ const history = {
     return annotates ? { ...args.matches, summary: { ...args.matches.summary, rankPoints: { reading: readings.length } } } : args.matches;
   },
 };
-const { parsePlayerRank } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
+const { parsePlayerRank, getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
 
 beforeEach(() => {
   pubg.newDay();
@@ -117,13 +117,16 @@ test("a slow view does not put older numbers over newer ones", async () => {
   pubg.minutes(29);
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
+  const then = { body: { data: { attributes: { rankedGameModeStats: pubg.ranked } } } };
   let first = true;
   pubg.faults.ranked = async () => {
-    if (first) { first = false; await gate; }
-    return null;
+    if (!first) return null;
+    first = false;
+    await gate;
+    return then;
   };
   const slow = look();
-  while (pubg.count("ranked") < 2) await new Promise((resolve) => setImmediate(resolve));
+  await pubg.until(() => pubg.count("ranked") >= 2);
 
   pubg.minutes(2);
   promote();
@@ -135,7 +138,35 @@ test("a slow view does not put older numbers over newer ones", async () => {
   const late = await slow;
   assert.equal(entryOf().data.data.matches.items.length, 3);
   assert.equal(entryOf().timestamp, pubg.now);
+  assert.equal(entryOf().data.data.season.rankedInfo.label, "Diamond 4");
   assert.equal(late.matches.items.length, 3, "and the slow view gets the newer answer too");
+  assert.equal(late.season.rankedInfo.label, "Diamond 4");
+});
+
+test("a rank that arrives late does not undo the matches that came meanwhile", async () => {
+  pubg.newPlayer();
+  await look();
+  pubg.minutes(31);
+  pubg.playMatch();
+  pubg.faults.profile = 503;
+  assert.equal((await look()).matches.items.length, 2, "sanity: the list is the old one");
+
+  pubg.minutes(1);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  pubg.faults = { ranked: async () => { await gate; return null; } };
+  const asked = pubg.count("ranked");
+  const slow = look();
+  await pubg.until(() => pubg.count("ranked") > asked);
+
+  await getPlayerExtras("steam", pubg.player.name);
+  assert.equal((await look(pubg.player.name, SEASON)).matches.items.length, 3);
+  promote();
+  release();
+  const late = await slow;
+  assert.equal(late.matches.items.length, 3);
+  assert.equal(late.season.rankedInfo.label, "Diamond 4");
+  assert.equal(entryOf().data.data.matches.items.length, 3);
 });
 
 test("one player asked for by name, by id and by season at once is fetched once", async () => {
@@ -163,7 +194,7 @@ test("a visitor who comes during the pause joins a lookup that is already on its
   pubg.faults.season = async () => { await gate; return null; };
   pubg.faults.ranked = 429;
   const first = look(pubg.player.name);
-  while (pubg.count("season") < 2) await new Promise((resolve) => setImmediate(resolve));
+  await pubg.until(() => pubg.count("season") >= 2);
   await new Promise((resolve) => setImmediate(resolve));
 
   pubg.normal["squad-fpp"].kills = 77;

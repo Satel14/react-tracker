@@ -127,6 +127,22 @@ test("a copy is found by the name the player was asked for, even when that name 
   assert.equal(getStalePlayerData("steam:Nobody:current"), null);
 });
 
+test("a copy still within its half hour is not called old because only the name could not be checked", async () => {
+  pubg.newPlayer();
+  await look();
+  for (let i = 0; i < 11; i += 1) {
+    pubg.minutes(31);
+    await look();
+  }
+  const { asOf } = await look();
+  pubg.minutes(22);
+  pubg.faults.search = 503;
+  const data = await look();
+  assert.equal(pubg.count("search"), 2, "sanity: after six hours the name is asked for again");
+  assert.equal(data.asOf, asOf);
+  assert.ok(!("stale" in data));
+});
+
 test("a failure that is news leaves its stack in the log although the page got a copy", async () => {
   pubg.newPlayer();
   await look();

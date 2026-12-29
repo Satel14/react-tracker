@@ -1026,6 +1026,13 @@ test("when no squad-mate can be read the party is unknown, and asking again woul
   assert.equal(extras.error, null);
 });
 
+test("nobody in the matches that loaded is no proof while others did not load", async () => {
+  const routes = partyRoutes({}, []);
+  const lost = [["/matches/m3", refused(503)], ...routes];
+  assert.equal((await extrasOf(lost)).party, null);
+  assert.deepEqual((await extrasOf(routes)).party, []);
+});
+
 test("without the player's own record the party is unknown, not empty", async () => {
   const routes = partyRoutes({ m0: [mateId(1)] }, []);
   routes.splice(3, 0, [`/players/${ENRICH_ACCOUNT}`, refused(503)]);
@@ -1054,4 +1061,29 @@ test("reading a match's region is given up after three seconds", async (t) => {
   assert.deepEqual(limits, [3000, 3000]);
   assert.deepEqual(extras.matchRegions, {});
   assert.equal(extras.status, "ok");
+});
+
+// A match file in a shape nobody expected looks like one that did not load.
+test("matches that could not be read leave one line, or one stack, in the log", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const lines = () => logged.mock.calls.map((call) => call.arguments.join(" "));
+
+  await matchesWith(3, { m0: [refused(503), refused(503)], m1: [refused(503), refused(503)] });
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0], /2 of 3 matches of EnrichNeo.*503/);
+
+  const odd = createService(async () => ({ data: { id: "m0", attributes: {} }, included: [null] }));
+  const { matches, incomplete } = await odd.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
+  });
+  assert.equal(matches.missing, 1);
+  assert.equal(incomplete, false, "nothing to read is not the same as nothing sent");
+
+  const broken = createService(async () => ({ data: { get id() { throw new TypeError("odd shape"); } }, included: [
+    { type: "participant", id: "p0", attributes: { stats: { playerId: ENRICH_ACCOUNT } } },
+  ] }));
+  await broken.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
+  });
+  assert.match(lines().at(-1), /TypeError: odd shape\n\s+at /);
 });
