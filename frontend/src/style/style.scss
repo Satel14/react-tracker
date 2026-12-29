@@ -6648,14 +6648,25 @@ body {
   }
 }
 
-// A phone held sideways: one row, so that the rest is left for the map.
+// A phone held sideways: the height belongs to the map, so the controls share one row
+// from about 710 px on. Narrower, the scrubber would get too short for a finger.
 @media (max-height: 480px) and (orientation: landscape) {
   .match-replay__controls {
-    gap: 8px;
+    gap: 6px;
     padding: 6px 0;
 
+    .ant-btn { padding-inline: 8px; }
+    .ant-segmented .ant-segmented-item-label { padding-inline: 6px; }
     .match-replay__speed-label { display: none; }
-    .match-replay__scrubber { min-width: 80px; }
+    .match-replay__scrubber { min-width: 70px; }
+    // No room for "7 of 8", but a layer that is off still has to show.
+    .match-replay__layers-count {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--warn);
+      font-size: 0;
+    }
   }
 }
 
