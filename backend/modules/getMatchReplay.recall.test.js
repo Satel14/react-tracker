@@ -123,6 +123,18 @@ test("somebody who comes back without a connection is seen landing", () => {
   assert.equal(player.deathTime, 1300);
 });
 
+test("a last step that the two clocks put after the death is not a return", () => {
+  const { player } = play(firstLife, sample(402, me(3090, 3010)));
+  assert.equal(player.out, undefined);
+  assert.equal(player.deathTime, 400);
+});
+
+test("a body is known by its health when nobody noted where it fell", () => {
+  const { player } = play([...walk(130, 390, 3000, 3000), kill(400, { ...me(0, 0, 0), location: null }), ...body(400, 3040, 3010)]);
+  assert.equal(player.out, undefined);
+  assert.equal(player.deathTime, 400);
+});
+
 test("a body that still claims health does not come back to life", () => {
   const { player } = play(firstLife.filter((e) => e.character?.health !== 0), body(400, 3041, 3011).map((e) => ({ ...e, character: { ...e.character, health: 100 } })));
   assert.equal(player.out, undefined);

@@ -64,6 +64,7 @@ before(async () => {
     calls.push(`telemetry ${id}`);
     await hold;
     if (id === "refused") { res.writeHead(503); return res.end(); }
+    if (id === "cut-off") { res.writeHead(200); res.write("[{"); return setTimeout(() => res.destroy(), 20); }
     if (id === "damaged") return json("[{\"_T\":\"LogMatchStart\",oops}]");
     return json(zlib.gzipSync(JSON.stringify(played(id === "huge" ? 60_000 : 0))), { "content-encoding": "gzip" });
   });
@@ -118,6 +119,9 @@ test("the tabs of one match cost one download, another viewer's replay none", as
   const other = await get(`/api/match/${id}/replay?accountId=account.bob`);
   assert.equal(other.body.data.focalTeamId, 2);
   assert.deepEqual(calls, [`record ${id}`, `telemetry ${id}`]);
+
+  const bobs = await get(`/api/match/${id}/analysis?accountId=account.bob`);
+  assert.deepEqual(bobs.body.data.loadout.weapons.map((w) => w.name), ["AKM"], "what only he did is read for him");
 });
 
 test("the scoreboard needs no telemetry", async () => {
@@ -142,9 +146,18 @@ test("a failure is named, never kept by the browser, and logged only when it is 
   assert.equal(await failure("gone", "scoreboard"), "not_found");
   assert.equal(log.mock.callCount(), 0);
   assert.equal(await failure("refused"), "unavailable");
+  assert.equal(await failure("cut-off"), "unavailable");
   assert.equal(await failure("damaged", "analysis"), "error");
-  assert.equal(log.mock.callCount(), 2);
-  assert.match(log.mock.calls[1].arguments[0], /^\[MATCH\] analysis of damaged failed: SyntaxError: .* \| at /);
+  assert.equal(log.mock.callCount(), 3);
+  assert.match(log.mock.calls[2].arguments[0], /^\[MATCH\] analysis of damaged failed: SyntaxError: .* \| at /);
+});
+
+test("an odd address is refused before anything is asked of PUBG", async () => {
+  for (const page of ["replay", "analysis", "scoreboard"]) {
+    assert.equal((await get(`/api/match/m/${page}?shard=nowhere`)).status, 422, page);
+    assert.equal((await get(`/api/match/${"x".repeat(65)}/${page}`)).status, 422, page);
+  }
+  assert.deepEqual(calls, []);
 });
 
 test("a match too large for the worker ends the worker, not the API", async (t) => {
@@ -184,12 +197,16 @@ test("a visitor who leaves the line costs no download", async () => {
 test("the maps read landings and kills, and say what could not be read", async (t) => {
   t.mock.method(console, "log", () => {});
   t.mock.method(require("node:fs/promises"), "writeFile", async () => {});
-  const ask = async (matchIds) => (await get("/api/player/heatmap/aggregate", {
+  const ask = async (matchIds, accountId = "account.alice") => (await get("/api/player/heatmap/aggregate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ shard: "steam", accountId: "account.alice", playerName: "alice", map: "Baltic_Main", matchIds }),
+    body: JSON.stringify({ shard: "steam", accountId, map: "Baltic_Main", matchIds }),
   })).body;
   const { data } = await ask([fresh(), "gone", "refused"]);
   assert.equal(data.failed, 2);
   assert.equal(data.mapMax, 8160);
+
+  calls = [];
+  assert.equal((await ask([fresh()], "account.stranger")).data.failed, 0, "he was not in that match");
+  assert.deepEqual(downloads(), []);
 });

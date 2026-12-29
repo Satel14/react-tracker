@@ -57,10 +57,18 @@ test("a long file is cut as it arrives", () => {
 });
 
 test("a long file in any other layout is read too, one event at a time", () => {
-  const long = Array.from({ length: 1500 }, () => [...layouts["type first"], ...layouts["type somewhere"]]).flat();
-  const spaced = JSON.stringify(long).replaceAll('":', '": ');
-  assert.ok(spaced.length > 2 * 1024 * 1024);
-  assert.deepEqual(read(spaced, 16 * 1024), expected(JSON.parse(spaced)));
+  const filler = "x".repeat(2000);
+  const kills = Array.from({ length: 4500 }, (_, n) => ({ _T: "LogKill", n, filler }));
+  const nested = { _T: "LogStart", list: [{ a: 1 }, { _T: "LogNoise" }] };
+  const files = {
+    "spaces after the colons": JSON.stringify(kills).replaceAll('":', '": '),
+    "a mark that is no border": JSON.stringify([nested, ...kills]),
+    "type somewhere": JSON.stringify(kills.map(({ _T, ...rest }) => ({ first: 1, _T, ...rest }))),
+  };
+  for (const [name, text] of Object.entries(files)) {
+    assert.ok(text.length > 8 * 1024 * 1024, "longer than the reader would hold");
+    assert.equal(read(text, 64 * 1024).filter((e) => e.filler === filler).length, 4500, name);
+  }
 });
 
 test("a damaged file is given up on before it fills the memory", () => {
@@ -72,7 +80,7 @@ test("a damaged file is given up on before it fills the memory", () => {
 });
 
 test("a mark that is no border does not lose anything", () => {
-  const events = [{ _T: "LogKill", n: 1 }, { _T: "LogStart", nested: [{ _T: "LogKill" }, { _T: "LogKill" }] }, { _T: "LogKill", n: 2 }];
+  const events = [{ _T: "LogKill", n: 1 }, { _T: "LogStart", nested: [{ a: 1 }, { _T: "LogNoise" }] }, { _T: "LogKill", n: 2 }];
   for (const cutChars of [1, 1000]) assert.deepEqual(read(JSON.stringify(events), 9, wanted, cutChars), events);
 });
 

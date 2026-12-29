@@ -111,6 +111,12 @@ test("a crash answers whoever waited for that match, and the line goes on with a
   assert.match(console.log.mock.calls[0].arguments[0], /replay of m1.*OUT_OF_MEMORY/);
 });
 
+test("a worker that just ends is a crash too", async () => {
+  const waiting = ask("m1");
+  current().emit("exit", 0);
+  await assert.rejects(waiting, (e) => failureCode(e) === "unavailable");
+});
+
 test("a worker that never answers is replaced", async () => {
   const stuck = ask("m1");
   const waiting = ask("m2");
@@ -137,6 +143,9 @@ test("an idle worker lets the process end, and goes after a while", async () => 
   mock.timers.tick(IDLE_MS - 1);
   const second = ask("m2");
   assert.equal(workers.length, 1, "still the same worker");
+  assert.equal(current().holdsProcess, true);
+  mock.timers.tick(10);
+  assert.equal(current().alive, true, "nobody goes home in the middle of a match");
   current().answer("done");
   await second;
 

@@ -308,7 +308,10 @@ test("a recalled player who dies again is read at the second death", () => {
 });
 
 test("a body reporting its position is not a second life", () => {
-  const out = buildLoadout(firstLife, { accountId: "account.me" });
-  assert.equal(out.cutoff, "death");
-  assert.deepEqual(out.weapons.map((w) => w.name), ["M416"]);
+  const nobodyKnowsWhere = firstLife.map((e) => (e._T === "LogPlayerKillV2" ? died(100) : e));
+  for (const events of [firstLife, nobodyKnowsWhere]) {
+    const out = buildLoadout(events, { accountId: "account.me" });
+    assert.equal(out.cutoff, "death");
+    assert.deepEqual(out.weapons.map((w) => w.name), ["M416"]);
+  }
 });
