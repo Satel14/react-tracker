@@ -246,6 +246,16 @@ describe("following a player", () => {
   });
 });
 
+it("waits with the camera where a recalled player fell, and goes on with him once he is back", () => {
+  const positions = [{ t: 0, x: 1400, y: 1000 }, { t: 10, x: 1500, y: 1000 }, { t: 60, x: 5000, y: 3000 }, { t: 100, x: 5000, y: 3400 }];
+  const back = { name: "Back", accountId: "a.back", teamId: 4, isFocal: false, positions, out: [[10, 60]], deathTime: null, dropTime: null };
+  const { clockRef, wheel, cam } = mount({ data: { ...data, players: [back] }, focusedAccountId: "a.back", follow: true });
+  wheel(-120, 6);
+  const at = (t) => { act(() => clockRef.current.seek(t)); run(); return [Math.round(cam().cx), Math.round(cam().cy)]; };
+  expect([5, 10, 35, 59].map(at)).toEqual([[1450, 1000], [1500, 1000], [1500, 1000], [1500, 1000]]);
+  expect([60, 80].map(at)).toEqual([[5000, 3000], [5000, 3200]]);
+});
+
 describe("clicks on the map", () => {
   it("selects at once, and clears a selection only when no second click follows", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
