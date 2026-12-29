@@ -102,6 +102,10 @@ const MAX_MISSING = 0.1;
 // Fewer readings than this cannot say whether a day fits its season.
 const MIN_TO_JUDGE = 20;
 
+// Left to itself Node waits five minutes for a server that took the request and
+// went quiet.
+const ANSWER_WITHIN_MS = 15_000;
+
 const collect = async ({
   shard,
   seasonId,
@@ -115,6 +119,7 @@ const collect = async ({
   // Both belong to the whole run, which may have spent time on an earlier day.
   startedAt = now(),
   deadlineMs = 90 * 60_000,
+  answerWithinMs = ANSWER_WITHIN_MS,
   perMatch,
   day,
   onObservations,
@@ -171,6 +176,9 @@ const collect = async ({
     }
   };
 
+  const ask = (url) => tryCall(() => doFetch(url, { headers, signal: AbortSignal.timeout(answerWithinMs) }));
+  const body = async (response) => tryCall(() => response.json());
+
   // Only metered calls go through the pacer. /matches is free, so waiting on it
   // would just make the run longer for nothing.
   const metered = async (url) => {
@@ -178,7 +186,7 @@ const collect = async ({
       const delay = pacer.delayBefore(now());
       if (delay > 0) await sleep(delay);
 
-      const response = await tryCall(() => doFetch(url, { headers }));
+      const response = await ask(url);
       if (!response) continue;
       if (response.status === 429) {
         pacer.rateLimited({ resetAt: header(response.headers, "x-ratelimit-reset") });
@@ -193,9 +201,6 @@ const collect = async ({
     }
     return null;
   };
-
-  const free = async (url) => tryCall(() => doFetch(url, { headers }));
-  const body = async (response) => tryCall(() => response.json());
 
   // 1. The sample: one metered call for ~1100 match ids.
   const sampleUrl = `${BASE}/${shard}/samples?filter[createdAt-start]=${encodeURIComponent(`${day}T12:00:00Z`)}`;
@@ -219,7 +224,7 @@ const collect = async ({
       aborted = true;
       break;
     }
-    const response = await free(`${BASE}/${shard}/matches/${id}`);
+    const response = await ask(`${BASE}/${shard}/matches/${id}`);
     matchesSeen += 1;
     if (!response || response.status !== 200) {
       matchesFailed += 1;

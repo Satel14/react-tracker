@@ -1088,6 +1088,21 @@ test("a match classification that rejects is counted, not fatal", async () => {
   assert.equal(result.rankedMatches, 1);
 });
 
+test("a request PUBG never answers is given up", { timeout: 5_000 }, async () => {
+  const api = fakeApi({ matchTypes: competitive(2) });
+  const unanswered = (signal) => new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
+  const result = await run(api, {
+    answerWithinMs: 5,
+    fetch: (url, { signal }) => (/match-0$|account\.0*1\d\d\//.test(url) ? unanswered(signal) : api.fetch(url)),
+  });
+
+  assert.equal(result.matchesFailed, 1);
+  assert.equal(result.rankedMatches, 1);
+  assert.equal(result.playersFailed, 15);
+});
+
 test("a body that will not parse is counted, not fatal", async () => {
   let thrown = false;
   const api = fakeApi({
