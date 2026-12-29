@@ -22,6 +22,7 @@ vi.mock("../cookie/store", () => ({
   addHistory: (...args) => addHistory(...args),
   isFavorite: () => Promise.resolve(false),
   toggleFavorite: () => Promise.resolve({ favorited: false }),
+  refreshFavorite: () => {},
 }));
 
 vi.mock("./MapsTab", () => ({ default: () => <div data-testid="maps-tab" /> }));
@@ -130,10 +131,13 @@ test("never requests reports with the previous player's identity after navigatin
 
   renderAt();
   await screen.findByText("PlayerA");
+  openReportsTab();
+  await waitFor(() => expect(getPlayerReports).toHaveBeenCalledTimes(1));
   const callsBeforeNavigation = getPlayerReports.mock.calls.length;
 
   fireEvent.click(screen.getByTestId("go-b"));
   await screen.findByText("PlayerB");
+  openReportsTab();
   await waitFor(() => {
     expect(getPlayerReports).toHaveBeenCalledWith("account.PlayerB", "PlayerB");
   });
@@ -142,9 +146,30 @@ test("never requests reports with the previous player's identity after navigatin
   expect(callsAfterNavigation.length).toBeGreaterThan(0);
   expect(callsAfterNavigation.map(([accountId]) => accountId)).not.toContain("account.PlayerA");
   expect(callsAfterNavigation.map(([, playerName]) => playerName)).not.toContain("PlayerA");
-  // Exactly one, and it carries the account id: the name-only call this used to
-  // make on mount was thrown away by the one that followed it.
   expect(callsAfterNavigation).toEqual([["account.PlayerB", "PlayerB"]]);
+});
+
+test("the clips of one player never stand on the next one's page", async () => {
+  const next = deferred();
+  getPlayerData.mockImplementation((_platform, gameId) => Promise.resolve(rankPayload(gameId)));
+  getPlayerReports.mockImplementation((_accountId, playerName) =>
+    playerName === "PlayerA" ? Promise.resolve(reportsPayload("AlphaKiller")) : next.promise
+  );
+
+  renderAt();
+  await screen.findByText("PlayerA");
+  openReportsTab();
+  await screen.findByText("AlphaKiller");
+
+  fireEvent.click(screen.getByTestId("go-b"));
+  await screen.findByText("PlayerB");
+  openReportsTab();
+  await waitFor(() => expect(getPlayerReports).toHaveBeenLastCalledWith("account.PlayerB", "PlayerB"));
+  expect(screen.queryByText("AlphaKiller")).not.toBeInTheDocument();
+
+  next.reject(new Error("no clips today"));
+  expect(await screen.findByText(en.pages.player.reports.fetchError)).toBeInTheDocument();
+  expect(screen.queryByText("AlphaKiller")).not.toBeInTheDocument();
 });
 
 test("ignores a late reports response for the previous player", async () => {
@@ -158,6 +183,7 @@ test("ignores a late reports response for the previous player", async () => {
 
   renderAt();
   await screen.findByText("PlayerA");
+  openReportsTab();
 
   fireEvent.click(screen.getByTestId("go-b"));
   await screen.findByText("PlayerB");
@@ -183,6 +209,7 @@ test("ignores a late reports rejection for the previous player", async () => {
 
   renderAt();
   await screen.findByText("PlayerA");
+  openReportsTab();
 
   fireEvent.click(screen.getByTestId("go-b"));
   await screen.findByText("PlayerB");
@@ -194,7 +221,7 @@ test("ignores a late reports rejection for the previous player", async () => {
   await flush();
 
   expect(screen.getByText("BravoKiller")).toBeInTheDocument();
-  expect(screen.queryByText("stale reports failure")).not.toBeInTheDocument();
+  expect(screen.queryByText(en.pages.player.reports.fetchError)).not.toBeInTheDocument();
 });
 
 test("does not record the previous player under the new route's platform", async () => {

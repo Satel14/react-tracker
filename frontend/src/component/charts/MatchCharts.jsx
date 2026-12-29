@@ -103,7 +103,7 @@ const MapTooltip = ({ active, payload, t }) => {
     <div style={TOOLTIP_STYLE}>
       <div style={{ fontWeight: 600, marginBottom: 4 }}>{item.mapName}</div>
       <div>{t("pages.player.stats.matchesPlayed")}: <strong>{item.matches}</strong></div>
-      <div>{t("pages.player.charts.avgPlacement")}: <strong>#{item.avgPlacement}</strong></div>
+      <div>{t("pages.player.charts.avgPlacement")}: <strong>{item.avgPlacement === null ? "—" : `#${item.avgPlacement}`}</strong></div>
       <div>{t("pages.player.charts.avgKills")}: <strong>{item.avgKills}</strong></div>
       <div>{t("pages.player.stats.wins")}: <strong>{item.wins}</strong></div>
     </div>
@@ -358,11 +358,14 @@ export const MapPerformanceChart = ({ items, t }) => {
       const kills = Number(m.kills) || 0;
       const wins = m.isWin ? 1 : 0;
       if (!groups.has(name)) {
-        groups.set(name, { mapName: name, matches: 0, placementSum: 0, killsSum: 0, wins: 0 });
+        groups.set(name, { mapName: name, matches: 0, placed: 0, placementSum: 0, killsSum: 0, wins: 0 });
       }
       const entry = groups.get(name);
       entry.matches += 1;
-      if (Number.isFinite(placement) && placement > 0) entry.placementSum += placement;
+      if (Number.isFinite(placement) && placement > 0) {
+        entry.placed += 1;
+        entry.placementSum += placement;
+      }
       entry.killsSum += kills;
       entry.wins += wins;
     });
@@ -371,7 +374,7 @@ export const MapPerformanceChart = ({ items, t }) => {
       .map((entry) => ({
         mapName: translateMapName(entry.mapName, t),
         matches: entry.matches,
-        avgPlacement: entry.matches ? Math.round(entry.placementSum / entry.matches) : 0,
+        avgPlacement: entry.placed ? Math.round(entry.placementSum / entry.placed) : null,
         avgKills: entry.matches ? Number((entry.killsSum / entry.matches).toFixed(1)) : 0,
         wins: entry.wins,
       }))

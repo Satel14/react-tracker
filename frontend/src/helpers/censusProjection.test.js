@@ -46,6 +46,16 @@ describe("the nightly projection carries everything the page reads", () => {
     expect(program).toContain(".metrics.damage.n");
   });
 
+  // Without it the static page never says that a young season is still moving.
+  it("projects how old the season was", () => {
+    expect(program).toContain("seasonDay: .data.seasonDay");
+  });
+
+  // The health watch reads the committed file, not the API.
+  it("projects the days missing from the window", () => {
+    expect(program).toContain("missingDays: .data.missingDays");
+  });
+
   it("projects the row's own gate, which decides whether it is drawn at all", () => {
     for (const field of ["tier", "accounts", "publishable"]) {
       expect(program).toContain(field);

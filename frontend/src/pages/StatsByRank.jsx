@@ -150,9 +150,8 @@ const StatsByRank = ({ t, load = getRankDistribution, days = 7, snapshot = CENSU
             <BenchmarkTable t={t} rows={rows} />
           </div>
 
-          {/* Under the table, not in a tooltip: the pair of numbers in every
-              cell needs one sentence to be read correctly, and a phone cannot
-              hover for it. */}
+          {/* Under the table, not in a tooltip: the numbers in every cell need
+              a sentence to be read correctly, and a phone cannot hover. */}
           <p className="stats-by-rank__spread-note">
             {t("pages.statsByRank.table.spread")}
           </p>

@@ -16,6 +16,10 @@ const {
 const DECAY_TIERS = new Set(["diamond", "crystal", "master", "grandmaster", "survivor", "top500"]);
 const DECAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Where KRAFTON's rule starts. Here the page tells the player what happened, so
+// this list holds only the tiers the rule names.
+const NAMED_DECAY_TIERS = new Set(["diamond", "master", "survivor"]);
+
 // Keep in step with MAX_MATCH_HISTORY in playerRank/enrichment.js. Only used to
 // tell a full page (which may be hiding older matches) from a short one.
 const MAX_HISTORY = 8;
@@ -93,20 +97,39 @@ function buildSpans({ series, n, dRounds, dRP, rowsAt, exactRows }) {
       kind = k === j && rounds === 1 && rows.every((row) => exactRows.has(row)) ? "exact" : "group";
     } else if (rounds > 0) kind = "group";
     else kind = value !== 0 ? "adjustment" : "none";
-    spans.push({ from: series[k - 1].lastSeenAt, to: series[j].firstSeenAt, kind, value, rounds });
+    spans.push({ from: series[k - 1].lastSeenAt, to: series[j].firstSeenAt, kind, value, rounds, baseline: series[k - 1] });
     k = j + 1;
   }
   return spans;
 }
 
+// The rounds have stood still since the baseline was first seen, however often
+// it was seen again. A ranked match in the list restarts the week even when it
+// was left too early to count as a round.
+function isDecay({ kind, value, to, baseline }, items) {
+  if (kind !== "adjustment" || value >= 0) return false;
+  if (!NAMED_DECAY_TIERS.has(String(baseline.tier).toLowerCase())) return false;
+  const idleSince = items
+    .filter(isCompetitive)
+    .map((item) => parseTime(item.createdAt))
+    .reduce((latest, at) => (at !== null && at <= to ? Math.max(latest, at) : latest), baseline.firstSeenAt);
+  return to - idleSince > DECAY_WINDOW_MS;
+}
+
 // A trailing 0/0 span (two instances stored the same reading) records no change,
 // so the newest span that means anything is the one before it.
-function summarize(spans) {
+function summarize(spans, items) {
   let k = spans.length - 1;
   while (k >= 0 && spans[k].kind === "none") k -= 1;
   const newest = spans[k];
   if (!newest || (newest.kind !== "group" && newest.kind !== "adjustment")) return null;
-  return { kind: newest.kind, value: newest.value, matches: newest.rounds, since: newest.from };
+  return {
+    kind: newest.kind,
+    value: newest.value,
+    matches: newest.rounds,
+    since: newest.from,
+    ...(isDecay(newest, items) && { decay: true }),
+  };
 }
 
 // The annotated object replaces `matches` in the payload that gets cached, so
@@ -115,7 +138,7 @@ function summarize(spans) {
 function withDeltas(matches, items, deltas, summary, spans) {
   return {
     ...matches,
-    summary: { ...summary, rankPoints: spans ? summarize(spans) : null },
+    summary: { ...summary, rankPoints: spans ? summarize(spans, items) : null },
     items: items.map((item, index) => ({
       ...item,
       rpDelta:
@@ -148,6 +171,7 @@ function attributeRankPoints({ series: raw, matches }) {
     items,
     fetchedAt: parseTime(matches?.fetchedAt),
     complete: matches?.complete === true,
+    hasGaps: Number(matches?.missing) > 0,
     maxHistory: MAX_HISTORY,
   });
 

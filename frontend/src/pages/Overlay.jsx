@@ -1,15 +1,22 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { translate } from "react-switch-lang";
+import { getLanguage } from "react-switch-lang";
 import { getPlayerData } from "../api/player";
+import { LANGUAGES } from "../Language/chooseLanguage";
+import en from "../Language/en.json";
+import ua from "../Language/ua.json";
+import { classifyPlayerError } from "../helpers/playerError";
 import { resolvePreferredPlayerName } from "../helpers/playerIdentity";
-import { statDisplay } from "../helpers/playerStats";
+import { statDisplay, statNumber } from "../helpers/playerStats";
 
 const REFRESH_DEFAULT_SEC = 60;
 const REFRESH_MIN_SEC = 30;
 const REFRESH_MAX_SEC = Math.floor(2147483647 / 1000);
 
-const getStat = (stats, key, fallback = "0") => statDisplay(stats, key, fallback);
+// Read here and not through t(): OBS has no saved language, so the address may
+// name one that the rest of the app has not loaded.
+const DICTIONARIES = { en, ua };
+const LOCALES = { en: "en-US", ua: "uk-UA" };
 
 const placementTier = (placement) => {
   const p = Number(placement);
@@ -20,7 +27,25 @@ const placementTier = (placement) => {
   return "rest";
 };
 
-const Overlay = ({ t }) => {
+// `answer` is a reply without a player in it, or the error the request ended with.
+const isMissing = (answer) => {
+  if (answer?.code) return answer.code === "not_found";
+  return answer?.status === 422 || classifyPlayerError(answer?.message).code === "not_found";
+};
+
+// A part PUBG did not answer for stays as the card already had it.
+const fillGaps = (shown, answer) => {
+  if (!shown || !answer.unanswered?.length) return answer;
+  const lacks = (part) => answer.unanswered.includes(part);
+  return {
+    ...answer,
+    season: lacks("ranked") ? shown.season : answer.season,
+    matches: lacks("matches") ? shown.matches : answer.matches,
+    unanswered: answer.unanswered.filter((part) => shown.unanswered?.includes(part)),
+  };
+};
+
+const Overlay = () => {
   const { platform, gameId } = useParams();
   const [searchParams] = useSearchParams();
 
@@ -33,38 +58,56 @@ const Overlay = ({ t }) => {
   );
   const bgMode = searchParams.get("bg") || "dark";
   const accent = searchParams.get("accent") || null;
+  const requestedLanguage = searchParams.get("lang");
+  const language = LANGUAGES.includes(requestedLanguage) ? requestedLanguage : getLanguage();
+  const words = DICTIONARIES[language].pages.overlay;
 
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const response = await getPlayerData(platform, gameId, null);
-      const payload = response?.data?.data || response?.data || null;
-      if (payload && payload.platformInfo) {
-        setData(payload);
-        setError(null);
-      } else {
-        setError(t("pages.overlay.errorNoPlayer"));
-      }
-    } catch (err) {
-      setError(err?.message || t("pages.overlay.errorGeneric"));
-    }
-  }, [platform, gameId, t]);
-
+  // Goes on in a tab the browser calls hidden: OBS may report a source that way
+  // while it is on the stream.
   useEffect(() => {
-    fetchData();
-    const id = setInterval(fetchData, refreshSec * 1000);
-    return () => clearInterval(id);
-  }, [fetchData, refreshSec]);
+    let active = true;
+    setData(null);
+    setError(null);
 
+    const load = async () => {
+      const answer = await getPlayerData(platform, gameId, null, { notify: false, source: "overlay" })
+        .catch((failure) => failure);
+      if (!active) return;
+      const payload = answer?.data?.data || answer?.data || null;
+      if (!payload?.platformInfo) {
+        setError(isMissing(answer) ? "errorNoPlayer" : "errorGeneric");
+        return;
+      }
+      setData((shown) => fillGaps(shown, payload));
+      setError(null);
+    };
+
+    load();
+    const id = setInterval(load, refreshSec * 1000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [platform, gameId, refreshSec]);
+
+  const writeNumber = (value, format) => value.toLocaleString(LOCALES[language], format);
   const stats = data?.segments?.[0]?.stats || {};
+  const getStat = (key, { fallback = "0", unit = "", ...format } = {}) => {
+    const value = statNumber(stats, key);
+    return value === null ? statDisplay(stats, key, fallback) : `${writeNumber(value, format)}${unit}`;
+  };
   const season = data?.season || null;
   const rankedInfo = season?.rankedInfo || null;
+  const isRankKnown = Boolean(rankedInfo) || !data?.unanswered?.includes("ranked");
   const platformInfo = data?.platformInfo || {};
   const nickname = resolvePreferredPlayerName(platformInfo.platformUserHandle, gameId) || gameId;
   const rankBadge = rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
-  const rankLabel = rankedInfo?.label || "Unranked";
+  const rankLabel = rankedInfo?.label && rankedInfo.label !== "Unranked"
+    ? rankedInfo.label
+    : DICTIONARIES[language].pages.player.rank.unranked;
   const rp = rankedInfo?.currentRankPoint == null || rankedInfo.currentRankPoint === ""
     ? NaN : Number(rankedInfo.currentRankPoint);
   const matchItems = Array.isArray(data?.matches?.items) ? data.matches.items : [];
@@ -78,50 +121,53 @@ const Overlay = ({ t }) => {
     <div className={`overlay-page overlay-page--${bgMode}`}>
       <div className={`overlay-card overlay-card--${bgMode}`} style={cardStyle}>
         {error && !data ? (
-          <div className="overlay-card__error">{error}</div>
+          <div className="overlay-card__error">{words[error]}</div>
         ) : !data ? (
-          <div className="overlay-card__loading">{t("pages.overlay.loading")}</div>
+          <div className="overlay-card__loading">{words.loading}</div>
         ) : (
           <>
             <div className="overlay-card__head">
-              <img
-                src={rankBadge}
-                alt={rankLabel}
-                className="overlay-card__rank"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
-                }}
-              />
+              {isRankKnown ? (
+                <img
+                  src={rankBadge}
+                  alt={rankLabel}
+                  className="overlay-card__rank"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
+                  }}
+                />
+              ) : <div className="overlay-card__rank" />}
               <div className="overlay-card__identity">
                 <strong>{nickname}</strong>
-                <span>{rankLabel}{Number.isFinite(rp) ? ` - ${rp.toLocaleString()} RP` : ""}</span>
+                {isRankKnown ? <span>{rankLabel}{Number.isFinite(rp) ? ` - ${writeNumber(rp)} RP` : ""}</span> : null}
               </div>
               <div className="overlay-card__brand">PUBG TRACKER</div>
             </div>
 
             <div className="overlay-card__stats">
               <div className="overlay-stat">
-                <span>{t("pages.overlay.statKd")}</span>
-                <strong>{getStat(stats, "kd", "0")}</strong>
+                <span>{words.statKd}</span>
+                <strong>{getStat("kd", { minimumFractionDigits: 2 })}</strong>
               </div>
               <div className="overlay-stat">
-                <span>{t("pages.overlay.statWin")}</span>
-                <strong>{getStat(stats, "wlPercentage", "0%")}</strong>
+                <span>{words.statWin}</span>
+                <strong>{getStat("wlPercentage", { fallback: "0%", unit: "%" })}</strong>
               </div>
               <div className="overlay-stat">
-                <span>{t("pages.overlay.statAvgDmg")}</span>
-                <strong>{getStat(stats, "avgDamage", "0")}</strong>
+                <span>{words.statAvgDmg}</span>
+                <strong>{getStat("avgDamage")}</strong>
               </div>
               <div className="overlay-stat">
-                <span>{t("pages.overlay.statMatches")}</span>
-                <strong>{getStat(stats, "matchesPlayed", "0")}</strong>
+                <span>{words.statMatches}</span>
+                <strong>{getStat("matchesPlayed")}</strong>
               </div>
             </div>
+            <p className="overlay-card__scope">{words.scope}</p>
 
             {recentPlacements.length ? (
               <div className="overlay-card__recent">
-                <span>{t("pages.overlay.lastMatches")}</span>
+                <span>{words.lastMatches}</span>
                 <div className="overlay-card__dots">
                   {recentPlacements.map((item) => (
                     <i
@@ -140,4 +186,4 @@ const Overlay = ({ t }) => {
   );
 };
 
-export default translate(Overlay);
+export default Overlay;

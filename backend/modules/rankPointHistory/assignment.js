@@ -79,8 +79,9 @@ function sanitizeSeries(raw) {
 }
 
 // Per-item [lo, hi] over interval indices, plus where an interval is allowed to
-// hold rounds we cannot see.
-function feasibilityWindows({ series, items, fetchedAt = null, complete = false, maxHistory }) {
+// hold rounds we cannot see. `hasGaps` means a match is missing from the list
+// itself, and nothing says where.
+function feasibilityWindows({ series, items, fetchedAt = null, complete = false, hasGaps = false, maxHistory }) {
   const n = series.length - 1;
   const windows = {};
 
@@ -117,7 +118,7 @@ function feasibilityWindows({ series, items, fetchedAt = null, complete = false,
 
   return {
     windows,
-    slackAllowed: (k) => openOlder(k) || openNewer(k),
+    slackAllowed: (k) => hasGaps || openOlder(k) || openNewer(k),
   };
 }
 

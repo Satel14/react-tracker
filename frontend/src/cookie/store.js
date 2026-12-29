@@ -1,4 +1,4 @@
-import { isAccountIdentifier, normalizePlatform } from "../helpers/playerIdentity";
+import { isAccountIdentifier, normalizePlatform, stripPlatformPrefix } from "../helpers/playerIdentity";
 import { readStoredItem, writeStoredItem, removeStoredItem } from "../helpers/browserStorage";
 
 const HISTORY_KEY = "history";
@@ -58,29 +58,53 @@ function emitHistoryUpdated(history) {
   );
 }
 
-function getHistoryEntryId(platform, gameid) {
-  const id = String(gameid || "").trim();
+function getEntryId(platform, playerId) {
+  const id = String(playerId || "").trim();
   if (!id) return null;
   return `${normalizePlatform(platform)}:${id}`;
 }
 
-function normalizeFavorite(payload = {}) {
-  const id = String(payload.accountId || payload.gameId || payload.id || "").trim();
-  if (!id) return null;
+const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
 
-  const gameId = String(payload.gameId || payload.accountId || payload.id || "").trim() || id;
-  const nickname = String(payload.nickname || payload.playerName || gameId || id).trim() || id;
-  const platform = String(payload.platform || "steam").trim() || "steam";
+function normalizeFavorite(payload) {
+  if (!payload || typeof payload !== "object") return null;
+
+  const platform = normalizePlatform(text(payload.platform));
+  const gameId = text(payload.gameId) || text(payload.accountId) || stripPlatformPrefix(text(payload.id), platform);
+  const accountId = text(payload.accountId) || (isAccountIdentifier(gameId) ? gameId : null);
+  const id = getEntryId(platform, accountId || gameId);
+  if (!id) return null;
 
   return {
     id,
     gameId,
-    accountId: payload.accountId ? String(payload.accountId).trim() : null,
-    nickname,
+    accountId,
+    nickname: text(payload.nickname) || gameId,
     platform,
-    avatarUrl: payload.avatarUrl || payload.avatar || null,
-    addedAt: Date.now(),
+    avatarUrl: text(payload.avatarUrl) || null,
+    addedAt: Number(payload.addedAt) || 0,
   };
+}
+
+// The only way to read the list. Older entries are keyed by the account id
+// alone: they move to `platform:id` here, once. Whatever is not a saved player
+// is dropped, so one bad entry cannot take the whole page down.
+function readFavorites() {
+  const stored = readObject(FAVORITES_KEY);
+  const favorites = {};
+  Object.values(stored).forEach((entry) => {
+    const item = normalizeFavorite(entry);
+    if (item) favorites[item.id] = item;
+  });
+
+  if (Object.keys(stored).some((key) => !favorites[key])) writeObject(FAVORITES_KEY, favorites);
+  return favorites;
+}
+
+function saveFavorites(favorites) {
+  writeObject(FAVORITES_KEY, favorites);
+  emitFavoritesUpdated(favorites);
+  return favorites;
 }
 
 const isAccountOnlyHistoryEntry = (entry = {}) =>
@@ -130,7 +154,7 @@ export const addHistory = async (
 ) => {
   const platformSlug = normalizePlatform(platform);
   const id = String(gameid || "").trim();
-  const entryId = getHistoryEntryId(platformSlug, id);
+  const entryId = getEntryId(platformSlug, id);
   if (!entryId) return null;
 
   const history = readObject(HISTORY_KEY);
@@ -179,95 +203,57 @@ export const cacheRecentSearches = async (items) => {
   });
 };
 
-export const getFavorites = async () => readObject(FAVORITES_KEY);
+export const getFavorites = async () => readFavorites();
 
-export const getFavoritesCount = async () => {
-  const favorites = await getFavorites();
-  return Object.keys(favorites || {}).length;
+export const getFavoritesCount = async () => Object.keys(readFavorites()).length;
+
+// Without a platform: saved from any of them.
+export const isFavorite = async (id, platform) => {
+  const favorites = readFavorites();
+  if (platform) return Boolean(favorites[getEntryId(platform, id)]);
+  return Object.values(favorites).some((item) => item.accountId === id || item.gameId === id);
 };
 
-export const isFavorite = async (id) => {
-  const key = String(id || "").trim();
-  if (!key) return false;
-  const favorites = await getFavorites();
-  return Boolean(favorites[key]);
-};
-
-const addFavorite = async (payload) => {
-  const item = normalizeFavorite(payload);
-  if (!item) return null;
-
-  const favorites = readObject(FAVORITES_KEY);
-  const next = { ...favorites };
-  const existing = next[item.id];
-
-  if (existing && existing.addedAt) {
-    item.addedAt = existing.addedAt;
-  }
-
-  delete next[item.id];
-  next[item.id] = item;
-
-  const ids = Object.keys(next);
-  while (ids.length > MAX_FAVORITES_ITEMS) {
-    const oldestKey = ids.shift();
-    delete next[oldestKey];
-  }
-
-  writeObject(FAVORITES_KEY, next);
-  emitFavoritesUpdated(next);
-
-  return {
-    added: !existing,
-    item,
-    favorites: next,
-  };
-};
-
-export const removeFavorite = async (id) => {
-  const key = String(id || "").trim();
-  if (!key) return { removed: false, favorites: readObject(FAVORITES_KEY) };
-
-  const favorites = readObject(FAVORITES_KEY);
-  if (!favorites[key]) {
-    return {
-      removed: false,
-      favorites,
-    };
-  }
+export const removeFavorite = async (entryId) => {
+  const favorites = readFavorites();
+  if (!favorites[entryId]) return { removed: false, favorites };
 
   const next = { ...favorites };
-  delete next[key];
-
-  writeObject(FAVORITES_KEY, next);
-  emitFavoritesUpdated(next);
-
-  return {
-    removed: true,
-    favorites: next,
-  };
+  delete next[entryId];
+  return { removed: true, favorites: saveFavorites(next) };
 };
 
 export const toggleFavorite = async (payload) => {
   const item = normalizeFavorite(payload);
   if (!item) return null;
 
-  const currentlyFavorite = await isFavorite(item.id);
-  if (currentlyFavorite) {
+  const favorites = readFavorites();
+  if (favorites[item.id]) {
     const result = await removeFavorite(item.id);
-    return {
-      favorited: false,
-      favorites: result?.favorites || {},
-      item,
-    };
+    return { favorited: false, favorites: result.favorites, item };
+  }
+  if (Object.keys(favorites).length >= MAX_FAVORITES_ITEMS) {
+    return { favorited: false, full: true, max: MAX_FAVORITES_ITEMS, favorites, item };
   }
 
-  const result = await addFavorite(item);
-  return {
-    favorited: true,
-    favorites: result?.favorites || {},
-    item: result?.item || item,
-  };
+  const added = { ...item, addedAt: Date.now() };
+  return { favorited: true, favorites: saveFavorites({ ...favorites, [added.id]: added }), item: added };
+};
+
+// Takes the platformInfo of a profile that has just loaded: a saved player gets
+// the name and picture they have now. An account id never replaces a name.
+export const refreshFavorite = async (platform, platformInfo) => {
+  const favorites = readFavorites();
+  const saved = favorites[getEntryId(platform, platformInfo?.platformUserId)];
+  if (!saved) return false;
+
+  const handle = text(platformInfo.platformUserHandle);
+  const nickname = handle && !isAccountIdentifier(handle) ? handle : saved.nickname;
+  const avatarUrl = text(platformInfo.avatarUrl) || saved.avatarUrl;
+  if (nickname === saved.nickname && avatarUrl === saved.avatarUrl) return false;
+
+  saveFavorites({ ...favorites, [saved.id]: { ...saved, nickname, avatarUrl } });
+  return true;
 };
 
 export const clearFavorites = async () => {

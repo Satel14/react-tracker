@@ -22,19 +22,22 @@ function normalizeAccountId(accountId) {
   return null;
 }
 
+const failure = (message, details) => Object.assign(new Error(message), details);
+
 async function doRequest(url) {
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/json",
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw new Error(`PUBG Report API error: ${response.status}`);
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.ok) return await response.json();
+  } catch (cause) {
+    throw failure("pubg.report did not answer. Please try again in a minute.", { unreachable: true, cause });
   }
-
-  return response.json();
+  throw failure(`PUBG Report API error: ${response.status}`, { status: response.status });
 }
 
 async function resolvePlayerId(accountId, playerName) {

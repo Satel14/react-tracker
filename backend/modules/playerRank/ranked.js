@@ -153,10 +153,15 @@ function buildRankBadgeData(tier, subTier) {
   };
 }
 
+// PUBG sends a "0" or a "1" beside these, but the game shows no division there.
+const TIERS_WITHOUT_DIVISIONS = new Set(["unranked", "master", "grandmaster", "survivor", "top500"]);
+
+const hasDivisions = (tier) => !TIERS_WITHOUT_DIVISIONS.has(normalizeTierName(tier) || "unranked");
+
 function extractTierInfo(rawTier = null) {
   if (!rawTier || typeof rawTier !== "object") return null;
   const tier = normalizeTierName(rawTier.tier);
-  const subTier = normalizeSubTier(rawTier.subTier);
+  const subTier = hasDivisions(tier) ? normalizeSubTier(rawTier.subTier) : null;
   if (!tier) return null;
 
   return {
@@ -228,12 +233,15 @@ function extractLeaderboardMeta(stats = {}) {
   };
 }
 
+// Every mode has carried the same tier and RP since Season 36, so the tie goes
+// to the mode the player plays, not to the one PUBG lists first.
+const byRank = (a, b) => b.score - a.score || b.rounds - a.rounds;
+
 function extractRankedInfo(rankedModeStats = {}) {
   const entries = Object.entries(rankedModeStats || {});
   if (!entries.length) return null;
 
   const modeSummaries = [];
-  let best = null;
 
   entries.forEach(([mode, stats]) => {
     const currentTier = extractTierInfo(stats?.currentTier);
@@ -247,7 +255,7 @@ function extractRankedInfo(rankedModeStats = {}) {
     const score = toTierScore(chosenTier.tier, chosenTier.subTier) + (rankPoints || 0) / 10000;
     const rankBadge = buildRankBadgeData(chosenTier.tier, chosenTier.subTier);
 
-    const summary = {
+    modeSummaries.push({
       mode,
       tier: chosenTier.tier,
       subTier: chosenTier.subTier,
@@ -260,14 +268,12 @@ function extractRankedInfo(rankedModeStats = {}) {
       iconUrl: rankBadge.iconUrl,
       iconFallbackUrl: rankBadge.iconFallbackUrl,
       score,
-    };
-
-    modeSummaries.push(summary);
-    if (!best || summary.score > best.score) {
-      best = summary;
-    }
+      rounds: toNumberOrNull(stats?.roundsPlayed) || 0,
+    });
   });
 
+  modeSummaries.sort(byRank);
+  const [best] = modeSummaries;
   if (!best) return null;
 
   return {
@@ -282,13 +288,12 @@ function extractRankedInfo(rankedModeStats = {}) {
     topPercentage: best.topPercentage,
     iconUrl: best.iconUrl,
     iconFallbackUrl: best.iconFallbackUrl,
-    byMode: modeSummaries
-      .sort((a, b) => b.score - a.score)
-      .map(({ score: _score, ...rest }) => rest),
+    byMode: modeSummaries.map(({ score: _score, rounds: _rounds, ...rest }) => rest),
   };
 }
 
 module.exports = {
   buildRankBadgeData,
   extractRankedInfo,
+  hasDivisions,
 };

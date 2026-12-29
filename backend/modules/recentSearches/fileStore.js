@@ -72,17 +72,13 @@ async function addRecentSearch(normalized, maxItems) {
       .filter(Boolean);
 
     const deduped = current.filter((item) => item.id !== normalized.id);
-    deduped.push({
-      ...normalized,
-      searchedAt: Date.now(),
-    });
+    deduped.push(normalized);
 
     while (deduped.length > maxItems) {
       deduped.shift();
     }
 
     await writeRecentSearches(deduped);
-    return deduped.slice().sort((a, b) => (b.searchedAt || 0) - (a.searchedAt || 0));
   });
 }
 

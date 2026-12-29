@@ -223,7 +223,7 @@ test("lower tiers keep exact values across long windows", () => {
 
 test("a long idle Diamond drop with no matches is still an adjustment", () => {
   const result = run([snap(3200, 100, T0, T0, "Diamond"), snap(3000, 100, T0 + 9 * DAY, T0 + 9 * DAY, "Diamond")], []);
-  assert.deepEqual(result.summary.rankPoints, { kind: "adjustment", value: -200, matches: 0, since: T0 });
+  assert.deepEqual(result.summary.rankPoints, { kind: "adjustment", value: -200, matches: 0, since: T0, decay: true });
 });
 
 test("a window measured from the last sighting, not the first, decides the decay rule", () => {
@@ -398,4 +398,62 @@ test("a search too large to finish degrades to one group and says so", () => {
   const kinds = new Set(result.items.map((item) => item.rpDelta.kind));
   assert.deepEqual([...kinds], ["group"], "no row may claim an exact value from an unfinished search");
   assert.ok(logged.some((line) => line.includes("[RP] attribution budget exhausted")), "the fallback is visible in the logs");
+});
+
+// Two ranked matches, two readings, and the file of the later match did not
+// load. Its RP would land on the older one, which the first reading may already
+// have counted.
+test("next to a hole in the list no match is given an exact change it may not own", () => {
+  const first = T0;
+  const second = T0 + 45 * MIN;
+  const older = playedMatch("older", first - 35 * MIN, 28);
+  const newer = playedMatch("newer", first - 3 * MIN, 28);
+  const annotate = (items, missing) => attributeRankPoints({
+    series: [snap(3000, 10, first), snap(3030, 11, second)],
+    matches: { summary: {}, items, complete: true, fetchedAt: second + 70 * MIN, missing },
+  });
+
+  const whole = annotate([newer, older], 0);
+  assert.deepEqual(deltaOf(whole, "newer"), { kind: "exact", value: 30 });
+
+  const holed = annotate([older], 1);
+  assert.notEqual(deltaOf(holed, "older").kind, "exact");
+});
+
+test("a hole does not blur a match that only fits one reading", () => {
+  const result = attributeRankPoints({
+    series: [snap(3000, 100, T0), snap(3023, 101, T0 + 3 * H)],
+    matches: { summary: {}, items: [playedMatch("m", T0 + H)], complete: true, fetchedAt: T0 + 6 * H, missing: 1 },
+  });
+  assert.deepEqual(deltaOf(result, "m"), { kind: "exact", value: 23 });
+});
+
+// "That is rank decay" is a claim about the player. PUBG's rule: Diamond and
+// above, a week without a ranked match.
+test("only a loss after an idle week at Diamond or above is called decay", () => {
+  const headerOf = (tier, hours, change = -100, items = []) => attributeRankPoints({
+    series: [snap(3200, 100, T0, T0, tier), snap(3200 + change, 100, T0 + hours * H, T0 + hours * H, tier)],
+    matches: { summary: {}, items, complete: true, fetchedAt: T0 + hours * H },
+  }).summary.rankPoints;
+  const week = 7 * 24;
+
+  for (const tier of ["Diamond", "master", "survivor"]) assert.equal(headerOf(tier, week + 1).decay, true, tier);
+  for (const tier of ["Gold", "Platinum", "Crystal", null]) assert.equal(headerOf(tier, week + 1).decay, undefined, String(tier));
+  assert.equal(headerOf("Diamond", week - 1).decay, undefined, "not idle for long enough");
+  assert.equal(headerOf("Diamond", week + 1, 40).decay, undefined, "decay never adds RP");
+  assert.equal(headerOf("Diamond", week + 1).kind, "adjustment");
+
+  const left = { ...playedMatch("left", T0 + week * H), survivalTime: 90, deathType: "logout" };
+  const played = headerOf("Diamond", week + 1, -40, [left]);
+  assert.equal(played.kind, "adjustment");
+  assert.equal(played.decay, undefined, "a ranked match in between explains the loss, even one that was left early");
+});
+
+test("looking at the page during the idle week does not restart it", () => {
+  // 3200 was first seen on day 0 and still stood on day 6; on day 8 it was less.
+  const result = run(
+    [snap(3200, 100, T0, T0 + 6 * DAY, "Diamond"), snap(3100, 100, T0 + 8 * DAY, T0 + 8 * DAY, "Diamond")],
+    []
+  );
+  assert.equal(result.summary.rankPoints.decay, true);
 });
