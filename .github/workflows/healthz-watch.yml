@@ -97,7 +97,7 @@ jobs:
 
       # Every commit without its file contents: enough to ask git when the
       # backend last changed.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: always()
         with:
           fetch-depth: 0
@@ -214,7 +214,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
