@@ -28,10 +28,7 @@ const inlineHandlers = (html) =>
 
 const unique = (values) => [...new Set(values)];
 
-// Allowed only while the built code asks for them.
-const ICON_HOSTS = ["https://cdn.jsdelivr.net", "https://icons.iconarchive.com"];
-
-export const contentPolicy = ({ pages, code, apiUrl }) => {
+export const contentPolicy = ({ pages, apiUrl }) => {
   const scripts = unique(pages.flatMap(inlineScripts));
   if (!scripts.length) throw new Error("content policy: found no inline script in the built pages");
   const handlers = unique(pages.flatMap(inlineHandlers));
@@ -56,7 +53,6 @@ export const contentPolicy = ({ pages, code, apiUrl }) => {
       "blob:",
       // Avatars in players saved before the site stopped using Steam's.
       "https://*.steamstatic.com",
-      ...ICON_HOSTS.filter((host) => code.includes(host)),
       "https://*.google-analytics.com",
       "https://www.googletagmanager.com",
     ],

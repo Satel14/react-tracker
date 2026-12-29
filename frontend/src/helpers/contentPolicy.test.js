@@ -8,7 +8,6 @@ import { PRODUCTION_API_URL } from "../api/apiBase";
 const page = (inside) => `<!doctype html><head>${inside}</head><body></body>`;
 const build = (over = {}) => contentPolicy({
   pages: [page("<script>alert('Hello, world.');</script>")],
-  code: "",
   apiUrl: PRODUCTION_API_URL,
   ...over,
 });
@@ -93,11 +92,6 @@ describe("the content policy", () => {
     expect(() => build({ apiUrl: "/api" })).not.toThrow();
   });
 
-  it("allows an icon host only while the code still names it", () => {
-    expect(build()).not.toContain("cdn.jsdelivr.net");
-    expect(directive(build({ code: 'src="https://cdn.jsdelivr.net/npm/x.svg"' }), "img-src")).toContain("https://cdn.jsdelivr.net");
-  });
-
   // Every rule in _headers is cut off after 2,000 characters.
   it("stays well inside one header line", () => {
     expect(build().length).toBeLessThan(1500);
@@ -117,10 +111,9 @@ describe("outside addresses in the code", () => {
     .filter((file) => !/\.test\.jsx?$/.test(file) && !file.endsWith("contentPolicy.js"))
     .map((file) => ({ file, text: readFileSync(join(SRC, file), "utf8") }));
   sources.push({ file: "index.html", text: readFileSync(join(SRC, "../index.html"), "utf8") });
-  const code = sources.map(({ text }) => text).join("\n");
 
   it("are links, or hosts the policy lets the page load from", () => {
-    const policy = build({ code });
+    const policy = build();
     const unknown = sources.flatMap(({ file, text }) =>
       [...text.matchAll(/https?:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]+)/g)]
         .map(([, host]) => host)

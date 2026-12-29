@@ -1862,19 +1862,6 @@ body {
         width: 16px;
         height: 16px;
       }
-
-      img.platform-provider-icon {
-        width: 16px;
-        height: 16px;
-        object-fit: contain;
-        opacity: 0.58;
-        filter: brightness(0) saturate(100%) invert(100%);
-        transform-origin: center;
-      }
-
-      img.platform-provider-icon--kakao {
-        transform: scale(1.2);
-      }
     }
 
     &__link {

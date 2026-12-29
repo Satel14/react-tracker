@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -261,10 +261,8 @@ const emitContentPolicy = () => {
       handler() {
         const buildDir = new URL('./build/', import.meta.url);
         const read = (file) => readFileSync(fileURLToPath(new URL(file, buildDir)), 'utf8');
-        const scripts = readdirSync(fileURLToPath(new URL('assets/', buildDir))).filter((name) => name.endsWith('.js'));
         const policy = contentPolicy({
           pages: ROUTE_META.map((route) => read(route.file)),
-          code: scripts.map((name) => read(`assets/${name}`)).join('\n'),
           apiUrl,
         });
 
