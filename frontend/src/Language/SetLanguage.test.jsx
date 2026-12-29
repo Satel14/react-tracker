@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { describe, it, test, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { BrowserRouter, Link, MemoryRouter, useLocation } from "react-router-dom";
 import SetLanguage from "./SetLanguage";
 import { applyLanguage, loadDictionary } from "./dictionary";
 import { useAddressLanguage } from "./useAddressLanguage";
@@ -77,4 +77,33 @@ describe("the language switch", () => {
     expect(screen.getByText("/help")).toBeInTheDocument();
     expect(document.documentElement.lang).toBe("uk");
   });
+});
+
+// Picked on a slow connection, and then on to another page before the words
+// have arrived.
+test("a late dictionary does not turn an English page Ukrainian", async () => {
+  vi.resetModules();
+  let arrive;
+  const words = new Promise((resolve) => { arrive = resolve; });
+  vi.doMock("./ua.json", () => words);
+  const { default: Switch } = await import("./SetLanguage");
+  const { useAddressLanguage: useLanguage } = await import("./useAddressLanguage");
+  const { loadDictionary: load } = await import("./dictionary");
+  localStorage.clear();
+  window.history.replaceState(null, "", "/help");
+  const App = () => {
+    useLanguage(useLocation().pathname);
+    return <><Switch /><Link to="/ranks">english guide</Link></>;
+  };
+  render(<BrowserRouter><App /></BrowserRouter>);
+
+  await pick("UA");
+  fireEvent.click(screen.getByText("english guide"));
+  await act(async () => {
+    arrive({ default: { menu: { language: "Мова" } } });
+    await load("ua");
+  });
+  expect(screen.getByRole("button", { name: "Language: EN" })).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("en");
+  window.history.replaceState(null, "", "/");
 });

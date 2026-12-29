@@ -5,13 +5,18 @@ import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
 let useAddressLanguage, translate, dictionary;
 
-beforeEach(async () => {
+const load = async () => {
   vi.resetModules();
-  localStorage.clear();
-  document.documentElement.lang = "en";
   ({ useAddressLanguage } = await import("./useAddressLanguage"));
   ({ translate } = await import("react-switch-lang"));
   dictionary = await import("./dictionary");
+};
+
+beforeEach(async () => {
+  vi.doUnmock("./ua.json");
+  localStorage.clear();
+  document.documentElement.lang = "en";
+  await load();
 });
 
 const mount = (path) => {
@@ -61,4 +66,35 @@ test("the language stays while the reader walks through pages that name none", a
 
   act(() => screen.getByText("back").click());
   expect(heading()).toBe("Help");
+});
+
+test("words that arrive after the reader has moved on do not touch the page they are on", async () => {
+  mount("/help");
+  fireEvent.click(screen.getByText("ukrainian guide"));
+  expect(screen.getByText("loading")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("english guide"));
+  expect(heading()).toBe("Help");
+
+  await act(() => dictionary.loadDictionary("ua"));
+  expect(dictionary.isReady("ua")).toBe(true);
+  expect(heading()).toBe("Help");
+  expect(document.documentElement.lang).toBe("en");
+});
+
+test("a new page asks again for words that were lost", async () => {
+  vi.doMock("./ua.json", () => {
+    throw new Error("offline");
+  });
+  await load();
+  localStorage.setItem("lang", "ua");
+  mount("/help");
+  await act(() => dictionary.loadDictionary("ua"));
+  expect(heading()).toBe("Help");
+
+  vi.doMock("./ua.json", () => ({ default: { menu: { help: "Допомога" } } }));
+  fireEvent.click(screen.getByText("ukrainian guide"));
+  // Readable at once, and Ukrainian as soon as the words are there.
+  expect(heading()).toBe("Help");
+  await act(() => dictionary.loadDictionary("ua"));
+  expect(heading()).toBe("Допомога");
 });

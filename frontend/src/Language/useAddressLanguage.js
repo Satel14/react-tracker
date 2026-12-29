@@ -1,5 +1,5 @@
 import { useLayoutEffect, useReducer } from "react";
-import { applyLanguage, isReady, languageAt, loadDictionary } from "./dictionary";
+import { applyLanguage, hasWords, isReady, languageAt, loadDictionary } from "./dictionary";
 
 // Puts the site into the language of the address it is on. Returns false while
 // the words for it are still on their way: the caller shows its loading state
@@ -14,18 +14,19 @@ export const useAddressLanguage = (pathname) => {
   const ready = isReady(language);
 
   useLayoutEffect(() => {
-    if (ready) {
-      applyLanguage(language);
-      return undefined;
-    }
+    applyLanguage(language);
+    if (hasWords(language)) return undefined;
+    // Asked for the first time, or lost earlier: a new page is a new chance.
     let wanted = true;
     loadDictionary(language).then(() => {
-      if (wanted) redraw();
+      if (!wanted) return;
+      applyLanguage(language);
+      redraw();
     });
     return () => {
       wanted = false;
     };
-  }, [language, ready]);
+  }, [language, pathname]);
 
   return ready;
 };

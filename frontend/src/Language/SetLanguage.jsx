@@ -4,7 +4,7 @@ import { Dropdown } from "antd";
 import { DownOutlined } from "@ant-design/icons";
 import { getLanguage, translate } from "react-switch-lang";
 import { useLocation, useNavigate } from "react-router-dom";
-import { loadDictionary, openLanguage } from "./dictionary";
+import { applyLanguage, languageAt, loadDictionary } from "./dictionary";
 import { translationFor } from "../helpers/routeMeta";
 import { writeStoredItem } from "../helpers/browserStorage";
 
@@ -22,7 +22,8 @@ const SetLanguage = ({ t }) => {
     // and the address is what gets shared.
     const target = translationFor(pathname, key);
     if (target) navigate(target);
-    else openLanguage(key);
+    // Asked again when the words are here: another page may be open by then.
+    else loadDictionary(key).then(() => applyLanguage(languageAt(window.location.pathname)));
     // Without this the Enter that chose the language also presses the button.
     info?.domEvent?.preventDefault();
     buttonRef.current?.focus();

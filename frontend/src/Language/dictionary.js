@@ -10,19 +10,26 @@ const downloads = { ua: () => import("./ua.json") };
 const pending = {};
 const failed = new Set();
 
+// A download that hangs must not hold back the page.
+const PATIENCE_MS = 6000;
+const inTime = (download) =>
+  Promise.race([download, new Promise((_resolve, reject) => { setTimeout(reject, PATIENCE_MS); })]);
+
 setTranslations(dictionaries);
 setDefaultLanguage(DEFAULT_LANGUAGE);
 
 export const languageAt = (pathname) =>
   chooseLanguage({ pathname, stored: readStoredItem("lang"), current: getLanguage() });
 
+export const hasWords = (language) => Boolean(dictionaries[language]);
+
 // Ready to draw: the words are here, or they could not be had and the page
 // stays in the language it is in.
-export const isReady = (language) => Boolean(dictionaries[language]) || failed.has(language);
+export const isReady = (language) => hasWords(language) || failed.has(language);
 
 export const loadDictionary = (language) => {
   if (dictionaries[language]) return Promise.resolve();
-  pending[language] ??= downloads[language]()
+  pending[language] ??= inTime(downloads[language]())
     .then((words) => {
       dictionaries[language] = words.default;
       failed.delete(language);
@@ -37,10 +44,11 @@ export const loadDictionary = (language) => {
   return pending[language];
 };
 
+// Declares the language that is on screen, which is the old one while the words
+// of the new one are missing.
 export const applyLanguage = (language) => {
-  if (!dictionaries[language]) return;
-  if (language !== getLanguage()) setLanguage(language);
-  document.documentElement.lang = language === "ua" ? "uk" : "en";
+  if (hasWords(language) && language !== getLanguage()) setLanguage(language);
+  document.documentElement.lang = getLanguage() === "ua" ? "uk" : "en";
 };
 
 export const openLanguage = async (language) => {

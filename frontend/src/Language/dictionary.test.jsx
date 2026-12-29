@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let dictionary;
 let lang;
@@ -39,6 +39,8 @@ describe("the dictionaries", () => {
     });
     dictionary = await import("./dictionary");
     lang = await import("react-switch-lang");
+    // What the static file of a Ukrainian page says.
+    document.documentElement.lang = "uk";
 
     await dictionary.openLanguage("ua");
     expect(dictionary.isReady("ua")).toBe(true);
@@ -48,6 +50,26 @@ describe("the dictionaries", () => {
     vi.doMock("./ua.json", () => ({ default: { menu: { help: "Допомога" } } }));
     await dictionary.openLanguage("ua");
     expect(lang.t("menu.help")).toBe("Допомога");
+  });
+});
+
+describe("a download that hangs", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("does not keep the page waiting", async () => {
+    vi.resetModules();
+    vi.doMock("./ua.json", () => new Promise(() => {}));
+    dictionary = await import("./dictionary");
+    lang = await import("react-switch-lang");
+    vi.useFakeTimers();
+
+    const opened = dictionary.openLanguage("ua");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dictionary.isReady("ua")).toBe(false);
+    await vi.advanceTimersByTimeAsync(9000);
+    await opened;
+    expect(dictionary.isReady("ua")).toBe(true);
+    expect(lang.getLanguage()).toBe("en");
   });
 });
 
