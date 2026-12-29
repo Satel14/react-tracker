@@ -6599,10 +6599,23 @@ body {
   }
 }
 
-// The roster used to sit here as a sidebar; it is a full-width panel below the
-// stage now, so this is a plain block wrapper.
+// The map and its controls: one block, because they go fullscreen together.
 .match-replay__layout {
   .match-replay__stage { min-width: 0; }
+
+  &:fullscreen {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: 8px;
+    background: var(--bg);
+
+    .match-replay__stage { flex: 1; min-height: 0; }
+    .match-replay__hint,
+    .match-replay__shortcuts { display: none; }
+    .replay-stage { height: 100%; }
+    .replay-stage::before { display: none; }
+  }
 }
 
 .replay-roster {

@@ -105,7 +105,7 @@ const resolveColors = (el) => {
 
 const onLink = (e) => !!e.target.closest?.("a");
 
-const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, mapLabel, publish, layers, follow, onFollowChange, fullscreenLabel = "Fullscreen", exitFullscreenLabel, children }, ref) => {
+const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, mapLabel, publish, layers, follow, onFollowChange, fullscreenRef, fullscreenLabel = "Fullscreen", exitFullscreenLabel, children }, ref) => {
   const wrapRef = useRef(null);
   const bgRef = useRef(null);
   const fxRef = useRef(null);
@@ -482,23 +482,26 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
     typeof document !== "undefined" && typeof Element !== "undefined" &&
     typeof Element.prototype.requestFullscreen === "function";
 
+  // The page hands in the element that holds the stage and its controls together.
+  const fullscreenTarget = useCallback(() => fullscreenRef?.current || wrapRef.current, [fullscreenRef]);
+
   const toggleFullscreen = useCallback(() => {
-    const el = wrapRef.current;
+    const el = fullscreenTarget();
     if (!el || !canFullscreen) return;
     // Both reject when the browser refuses (no transient activation, framed
     // without allow="fullscreen"); swallow rather than leak a rejection.
     const done = document.fullscreenElement === el ? document.exitFullscreen?.() : el.requestFullscreen?.();
     if (done && typeof done.catch === "function") done.catch(() => {});
-  }, [canFullscreen]);
+  }, [canFullscreen, fullscreenTarget]);
 
   // The button's label has to follow the real state, not our last click:
   // Escape leaves fullscreen without going through us.
   useEffect(() => {
     if (!canFullscreen) return undefined;
-    const onChange = () => setFullscreen(document.fullscreenElement === wrapRef.current);
+    const onChange = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement === fullscreenTarget());
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
-  }, [canFullscreen]);
+  }, [canFullscreen, fullscreenTarget]);
 
   const resetView = useCallback(() => {
     const v = view.current;

@@ -45,6 +45,7 @@ const open = async () => {
   await screen.findByTestId("stage");
 };
 
+const slider = () => screen.getByRole("slider");
 const followButton = () => screen.getByRole("button", { name: "pages.replay.follow" });
 const row = (name) => document.querySelector(`.replay-roster__row[data-account="account.${name}"]`);
 const press = (target, code, over = {}) => fireEvent.keyDown(target, { code, ...over });
@@ -76,6 +77,17 @@ describe("following", () => {
     fireEvent.click(row("mate"));
     expect(followButton()).toHaveAttribute("aria-pressed", "false");
   });
+});
+
+it("takes the controls to fullscreen together with the map, and opens the layers inside it", async () => {
+  await open();
+  const player = stage.props.fullscreenRef.current;
+  expect(player).toContainElement(screen.getByTestId("stage"));
+  expect(player).toContainElement(slider());
+  expect(player).toContainElement(screen.getByText("pages.replay.play"));
+  expect(player.querySelector(".replay-roster")).toBeNull();
+  fireEvent.click(screen.getByText("pages.replay.layers"));
+  expect(player).toContainElement(await screen.findByText("pages.replay.layerShots"));
 });
 
 it("tells the overlay how fast the match runs", async () => {

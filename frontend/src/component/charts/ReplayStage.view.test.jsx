@@ -297,3 +297,21 @@ it("redraws at the new density when the browser zoom changes and the size does n
   unmount();
   expect(listeners).toEqual([]);
 });
+
+it("takes the element it is given to fullscreen, not only itself", () => {
+  const request = vi.fn(() => Promise.resolve());
+  Element.prototype.requestFullscreen = request;
+  try {
+    const player = document.createElement("section");
+    const { container } = mount({ fullscreenRef: { current: player }, fullscreenLabel: "Full", exitFullscreenLabel: "Exit" });
+    const button = container.querySelector(".replay-stage__fullscreen");
+    fireEvent.click(button);
+    expect(request.mock.contexts[0]).toBe(player);
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: player });
+    act(() => { document.dispatchEvent(new Event("fullscreenchange")); });
+    expect(button.getAttribute("aria-label")).toBe("Exit");
+  } finally {
+    delete Element.prototype.requestFullscreen;
+    delete document.fullscreenElement;
+  }
+});

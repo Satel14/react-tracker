@@ -92,6 +92,9 @@ const MatchReplayPage = ({ t }) => {
   const [analysis, setAnalysis] = useState({ loading: false, error: null, data: null });
   const [wantAnalysis, setWantAnalysis] = useState(false);
   const stageRef = useRef(null);
+  // The map and its controls: what goes fullscreen, and where their popups open.
+  const playerRef = useRef(null);
+  const inPlayer = () => playerRef.current || document.body;
   const [follow, setFollow] = useState(true);
   // A drag on the map switches Follow off, and choosing a player then switches it
   // back on. Switched off by the button, it stays off.
@@ -254,7 +257,7 @@ const MatchReplayPage = ({ t }) => {
 
   const renderReplay = () => (
     <>
-      <div className="match-replay__layout">
+      <div className="match-replay__layout" ref={playerRef}>
         <div className="match-replay__stage">
           <ReplayStage
             ref={stageRef}
@@ -267,6 +270,7 @@ const MatchReplayPage = ({ t }) => {
             layers={layers}
             follow={follow}
             onFollowChange={onFollowChange}
+            fullscreenRef={playerRef}
             fullscreenLabel={t("pages.replay.fullscreen")}
             exitFullscreenLabel={t("pages.replay.exitFullscreen")}
           >
@@ -278,97 +282,98 @@ const MatchReplayPage = ({ t }) => {
               speed={clock.speed}
               focalTeamId={data.focalTeamId ?? null}
               feed={feedEvents}
-            platform={platform}
+              platform={platform}
             />
           </ReplayStage>
           <p className="match-replay__hint">{t("pages.replay.hint")}</p>
           <p className="match-replay__shortcuts">{t("pages.replay.shortcuts")}</p>
         </div>
-      </div>
-      <div className="match-replay__controls">
-        <Button onClick={clock.toggle}>
-          {clock.playing ? t("pages.replay.pause") : t("pages.replay.play")}
-        </Button>
-        <Slider
-          className="match-replay__scrubber"
-          style={{ flex: 1, minWidth: 180 }}
-          min={0}
-          max={span}
-          value={Math.floor(clock.displayT)}
-          onChange={clock.seek}
-          tooltip={{ formatter: (v) => fmt(v) }}
-        />
-        <span className="match-replay__time">{fmt(clock.displayT)} / {fmt(span)}</span>
-        <span className="match-replay__speed-label">{t("pages.replay.speed")}</span>
-        <Segmented
-          value={clock.speed}
-          onChange={clock.setSpeed}
-          options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))}
-        />
-        {/* Both this and the R shortcut re-fit the camera and nothing else.
-            It used to remount the stage, which also threw away the loaded
-            high-res raster and the sprite atlas -- a visible blink for an
-            action labelled the same as a shortcut that did neither. */}
-        <Button
-          onClick={() => { freedByDrag.current = false; setFollow((on) => !on); }}
-          aria-pressed={follow}
-          title={t("pages.replay.followHint")}
-        >
-          {t("pages.replay.follow")}
-        </Button>
-        <Button onClick={() => stageRef.current?.resetView()}>{t("pages.replay.resetView")}</Button>
-        {/* One trigger instead of two page rows. They stacked 8 toggles and 14
-            legend items above the roster -- 30 elements of chrome in 107 px --
-            and both describe the same thing: what the canvas is painting. It
-            sits in the controls row so it inherits the accent button styling
-            those already have, rather than duplicating that rule.
-
-            rootClassName is load-bearing: antd's popover surface is white by
-            default and this app never themed it, so without it the panel
-            renders white with white-on-white toggles. Measured in the browser,
-            not guessed -- jsdom has no cascade to catch it. */}
-        <Popover
-          trigger="click"
-          placement="topLeft"
-          rootClassName="match-replay__pop"
-          content={(
-            <div className="match-replay__layers-pop">
-              <div className="match-replay__layers">
-                {LAYER_KEYS.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`match-replay__layer${layers[key] ? " is-on" : ""}`}
-                    aria-pressed={!!layers[key]}
-                    onClick={() => toggleLayer(key)}
-                  >
-                    {t(`pages.replay.${LAYER_LABEL[key]}`)}
-                  </button>
-                ))}
-              </div>
-              <div className="match-replay__legend">
-                <span className="match-replay__legend-title">{t("pages.replay.legend")}</span>
-                {LEGEND.map((item) => (
-                  <span key={item.key} className="match-replay__legend-item">
-                    <span className={`match-replay__swatch ${item.cls}`} aria-hidden="true" />
-                    {t(`pages.replay.${item.key}`)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        >
-          <Button className="match-replay__layers-trigger">
-            {t("pages.replay.layers")}
-            {/* Only when something is off: a hidden toggle must not hide the
-                fact that a layer was turned off, or a blank map reads as a bug. */}
-            {layersOn < LAYER_KEYS.length ? (
-              <span className="match-replay__layers-count">
-                {t("pages.replay.layersSome", { on: layersOn, of: LAYER_KEYS.length })}
-              </span>
-            ) : null}
+        <div className="match-replay__controls">
+          <Button onClick={clock.toggle}>
+            {clock.playing ? t("pages.replay.pause") : t("pages.replay.play")}
           </Button>
-        </Popover>
+          <Slider
+            className="match-replay__scrubber"
+            style={{ flex: 1, minWidth: 180 }}
+            min={0}
+            max={span}
+            value={Math.floor(clock.displayT)}
+            onChange={clock.seek}
+            tooltip={{ formatter: (v) => fmt(v), getPopupContainer: inPlayer }}
+          />
+          <span className="match-replay__time">{fmt(clock.displayT)} / {fmt(span)}</span>
+          <span className="match-replay__speed-label">{t("pages.replay.speed")}</span>
+          <Segmented
+            value={clock.speed}
+            onChange={clock.setSpeed}
+            options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))}
+          />
+          {/* Both this and the R shortcut re-fit the camera and nothing else.
+              It used to remount the stage, which also threw away the loaded
+              high-res raster and the sprite atlas -- a visible blink for an
+              action labelled the same as a shortcut that did neither. */}
+          <Button
+            onClick={() => { freedByDrag.current = false; setFollow((on) => !on); }}
+            aria-pressed={follow}
+            title={t("pages.replay.followHint")}
+          >
+            {t("pages.replay.follow")}
+          </Button>
+          <Button onClick={() => stageRef.current?.resetView()}>{t("pages.replay.resetView")}</Button>
+          {/* One trigger instead of two page rows. They stacked 8 toggles and 14
+              legend items above the roster -- 30 elements of chrome in 107 px --
+              and both describe the same thing: what the canvas is painting. It
+              sits in the controls row so it inherits the accent button styling
+              those already have, rather than duplicating that rule.
+
+              rootClassName is load-bearing: antd's popover surface is white by
+              default and this app never themed it, so without it the panel
+              renders white with white-on-white toggles. Measured in the browser,
+              not guessed -- jsdom has no cascade to catch it. */}
+          <Popover
+            trigger="click"
+            placement="topLeft"
+            getPopupContainer={inPlayer}
+            rootClassName="match-replay__pop"
+            content={(
+              <div className="match-replay__layers-pop">
+                <div className="match-replay__layers">
+                  {LAYER_KEYS.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`match-replay__layer${layers[key] ? " is-on" : ""}`}
+                      aria-pressed={!!layers[key]}
+                      onClick={() => toggleLayer(key)}
+                    >
+                      {t(`pages.replay.${LAYER_LABEL[key]}`)}
+                    </button>
+                  ))}
+                </div>
+                <div className="match-replay__legend">
+                  <span className="match-replay__legend-title">{t("pages.replay.legend")}</span>
+                  {LEGEND.map((item) => (
+                    <span key={item.key} className="match-replay__legend-item">
+                      <span className={`match-replay__swatch ${item.cls}`} aria-hidden="true" />
+                      {t(`pages.replay.${item.key}`)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          >
+            <Button className="match-replay__layers-trigger">
+              {t("pages.replay.layers")}
+              {/* Only when something is off: a hidden toggle must not hide the
+                  fact that a layer was turned off, or a blank map reads as a bug. */}
+              {layersOn < LAYER_KEYS.length ? (
+                <span className="match-replay__layers-count">
+                  {t("pages.replay.layersSome", { on: layersOn, of: LAYER_KEYS.length })}
+                </span>
+              ) : null}
+            </Button>
+          </Popover>
+        </div>
       </div>
       <ReplayRoster
         rows={roster}
