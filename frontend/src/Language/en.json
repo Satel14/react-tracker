@@ -503,6 +503,7 @@
       "killsShort": "{count} K",
       "resetView": "Reset view",
       "hint": "Scroll to zoom, drag to pan, double-click to fit",
+      "stageHint": "Scroll or pinch to zoom, double-click to zoom in, drag to move, Reset view for the whole map",
       "scrubber": "Match time",
       "aliveCount": "Alive: {count}",
       "teamsAlive": "Teams: {count}",

@@ -317,7 +317,7 @@ const MatchReplayPage = ({ t }) => {
               platform={platform}
             />
           </ReplayStage>
-          <p className="match-replay__hint">{t("pages.replay.hint")}</p>
+          <p className="match-replay__hint">{t("pages.replay.stageHint")}</p>
           <p className="match-replay__shortcuts">{t("pages.replay.shortcuts")}</p>
         </div>
         <div className="match-replay__controls">
