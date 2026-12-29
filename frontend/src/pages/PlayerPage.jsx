@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
 import { Button, Spin, Tabs, Select, Tooltip } from "antd";
 import { translate } from "react-switch-lang";
 import {
@@ -19,7 +19,7 @@ import {
   QuestionCircleOutlined,
   HomeOutlined,
 } from "@ant-design/icons";
-import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useLocation, useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { getPlayerData, getPlayerReports, getPlayerExtras } from "../api/player";
 import { resolveAbsoluteApiUrl } from "../api/config";
 import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from "../cookie/store";
@@ -449,6 +449,12 @@ function reportsReducer(state, action) {
 // match was opened from, and a link can point at a tab. The first is the default.
 const TAB_KEYS = ["overview", "season", "modes", "charts", "matches", "maps", "weapons", "squad", "reports"];
 
+// How tall the page was when it was left, by history entry. Back returns the old
+// position before the data is here, and a shorter placeholder would cut it off.
+const leftHeights = new Map();
+// The lowest the placeholder's stat card gets, on a wide screen.
+const SKELETON_CARD_PX = 500;
+
 const INITIAL_SESSION = {
   isFavorited: false,
   favoriteLoading: false,
@@ -480,6 +486,11 @@ const PlayerPage = ({ t }) => {
     else params.set("tab", key);
     setSearch(params, { replace: true });
   };
+  const { key: visit } = useLocation();
+  const pageRef = useRef(null);
+  useLayoutEffect(() => () => {
+    if (pageRef.current) leftHeights.set(visit, pageRef.current.offsetHeight);
+  }, [visit]);
   // On from the first render, or the page paints an empty frame before the
   // effect that starts the lookup has run.
   // oxlint-disable-next-line react-doctor/rerender-state-only-in-handlers
@@ -725,14 +736,18 @@ const PlayerPage = ({ t }) => {
   const standingRoom = normalizePlatform(platform) === "steam" ? <RankPercentileSpace t={t} /> : null;
 
   if (loading || routeChanged) {
+    const room = leftHeights.get(visit);
     return (
-      <PlayerPageSkeleton
-        label={t("pages.player.loading")}
-        overviewTiles={OVERVIEW_ITEMS.length}
-        advancedTiles={ADVANCED_ITEMS.length}
-        quickScope={t("pages.player.scope.lifetime")}
-        standing={standingRoom}
-      />
+      <div style={room ? { position: "relative", height: room, overflow: "hidden" } : undefined}>
+        <PlayerPageSkeleton
+          label={t("pages.player.loading")}
+          overviewTiles={OVERVIEW_ITEMS.length}
+          advancedTiles={ADVANCED_ITEMS.length}
+          statCards={room ? Math.ceil(room / SKELETON_CARD_PX) : 1}
+          quickScope={t("pages.player.scope.lifetime")}
+          standing={standingRoom}
+        />
+      </div>
     );
   }
 
@@ -1757,7 +1772,7 @@ const PlayerPage = ({ t }) => {
   ];
 
   return (
-    <div className="playerpage playerpage--compact">
+    <div className="playerpage playerpage--compact" ref={pageRef}>
       <div className="playerpage-buttons">
         <ProfileAge asOf={data?.asOf} nextUpdateAt={data?.nextUpdateAt} stale={data?.stale === true} />
         <Button type="link" icon={<SyncOutlined />} size="small" onClick={handleUpdate}>

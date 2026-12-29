@@ -52,6 +52,32 @@ test("the open tab is in the address, and Back from a match returns to it", asyn
   expect(within(pane()).getAllByRole("link", { name: en.pages.replay.open })).toHaveLength(2);
 });
 
+// The browser puts the old position back before the data is here. A placeholder
+// shorter than the page was would cut that position off.
+test("Back finds a placeholder as tall as the page that was left", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(3400);
+  try {
+    const api = stubApi({ rank: withMatches });
+    await openProfile("/player/steam/PlayerA?tab=matches");
+    const room = () => screen.getByRole("status").parentElement.style.height;
+    fireEvent.click(within(pane()).getAllByRole("link", { name: en.pages.player.matches.lobby })[0]);
+    await screen.findByText("another page");
+
+    api.answers.rank = () => new Promise(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "go back" }));
+    expect(room()).toBe("3400px");
+    // Filled all the way down: a blank screen would look like a broken page.
+    expect(document.querySelectorAll(".player-card").length).toBeGreaterThan(5);
+
+    // Opened anew, the same player starts from the top.
+    goTo("PlayerB");
+    expect(room()).toBe("");
+    expect(document.querySelectorAll(".player-card")).toHaveLength(2);
+  } finally {
+    height.mockRestore();
+  }
+});
+
 test("switching tabs leaves no trail for the Back button", async () => {
   stubApi({ rank: withMatches });
   await openProfile("/player/steam/PlayerB");
