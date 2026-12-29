@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { m } from "framer-motion";
 import { Button, Popconfirm } from "antd";
 import {
   CheckOutlined,
@@ -112,11 +111,7 @@ const FavoritesList = ({ t }) => {
   const text = t("other.words.cleanListConfirm");
 
   return (
-    <m.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-    >
+    <div className="fade-in">
       <div className="favorites-list">
         <div className="playerpage-buttons">
           <Button
@@ -205,14 +200,12 @@ const FavoritesList = ({ t }) => {
             );
 
             return (
-              <m.article
-                className={`favorite-card ${isSelected ? "favorite-card--selected" : ""} ${
+              <article
+                className={`favorite-card fade-in fade-in--rise ${isSelected ? "favorite-card--selected" : ""} ${
                   reachedSelectionCap ? "favorite-card--disabled" : ""
                 }`}
                 key={item.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: Math.min(index * 0.04, 0.4) }}
+                style={{ animationDelay: `${Math.min(index * 0.04, 0.4)}s` }}
               >
                 {compareOn ? (
                   <button
@@ -246,12 +239,12 @@ const FavoritesList = ({ t }) => {
                     <HeartOutlined />
                   </div>
                 )}
-              </m.article>
+              </article>
             );
           })}
         </div>
       </div>
-    </m.div>
+    </div>
   );
 };
 

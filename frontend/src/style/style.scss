@@ -58,9 +58,27 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+// Content that arrives softly. A list sets animation-delay on its items.
+.fade-in {
+  animation: fadeIn 0.5s ease-out both;
+
+  &--rise {
+    --fade-rise: 10px;
+    animation-duration: 0.25s;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fade-rise, 0));
   }
 }
 

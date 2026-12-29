@@ -21,14 +21,6 @@ vi.mock("../component/HistoryChecking", () => ({
   default: () => <div data-testid="history" />,
 }));
 
-vi.mock("framer-motion", () => ({
-  m: {
-    div: ({ children, initial: _initial, animate: _animate, transition: _transition, ...rest }) => (
-      <div {...rest}>{children}</div>
-    ),
-  },
-}));
-
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigate };

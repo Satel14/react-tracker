@@ -7,7 +7,6 @@ import {
 import CountUp from "react-countup";
 import { Row, Col, Input } from "antd";
 import { translate } from "react-switch-lang";
-import { m } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import HistoryChecking from "../component/HistoryChecking";
 import HomeIntro from "../component/home/HomeIntro";
@@ -214,12 +213,7 @@ const Main = ({ t }) => {
             <HomeGuideLinks />
 
             <div className="mainpage_left__stats">
-              <m.div
-                className="mainpage_left__stats__seasonend"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.5, delay: 0.1 }}
-              >
+              <div className="mainpage_left__stats__seasonend fade-in" style={{ animationDelay: "0.1s" }}>
                 <FieldTimeOutlined />
                 <div>
                   {seasonLabel}
@@ -232,13 +226,8 @@ const Main = ({ t }) => {
                     </span>
                   </span>
                 </div>
-              </m.div>
-              <m.div
-                className="mainpage_left__stats__playeronline"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.5, delay: 0.25 }}
-              >
+              </div>
+              <div className="mainpage_left__stats__playeronline fade-in" style={{ animationDelay: "0.25s" }}>
                 <TeamOutlined />
                 <div>
                   {t("other.words.playersOnline")}
@@ -251,7 +240,7 @@ const Main = ({ t }) => {
                     )}
                   </span>
                 </div>
-              </m.div>
+              </div>
             </div>
             <div className="history-list">
               <HistoryChecking />

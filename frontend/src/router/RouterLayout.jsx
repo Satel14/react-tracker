@@ -1,7 +1,6 @@
 import React, { useState, useEffect, Suspense } from "react";
 import ErrorPage from "../pages/ErrorPage";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { LazyMotion, domAnimation } from "framer-motion";
 import { Spin } from "antd";
 import { LoadingOutlined } from "@ant-design/icons";
 import routes from "./routes";
@@ -70,21 +69,17 @@ const RouterLayout = () => {
     <RouteFallback />
   );
 
+  if (isChromeless) return <div className="app app--chromeless">{page}</div>;
+
   return (
-    <LazyMotion features={domAnimation}>
-      {isChromeless ? (
-        <div className="app app--chromeless">{page}</div>
-      ) : (
-        <div className={"app " + currentTheme}>
-          <Navbar />
-          <main className="content" ref={mainRef} tabIndex={-1}>
-            {page}
-          </main>
-          <Footer />
-          <CookieRules />
-        </div>
-      )}
-    </LazyMotion>
+    <div className={"app " + currentTheme}>
+      <Navbar />
+      <main className="content" ref={mainRef} tabIndex={-1}>
+        {page}
+      </main>
+      <Footer />
+      <CookieRules />
+    </div>
   );
 };
 

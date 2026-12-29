@@ -10,11 +10,6 @@ vi.mock("react-router-dom", () => ({
   Route: () => null,
 }));
 
-vi.mock("framer-motion", () => ({
-  LazyMotion: ({ children }) => <>{children}</>,
-  domAnimation: {},
-}));
-
 vi.mock("../component/Navbar", () => ({ default: () => <nav /> }));
 vi.mock("../component/Footer", () => ({ default: () => <footer /> }));
 vi.mock("../component/CookieRule", () => ({ default: () => null }));
