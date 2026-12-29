@@ -483,7 +483,7 @@
       "description": "Aggregate heatmap — where you land, die, and get kills across your recent matches. To watch a single match, open its Replay.",
       "selectMap": "Map",
       "aggregateEmpty": "No landings, kills or deaths were recorded on this map.",
-      "noMatches": "No recent matches to draw. PUBG keeps matches for about two weeks.",
+      "noMatches": "There are no recent matches to show on a map. PUBG keeps matches for about two weeks.",
       "reading": "Reading match {n} of {total}…",
       "failed": "The matches on this map did not load. Try again in a minute.",
       "someFailed": "{failed} of {total} matches did not load. Try again in a minute.",
