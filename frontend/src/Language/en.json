@@ -558,11 +558,17 @@
       "tab": "Maps",
       "description": "Aggregate heatmap — where you land, die, and get kills across your recent matches. To watch a single match, open its Replay.",
       "selectMap": "Map",
-      "aggregateEmpty": "No accumulated data for this map yet — open a few matches to build it up.",
+      "aggregateEmpty": "No landings, kills or deaths were recorded on this map.",
+      "noMatches": "There are no recent matches to show on a map. PUBG keeps matches for about two weeks.",
+      "reading": "Reading match {n} of {total}…",
+      "failed": "The matches on this map did not load. Try again in a minute.",
+      "someFailed": "{failed} of {total} matches did not load. Try again in a minute.",
       "layerDrop": "Landings",
       "layerKill": "Kills",
       "layerDeath": "Deaths",
-      "sampleCount": "{count} matches in sample"
+      "sampleCount": "{count} {matches} in sample",
+      "matchWords": "match|matches",
+      "hint": "Scroll or pinch to zoom, drag to move, double-click to fit"
     },
     "replay": {
       "title": "Match Replay",
@@ -653,6 +659,14 @@
       "attachSlotStock": "stock",
       "loading": "Loading match…",
       "error": "Could not load match analysis.",
+      "failure": {
+        "not_found": "PUBG no longer has this match. Matches are kept for about two weeks.",
+        "no_replay": "There is no replay for this map.",
+        "rate_limit": "Too many requests right now. Try again in a minute.",
+        "busy": "Matches are taking longer than usual to prepare. Try again in a minute.",
+        "unavailable": "PUBG is not answering right now. Try again a little later.",
+        "network": "The site did not answer. Check your internet and try again."
+      },
       "emptyScoreboard": "No scoreboard for this match.",
       "placement": "#{rank}",
       "team": "Team {teamId}",

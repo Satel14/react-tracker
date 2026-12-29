@@ -49,7 +49,20 @@ describe("replay request cache", () => {
     });
 
     expect(get).toHaveBeenCalledTimes(2);
-    expect(get.mock.calls[1][1]).toBe(true);
+    expect(get.mock.calls[1][1]).toBe(false);
+  });
+
+  it("asks again after an answer that carries only a message", async () => {
+    get
+      .mockResolvedValueOnce({ status: 200, message: "Rate Limit Reached", code: "rate_limited" })
+      .mockResolvedValueOnce({ status: 200, data: { matchId: "retry-2", players: [] } });
+
+    await expect(getMatchReplay("retry-2", "steam", null, null)).resolves.toMatchObject({ code: "rate_limited" });
+    await expect(getMatchReplay("retry-2", "steam", null, null)).resolves.toMatchObject({
+      data: { matchId: "retry-2" },
+    });
+
+    expect(get).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -2,48 +2,63 @@ import { API_TIMEOUT_MS, requestTimeoutError } from './apiBase'
 import { adoptResponse, get, post } from './fetch'
 import { rankPreloadKey, takeRankPreload } from './rankPreload'
 
-const replayRequests = new Map();
-const REPLAY_CACHE_TTL_MS = 5 * 60 * 1000;
-const REPLAY_CACHE_LIMIT = 3;
+const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const MATCH_CACHE_LIMIT = 3;
 
-const replayUrl = (matchId, shard, accountId, playerName) => {
+const matchUrl = (part, matchId, shard, accountId, playerName) => {
   const params = new URLSearchParams();
   if (shard) params.set("shard", shard);
   if (accountId) params.set("accountId", accountId);
   if (playerName) params.set("playerName", playerName);
   const query = params.toString();
-  return `/match/${encodeURIComponent(matchId)}/replay${query ? `?${query}` : ""}`;
+  return `/match/${encodeURIComponent(matchId)}/${part}${query ? `?${query}` : ""}`;
 };
 
-const loadMatchReplay = (matchId, shard, accountId, playerName, notificationErr) => {
-  const url = replayUrl(matchId, shard, accountId, playerName);
-  const now = Date.now();
-  const cached = replayRequests.get(url);
+// Shares a request that is under way and keeps good answers. No toast: the match
+// page says itself what went wrong.
+const matchLoader = (part) => {
+  const requests = new Map();
 
-  if (cached && cached.expiresAt > now) {
-    replayRequests.delete(url);
-    replayRequests.set(url, cached);
-    return cached.promise;
-  }
+  return (matchId, shard, accountId, playerName) => {
+    const url = matchUrl(part, matchId, shard, accountId, playerName);
+    const now = Date.now();
+    const cached = requests.get(url);
 
-  if (cached) replayRequests.delete(url);
+    if (cached && cached.expiresAt > now) {
+      requests.delete(url);
+      requests.set(url, cached);
+      return cached.promise;
+    }
 
-  const entry = {
-    expiresAt: now + REPLAY_CACHE_TTL_MS,
-    promise: null,
+    if (cached) requests.delete(url);
+
+    const entry = {
+      expiresAt: now + MATCH_CACHE_TTL_MS,
+      promise: null,
+    };
+    const forget = () => {
+      if (requests.get(url) === entry) requests.delete(url);
+    };
+    entry.promise = get(url, false).then(
+      (response) => {
+        // The API sends most failures as 200 with a message and no data.
+        if (!response?.data) forget();
+        return response;
+      },
+      (error) => {
+        forget();
+        throw error;
+      }
+    );
+    requests.set(url, entry);
+
+    while (requests.size > MATCH_CACHE_LIMIT) {
+      const oldest = requests.keys().next().value;
+      requests.delete(oldest);
+    }
+
+    return entry.promise;
   };
-  entry.promise = get(url, notificationErr).catch((error) => {
-    if (replayRequests.get(url) === entry) replayRequests.delete(url);
-    throw error;
-  });
-  replayRequests.set(url, entry);
-
-  while (replayRequests.size > REPLAY_CACHE_LIMIT) {
-    const oldest = replayRequests.keys().next().value;
-    replayRequests.delete(oldest);
-  }
-
-  return entry.promise;
 };
 
 export const getPlayerSteamName = (text) =>
@@ -123,21 +138,18 @@ export const getAggregateHeatmap = ({ shard, accountId, playerName, map, matchId
   post(
     "/player/heatmap/aggregate",
     { shard, accountId, playerName, map, matchIds },
-    true
+    false
   );
 
-export const getMatchReplay = (matchId, shard, accountId, playerName) => {
-  return loadMatchReplay(matchId, shard, accountId, playerName, true);
-};
+export const getMatchReplay = matchLoader("replay");
+export const prefetchMatchReplay = getMatchReplay;
+export const getMatchAnalysis = matchLoader("analysis");
 
-export const prefetchMatchReplay = (matchId, shard, accountId, playerName) =>
-  loadMatchReplay(matchId, shard, accountId, playerName, false);
+const loadMatchScoreboard = matchLoader("scoreboard");
 
-export const getMatchAnalysis = (matchId, shard, accountId, playerName) => {
-  const params = new URLSearchParams();
-  if (shard) params.set("shard", shard);
-  if (accountId) params.set("accountId", accountId);
-  if (playerName) params.set("playerName", playerName);
-  const query = params.toString();
-  return get(`/match/${encodeURIComponent(matchId)}/analysis${query ? `?${query}` : ""}`, true);
-};
+export const getMatchScoreboard = (...match) =>
+  loadMatchScoreboard(...match).catch((error) => {
+    // A server without this address yet; its analysis carries the same table.
+    if (error?.status !== 404) throw error;
+    return getMatchAnalysis(...match);
+  });

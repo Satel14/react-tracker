@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import CombatTimeline from "./CombatTimeline";
 
 const t = (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key);
@@ -55,6 +55,22 @@ test("names the columns of the combat log", () => {
     "pages.match.weapon",
     "pages.match.colDamage",
   ]);
+});
+
+test("puts a dash where PUBG named no weapon", () => {
+  const unnamed = {
+    events: [{ t: 12, kind: "dealt", opponent: "Foe", weapon: null, amount: 100 }],
+    accuracy: [{ weapon: null, shots: 1, hits: 1, pct: 100 }, { weapon: null, shots: 2, hits: 0, pct: 0 }],
+    thirdParties: [],
+  };
+  const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { container } = render(<CombatTimeline timeline={unnamed} focalPresent t={t} />);
+  expect(container.querySelector(".timeline__event-weapon").textContent).toBe("—");
+  const named = [...container.querySelectorAll(".timeline__acc-row:not(.timeline__acc-row--head)")].map((row) => row.firstChild.textContent);
+  expect(named).toEqual(["—", "—"]);
+  // Two of them must not share a React key.
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 
 describe("dealt or taken", () => {

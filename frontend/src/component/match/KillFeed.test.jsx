@@ -69,6 +69,35 @@ describe("profile links", () => {
   });
 });
 
+describe("what the row says about the kill", () => {
+  const show = (over) => render(
+    <MemoryRouter>
+      <KillFeed
+        kills={[{ t: 60, killerName: "Me", killerAccountId: "account.me", victimName: "Foe", victimAccountId: "account.foe", weapon: "AUG", distance: 87, ...over }]}
+        t={t}
+      />
+    </MemoryRouter>
+  );
+
+  it("names no weapon when PUBG named none", () => {
+    const { container } = show({ weapon: null });
+    expect(container.querySelector(".kill-feed__weapon")).toBeNull();
+    expect(container.textContent).not.toContain("null");
+  });
+
+  it("gives no distance when it is not known", () => {
+    const { container } = show({ distance: null });
+    expect(container.querySelector(".kill-feed__distance")).toBeNull();
+  });
+
+  it("lets a linked name keep the colour of the row instead of a link's own", () => {
+    const { container } = show({ isFocalKill: true });
+    const links = [...container.querySelectorAll(".kill-feed__row a")];
+    expect(links).toHaveLength(2);
+    links.forEach((link) => expect(link).toHaveClass("profile-link"));
+  });
+});
+
 describe("kill location", () => {
   const row = (over = {}) => ({
     t: 60, killerName: "Me", victimName: "Foe", weapon: "AUG", distance: 87,

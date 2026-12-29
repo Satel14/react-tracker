@@ -6127,48 +6127,6 @@ body {
   }
 }
 
-.map-field {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #080e18;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-
-  &:active { cursor: grabbing; }
-
-  // Square sizing via a padding-ratio spacer only (NO aspect-ratio). On iOS
-  // Safari, aspect-ratio makes the box height "definite" and — because every
-  // real child is absolutely positioned — it collapses to 0, so the map
-  // vanished on iPhone widths. The in-flow spacer (padding-top:100% of the
-  // width) is the canonical square technique and holds the height on every
-  // engine, including iOS.
-  &::before {
-    content: "";
-    display: block;
-    padding-top: 100%;
-  }
-
-  &__viewport {
-    position: absolute;
-    inset: 0;
-    transform-origin: 0 0;
-  }
-
-  &__bg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    pointer-events: none;
-
-    &--missing { background: #11182a; }
-  }
-}
-
 .replay-stage {
   position: relative;
   width: 100%;
@@ -6470,14 +6428,12 @@ body {
     .ant-checkbox-checked .ant-checkbox-inner::after { border-color: var(--accent); }
   }
   &__count { margin-left: auto; opacity: 0.8; color: var(--text); }
-  &__field .aggregate-heatmap__canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
+  &__hint {
+    margin: 6px 0 0;
+    color: var(--text-faint);
+    font-size: 12px;
   }
-  &__loading { padding: 24px; text-align: center; opacity: 0.8; color: var(--text); }
+  .retry-alert { margin-bottom: 10px; }
 
   @media (max-width: 480px) {
     &__controls { gap: 6px 12px; }
@@ -6911,12 +6867,24 @@ body {
 .match-replay__tabs {
   margin-top: 12px;
 
+  // antd draws the button that lists the tabs off the screen in black. The
+  // bottom padding is the strip's own, so the dots stand level with the tabs.
+  .ant-tabs-nav-more.ant-tabs-nav-more {
+    padding: 0 12px 10px;
+    color: var(--text);
+    font-size: 20px;
+    line-height: 1;
+  }
+
   .ant-tabs-nav {
     margin-bottom: 12px;
   }
 
+  // antd moves the strip itself; a browser that also took the swipe went back a
+  // page.
   .ant-tabs-nav-wrap {
     padding-bottom: 10px;
+    touch-action: pan-y;
   }
 
   .ant-tabs-nav-list {
@@ -6955,36 +6923,20 @@ body {
   }
 
   @media (max-width: 768px) {
-    .ant-tabs-nav-wrap {
-      overflow-x: auto;
-      overflow-y: hidden;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
-
-      &::-webkit-scrollbar {
-        height: 4px;
-      }
-
-      &::-webkit-scrollbar-thumb {
-        background: color-mix(in srgb, var(--accent) 55%, transparent);
-        border-radius: 2px;
-      }
-
-      &::-webkit-scrollbar-track {
-        background: transparent;
-      }
-    }
-
-    .ant-tabs-nav-operations {
-      display: none;
-    }
-
     .ant-tabs-tab {
       padding: 5px 10px;
       font-size: 11px;
     }
   }
+}
+
+// On a phone the button goes under the text instead of squeezing it.
+.retry-alert {
+  flex-wrap: wrap;
+  gap: 8px 0;
+
+  .ant-alert-content { flex: 1 1 220px; }
+  .ant-alert-action { margin-inline-start: 22px; }
 }
 
 .match-scoreboard {
@@ -7103,7 +7055,8 @@ body {
     align-items: center;
     gap: 12px;
     flex: 1;
-    min-width: 240px;
+    // The longer Ukrainian label and a 160px slider.
+    min-width: min(300px, 100%);
   }
   &__range-label,
   &__count {
@@ -7148,6 +7101,8 @@ body {
 }
 
 .kill-feed {
+  container-type: inline-size;
+
   &__list {
     list-style: none;
     margin: 0;
@@ -7190,8 +7145,17 @@ body {
   &__killer { font-weight: 600; color: var(--text-strong); }
   &__arrow { color: var(--text-muted); }
   &__victim { color: var(--text); }
-  &__weapon {
+  // The weapon, the distance and the place, at the right edge whichever of them
+  // are known.
+  &__how {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
     margin-left: auto;
+  }
+  &__weapon {
+    flex-shrink: 0;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
     color: #b9f5d0;
@@ -7201,6 +7165,7 @@ body {
     white-space: nowrap;
   }
   &__distance {
+    flex-shrink: 0;
     opacity: 0.55;
     min-width: 46px;
     text-align: right;
@@ -7218,6 +7183,17 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  // The names are what the list is for, and on one line they are what gives way:
+  // on a phone, and beside the map on a small laptop.
+  @container (max-width: 480px) {
+    &__row { flex-wrap: wrap; gap: 4px 10px; }
+    &__killer,
+    &__victim { flex: 1 1 30%; }
+    // Under the killer's name: the time and the gap after it.
+    &__how { flex: 1 1 100%; margin-left: 56px; }
+    &__distance { min-width: 0; }
+  }
 }
 
 .loadout {
@@ -7232,7 +7208,7 @@ body {
   // the four cards made a tab 295px tall in a 1327px page.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 12px;
     align-items: start;
   }
@@ -7818,7 +7794,7 @@ body {
   // Square sizing via a padding-ratio spacer only (NO aspect-ratio). On iOS
   // Safari, aspect-ratio makes the box height "definite" and -- because both
   // canvases are absolutely positioned -- it collapses to 0 and the map
-  // vanishes. See .map-field, which learned this the hard way.
+  // vanishes, as it once did on iPhones.
   &::before {
     content: "";
     display: block;
@@ -7884,7 +7860,7 @@ body {
   // an orphan, where two and two reads as a set.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
     gap: 14px;
     margin-top: 14px;
     align-items: start;
@@ -8017,7 +7993,7 @@ body {
   // column, so half the screen went to the accuracy table's empty right side.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
     gap: 14px;
     align-items: start;
   }

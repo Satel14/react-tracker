@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import EmptyState from "../EmptyState";
 
 // An attachment shows its name when we have one, and its slot when we do not.
@@ -87,4 +87,4 @@ const LoadoutPanel = ({ loadout, focalPresent, t }) => {
   );
 };
 
-export default LoadoutPanel;
+export default memo(LoadoutPanel);

@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Alert, Button, Popover, Slider, Segmented, Tabs } from "antd";
+import { Button, Popover, Slider, Segmented, Tabs } from "antd";
 import { translate } from "react-switch-lang";
 import ReplayStage from "../component/charts/ReplayStage";
 import ReplayPaneSkeleton from "../component/skeletons/ReplayPaneSkeleton";
@@ -12,7 +12,9 @@ import KillsPane from "../component/match/KillsPane";
 import DamageBreakdown from "../component/match/DamageBreakdown";
 import LoadoutPanel from "../component/match/LoadoutPanel";
 import CombatTimeline from "../component/match/CombatTimeline";
-import { getMatchReplay, getMatchAnalysis } from "../api/player";
+import MatchFailure from "../component/match/MatchFailure";
+import { useMatchAnswer } from "../component/match/useMatchAnswer";
+import { getMatchReplay, getMatchAnalysis, getMatchScoreboard } from "../api/player";
 import { useReplayClock } from "../component/charts/useReplayClock";
 import { rosterAt } from "../component/charts/replayEngine";
 import { formatClock as fmt } from "../helpers/formatClock";
@@ -52,21 +54,17 @@ const LAYER_LABEL = {
   packages: "layerPackages", specialZones: "layerZones", healthArcs: "layerHealth",
   damage: "layerDamage", throwables: "layerThrowables",
 };
-const INITIAL = { loading: false, error: null, data: null };
 
 // The active tab lives in the query string so a link can point at one -- the
 // Recent Matches card links straight to the scoreboard. Anything not on this
 // list opens the replay rather than handing Tabs a key it has no pane for.
 const TAB_KEYS = ["replay", "scoreboard", "kills", "damage", "timeline", "loadout"];
 
-function reducer(state, action) {
-  switch (action.type) {
-    case "start": return { ...state, loading: true, error: null };
-    case "ok": return { loading: false, error: null, data: action.data };
-    case "err": return { loading: false, error: action.error, data: null };
-    default: return state;
-  }
-}
+// An answer that does not unpack into players counts as no answer.
+const unpackReplay = (response) => {
+  const data = response?.data ? decodeReplay(response.data) : null;
+  return { ...response, data: Array.isArray(data?.players) ? data : null };
+};
 
 const MatchReplayPage = ({ t }) => {
   const { platform, matchId } = useParams();
@@ -75,15 +73,8 @@ const MatchReplayPage = ({ t }) => {
   const playerName = search.get("playerName");
   const backTo =
     playerName || accountId
-      ? `/player/${platform}/${encodeURIComponent(playerName || accountId)}`
+      ? `/player/${platform}/${encodeURIComponent(playerName || accountId)}?tab=matches`
       : "/";
-  const [{ loading, error, data }, dispatch] = useReducer(reducer, INITIAL);
-  // react-switch-lang's translate HOC builds a fresh `t` on every render and
-  // re-renders whenever anything above it does (its index.js:150). Listing it
-  // as an effect dependency therefore re-runs that effect constantly; held in
-  // a ref, the error strings stay current without dragging the fetch with them.
-  const tRef = useRef(t);
-  tRef.current = t;
   const [focusedAccountId, setFocusedAccountId] = useState(null);
   const urlTab = search.get("tab");
   const tab = TAB_KEYS.includes(urlTab) ? urlTab : "replay";
@@ -94,8 +85,24 @@ const MatchReplayPage = ({ t }) => {
     params.set("tab", next);
     setSearch(params, { replace: true });
   };
-  const [analysis, setAnalysis] = useState({ loading: false, error: null, data: null });
-  const [wantAnalysis, setWantAnalysis] = useState(false);
+  const matchKey = [platform, matchId, accountId, playerName].join("|");
+  const replay = useMatchAnswer({
+    wanted: tab === "replay",
+    matchKey,
+    load: () => getMatchReplay(matchId, platform, accountId, playerName).then(unpackReplay),
+  });
+  const analysis = useMatchAnswer({
+    wanted: tab !== "replay" && tab !== "scoreboard",
+    matchKey,
+    load: () => getMatchAnalysis(matchId, platform, accountId, playerName),
+  });
+  // The analysis carries the same table.
+  const scoreboard = useMatchAnswer({
+    wanted: tab === "scoreboard" && !analysis.data,
+    matchKey,
+    load: () => getMatchScoreboard(matchId, platform, accountId, playerName),
+  });
+  const { data } = replay;
   const stageRef = useRef(null);
   // The map and its controls: what goes fullscreen, and where their popups open.
   const playerRef = useRef(null);
@@ -228,64 +235,17 @@ const MatchReplayPage = ({ t }) => {
   }, [tab, toggle, clock]);
 
   useEffect(() => {
-    let cancelled = false;
-    dispatch({ type: "start" });
-    getMatchReplay(matchId, platform, accountId, playerName)
-      .then((res) => {
-        if (cancelled) return;
-        const payload = res?.data ? decodeReplay(res.data) : null;
-        if (payload && Array.isArray(payload.players)) {
-          dispatch({ type: "ok", data: payload });
-          // You arrive here from your own profile, so start on yourself rather
-          // than making the viewer hunt for their dot among sixty. Only on
-          // load: after that, null means "the viewer deselected".
-          setFocusedAccountId(payload.focalAccountId ?? null);
-        }
-        else dispatch({ type: "err", error: res?.message || tRef.current("pages.replay.errorUnavailable") });
-      })
-      .catch((e) => {
-        if (!cancelled) dispatch({ type: "err", error: e?.message || tRef.current("pages.replay.errorGeneric") });
-      });
-    return () => { cancelled = true; };
-  }, [matchId, platform, accountId, playerName]);
+    // You arrive here from your own profile, so a replay opens on you. After
+    // that null means the viewer deselected.
+    setFocusedAccountId(data?.focalAccountId ?? null);
+  }, [data]);
 
-  // Mark analysis as wanted the first time a non-replay tab is opened.
+  // The clock outlives a client-side navigation to another match.
   useEffect(() => {
-    if (tab !== "replay") setWantAnalysis(true);
-  }, [tab]);
-
-  // Reset when the match/focal identity changes; re-arm analysis if a
-  // non-replay tab is already active so the new match re-fetches.
-  useEffect(() => {
-    setWantAnalysis(tab !== "replay");
-    setAnalysis({ loading: false, error: null, data: null });
-    // The clock and the selection outlive a client-side navigation, so without
-    // this a new match opens at the previous one's playhead with a player from
-    // the previous lobby still highlighted.
-    setFocusedAccountId(null);
     clock.clockRef.current?.seek(0);
     clock.publish();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchId, platform, accountId, playerName]);
-
-  // Fetch analysis once wanted; keyed on match identity, NOT on tab, so
-  // switching between analysis tabs never cancels or refetches it.
-  useEffect(() => {
-    if (!wantAnalysis) return;
-    let cancelled = false;
-    setAnalysis({ loading: true, error: null, data: null });
-    getMatchAnalysis(matchId, platform, accountId, playerName)
-      .then((res) => {
-        if (cancelled) return;
-        const payload = res?.data || null;
-        if (payload && payload.scoreboard) setAnalysis({ loading: false, error: null, data: payload });
-        else setAnalysis({ loading: false, error: res?.message || t("pages.match.error"), data: null });
-      })
-      .catch((e) => {
-        if (!cancelled) setAnalysis({ loading: false, error: e?.message || t("pages.match.error"), data: null });
-      });
-    return () => { cancelled = true; };
-  }, [wantAnalysis, matchId, platform, accountId, playerName, t]);
+  }, [matchKey]);
 
   const renderReplay = () => (
     <>
@@ -417,34 +377,29 @@ const MatchReplayPage = ({ t }) => {
   // The skeleton is per pane, not per page: the four analysis tabs differ by a
   // square kill map and a seven-column table, so one shared placeholder could
   // only ever match the shape of one of them.
-  const renderAnalysisPane = (skeleton, child) => {
-    if (analysis.loading) return skeleton;
-    if (analysis.error) return <Alert type="error" message={analysis.error} showIcon />;
-    if (!analysis.data) return null;
-    return child(analysis.data);
+  const renderPane = (answer, fallback, skeleton, child) => {
+    if (answer.data) return child(answer.data);
+    if (!answer.failure) return skeleton;
+    return <MatchFailure failure={answer.failure} fallback={t(fallback)} onRetry={answer.retry} t={t} />;
   };
+  const renderAnalysisPane = (skeleton, child) => renderPane(analysis, "pages.match.error", skeleton, child);
 
-  // The replay's loading and error states belong to the replay pane, not to the
-  // page: the scoreboard and the kill feed are built from the match record while
-  // the replay is decoded from telemetry, so they are separate legs that fail
-  // separately. Gating the whole page on the replay made a link straight to the
-  // scoreboard wait for a telemetry decode it never displays -- and report the
-  // replay's failure as if the scoreboard were the thing that broke.
-  const renderReplayPane = () => {
-    if (loading && !data) {
-      return <ReplayPaneSkeleton label={t("pages.replay.loading")} />;
-    }
-    if (error) return <Alert type="error" message={error} showIcon />;
-    if (!data) return null;
-    return renderReplay();
-  };
+  const renderReplayPane = () =>
+    renderPane(
+      replay,
+      replay.failure?.message ? "pages.replay.errorGeneric" : "pages.replay.errorUnavailable",
+      <ReplayPaneSkeleton label={t("pages.replay.loading")} />,
+      renderReplay
+    );
 
   const tabItems = [
         { key: "replay", label: t("pages.match.tabReplay"), children: tab === "replay" ? renderReplayPane() : null },
         {
           key: "scoreboard",
           label: t("pages.match.tabScoreboard"),
-          children: renderAnalysisPane(
+          children: renderPane(
+            analysis.data && !scoreboard.data ? analysis : scoreboard,
+            "pages.match.error",
             <MatchScoreboardSkeleton label={t("pages.match.loading")} />,
             (a) => <MatchScoreboard scoreboard={a.scoreboard} platform={platform} t={t} />
           ),
@@ -491,11 +446,13 @@ const MatchReplayPage = ({ t }) => {
         },
   ];
 
-  // Region and weather exist nowhere in the match record -- they are read out of
-  // the telemetry this page already holds, so they cost nothing extra here.
+  const known = (field) => data?.[field] || analysis.data?.[field] || scoreboard.data?.[field];
+  const mapName = known("mapName");
+  const region = known("region");
+  const weather = known("weather");
   const matchMeta = [
-    data?.region ? `${t("pages.match.serverLabel")}: ${String(data.region).toUpperCase()}` : null,
-    data?.weather ? `${t("pages.match.weatherLabel")}: ${data.weather}` : null,
+    region ? `${t("pages.match.serverLabel")}: ${String(region).toUpperCase()}` : null,
+    weather ? `${t("pages.match.weatherLabel")}: ${weather}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -504,10 +461,10 @@ const MatchReplayPage = ({ t }) => {
     <div className="match-replay">
       <Link className="match-replay__back" to={backTo}>{t("pages.replay.back")}</Link>
       <h2 className="match-replay__title">
-        {t("pages.match.title")}{data ? ` — ${data.mapName}` : ""}
+        {t("pages.match.title")}{mapName ? ` — ${mapName}` : ""}
       </h2>
-      {/* Rendered even while empty: the values arrive with the replay payload,
-          and an element that appears late pushes the tabs down. */}
+      {/* Rendered even while empty: an element that appears late pushes the
+          tabs down. */}
       <p className="match-replay__meta">{matchMeta}</p>
       <Tabs activeKey={tab} onChange={setTab} items={tabItems} className="match-replay__tabs" />
     </div>
