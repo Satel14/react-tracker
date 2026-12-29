@@ -14,6 +14,7 @@ const createBugReportLimiter = (options = {}) =>
     message: {
       status: 429,
       message: "Too many bug reports from this IP, please try again later.",
+      code: "rate_limited",
     },
   });
 
