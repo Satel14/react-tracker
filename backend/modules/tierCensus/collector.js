@@ -107,9 +107,8 @@ const MIN_TO_JUDGE = 20;
 const collect = async ({
   shard,
   seasonId,
-  // Which season this particular sample day should be measured against. Only
-  // the caller can answer it, and only once PUBG has named the window, so it
-  // arrives as a function rather than as the season itself.
+  // Which season a sample day should be measured against. Only the caller can
+  // answer that, so it arrives as a function rather than as the season itself.
   seasonFor,
   apiKey,
   fetch: doFetch,
@@ -207,10 +206,9 @@ const collect = async ({
   if (!sample) return outcome({ matchesFailed: 1 });
   windowDate = (sample?.data?.attributes?.createdAt ?? "").slice(0, 10) || null;
 
-  // A day that straddles a reset belongs to neither season, and the one metered
-  // call already spent is the whole cost of finding that out. Everything below
-  // stores under, and reads out of, this season rather than the one the run
-  // started with.
+  // Everything below stores under, and reads out of, the season of the day PUBG
+  // named, which is not always the one the run started with. A day that straddles
+  // a reset has none.
   season = seasonFor ? seasonFor(windowDate) : seasonId;
   if (!season) return outcome({ skipped: true, skipReason: "no season owns this window" });
 

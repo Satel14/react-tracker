@@ -133,9 +133,8 @@ const createCensusController = ({
     }
   };
 
-  // Which season a given sample day should be measured against, decided once
-  // per run. The collector cannot decide it: PUBG names the window, and it
-  // only does that once the run's first call has already been spent.
+  // Which season a given sample day should be measured against. The catalog is
+  // asked once per run and the answer covers every day the run may look at.
   const windowSeason = async ({ season, guessed }) => {
     // A pinned season means "collect for exactly this one", which is also how
     // a day the rule below declines to attribute gets backfilled by hand.
