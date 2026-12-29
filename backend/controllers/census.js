@@ -3,7 +3,7 @@ const { collectNext } = require("../modules/tierCensus/collector");
 const { createRunner } = require("../modules/tierCensus/runner");
 const {
   recordObservations, readWindow, readCoverage, readLatestSeason, readRankPoints,
-  readLobbyIds, readLobbyTiers, readClosedDays, closeDay,
+  readLobbyCounts, readLobbyTiers, readClosedDays, closeDay,
 } = require("../modules/tierCensus/pgStore");
 const { getCurrentSeasonId, getSeasonCatalog } = require("../modules/getSeasonCatalog");
 const {
@@ -72,7 +72,7 @@ const summarise = (result) => ({
   seasonId: result.seasonId,
   matchesSeen: result.matchesSeen,
   rankedMatches: result.rankedMatches,
-  // Ranked lobbies of the day with rows in the table, from this run or before.
+  // Ranked lobbies of the day that have been read, in this run or before.
   lobbies: result.lobbies,
   finished: result.finished,
   matchesFailed: result.matchesFailed,
@@ -95,7 +95,7 @@ const createCensusController = ({
   readLatestSeason: doReadLatestSeason = readLatestSeason,
   readRankPoints: doReadRankPoints = readRankPoints,
   benchmarks: buildBenchmarks = benchmarks,
-  readLobbyIds: doReadLobbyIds = readLobbyIds,
+  readLobbyCounts: doReadLobbyCounts = readLobbyCounts,
   readLobbyTiers: doReadLobbyTiers = readLobbyTiers,
   readClosedDays: doReadClosedDays = readClosedDays,
   closeDay: doCloseDay = closeDay,
@@ -179,7 +179,7 @@ const createCensusController = ({
       deadlineMs: RUN_DEADLINE_MS,
       onObservations: store,
       lobbiesHeld: (windowDate, forSeason) =>
-        doReadLobbyIds({ shard: SHARD, seasonId: forSeason, windowDate }),
+        doReadLobbyCounts({ shard: SHARD, seasonId: forSeason, windowDate }),
       // A day refused under one season is open under another, which is what
       // correcting the season dates turns it into.
       closedDays: async (days) =>

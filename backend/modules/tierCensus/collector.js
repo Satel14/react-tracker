@@ -139,7 +139,8 @@ const collect = async ({
   let judged = false;
   let refused = false;
   let stored = 0;
-  let held = new Set();
+  // Players stored per lobby, by an earlier run or by this one.
+  let held = new Map();
   const observations = [];
   const pending = [];
 
@@ -170,7 +171,7 @@ const collect = async ({
     try {
       const kept = Number(await onObservations(batch)) || 0;
       stored += kept;
-      if (kept) for (const row of batch) held.add(row.matchId);
+      if (kept) for (const { matchId } of batch) held.set(matchId, (held.get(matchId) ?? 0) + 1);
     } catch (error) {
       console.log(`[census] a batch of ${batch.length} did not store: ${error.message}`);
     }
@@ -255,7 +256,8 @@ const collect = async ({
   // hold. A store that cannot answer costs quota, not the day.
   if (lobbiesHeld) {
     try {
-      held = new Set(await lobbiesHeld(windowDate, season));
+      const lobbies = await lobbiesHeld(windowDate, season);
+      held = new Map(lobbies.map(({ matchId, players }) => [matchId, players]));
     } catch (error) {
       console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
     }
@@ -266,7 +268,10 @@ const collect = async ({
   // read. Not what fits into the time left, or a run that lost its time on slow
   // answers would call the day finished after a handful.
   const needed = Math.min(ranked.length, lobbiesIn(deadlineMs));
-  const lobbiesRead = () => ranked.filter(({ id }) => held.has(id)).length;
+  // PUBG refuses some reads. Players of one lobby are much alike, so half a draw
+  // says most of what a whole one does.
+  const isRead = ({ id, players }) => held.has(id) && held.get(id) >= players.length / 2;
+  const lobbiesRead = () => ranked.filter(isRead).length;
   const isFinished = () =>
     !aborted &&
     ranked.length > 0 &&
@@ -277,13 +282,14 @@ const collect = async ({
 
   // More lobbies than the time left can hold: read a random part of them. Whole
   // lobbies left out at random do not bend the shares.
-  let unread = ranked.filter(({ id }) => !held.has(id));
+  let unread = ranked.filter((match) => !isRead(match));
   const room = lobbiesIn(msLeft());
   if (unread.length > room) unread = pickParticipants(unread, Math.random, room);
 
-  // 4. Read a tier for each drawn player. Metered, one call each.
+  // 4. Read a tier for each drawn player. Metered, one call each. A lobby read in
+  // part gets only the rest of its draw, or it would weigh more than the others.
   const queue = unread.flatMap((match) =>
-    match.players.map((player) => ({
+    match.players.slice(held.get(match.id) ?? 0).map((player) => ({
       matchId: match.id,
       gameMode: match.gameMode,
       mapName: match.mapName,

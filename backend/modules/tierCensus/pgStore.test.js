@@ -6,7 +6,7 @@ const {
   recordObservations,
   readWindow,
   readCoverage,
-  readLobbyIds,
+  readLobbyCounts,
   readLobbyTiers,
   readClosedDays,
   closeDay,
@@ -221,26 +221,29 @@ test("coverage uses the same window rule as the data it describes", async () => 
 // --- how far a day has got ---
 //
 // One stored row used to mark a day as finished, so a run cut short by a deploy
-// or an outage locked the day half read. What counts now is which lobbies have
-// rows, and a ledger row says when the collector is done with a day.
+// or an outage locked the day half read. What counts now is how much of each
+// lobby is stored, and a ledger row says when the collector is done with a day.
 
 const DAY = { shard: "steam", seasonId: "s", windowDate: "2026-08-30" };
 
-test("names the lobbies of a day that already have rows", async () => {
-  const pool = fakePool((text) => (/DISTINCT match_id/.test(text) ? { rows: [{ match_id: "m1" }, { match_id: "m2" }] } : { rows: [] }));
+test("counts the stored players of each lobby of a day", async () => {
+  const pool = fakePool((text) =>
+    /AS players/.test(text) ? { rows: [{ match_id: "m1", players: 15 }, { match_id: "m2", players: 4 }] } : { rows: [] });
   __setPool(pool);
 
-  assert.deepEqual(await readLobbyIds(DAY), ["m1", "m2"]);
-  const asked = pool.calls.find((c) => /DISTINCT match_id/.test(c.text));
+  assert.deepEqual(await readLobbyCounts(DAY), [{ matchId: "m1", players: 15 }, { matchId: "m2", players: 4 }]);
+  const asked = pool.calls.find((c) => /AS players/.test(c.text));
   assert.deepEqual(asked.params, ["steam", "s", "2026-08-30"]);
+  // One small row per lobby, not one per player: Neon meters the transfer.
+  assert.match(asked.text, /COUNT\(\*\)::int AS players[\s\S]*GROUP BY match_id\s*$/);
 });
 
 // Every path here fails towards collecting. Reading a lobby twice costs quota;
 // skipping a day we do not have loses it for good.
-test("names no lobbies without a database or an answer", async () => {
-  assert.deepEqual(await readLobbyIds(DAY), []);
+test("counts no lobbies without a database or an answer", async () => {
+  assert.deepEqual(await readLobbyCounts(DAY), []);
   __setPool(fakePool(() => { throw new Error("connection terminated unexpectedly"); }));
-  assert.deepEqual(await readLobbyIds(DAY), []);
+  assert.deepEqual(await readLobbyCounts(DAY), []);
 });
 
 test("reads the closed days of a range, with the season each was filed under", async () => {
@@ -496,12 +499,12 @@ test("a failing ALTER still lets the stored lobbies be recognised", async () => 
   __setPool(
     fakePool((text) => {
       if (/ALTER TABLE/.test(text)) throw new Error("must be owner of table tier_census_observations");
-      if (/DISTINCT match_id/.test(text)) return { rows: [{ match_id: "m1" }] };
+      if (/AS players/.test(text)) return { rows: [{ match_id: "m1", players: 15 }] };
       return { rows: [] };
     }),
   );
 
-  assert.deepEqual(await readLobbyIds(DAY), ["m1"], "a lobby already in the store must not be read twice");
+  assert.deepEqual(await readLobbyCounts(DAY), [{ matchId: "m1", players: 15 }], "a lobby already in the store must not be read twice");
 });
 
 // Add MATCH_STAT_COLUMNS to pgStore's module.exports and to this file's require

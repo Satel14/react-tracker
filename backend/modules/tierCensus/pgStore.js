@@ -133,11 +133,13 @@ const SELECT_LATEST_SEASON_SQL = `
   LIMIT 1
 `;
 
-// Nothing on a day not started, a couple of hundred ids on a day fully read.
+// Nothing on a day not started, a couple of hundred small rows on a day fully
+// read.
 const SELECT_LOBBIES_SQL = `
-  SELECT DISTINCT match_id
+  SELECT match_id, COUNT(*)::int AS players
   FROM tier_census_observations
   WHERE shard = $1 AND season_id = $2 AND window_date = $3
+  GROUP BY match_id
 `;
 
 // One row of counts per lobby. The result ends up in a public file, so no
@@ -411,13 +413,13 @@ async function readWindow({ shard, seasonId, days }) {
 
 // The reads below fail towards collecting. Reading a lobby twice costs quota;
 // skipping a day we do not have loses it for good.
-async function readLobbyIds({ shard, seasonId, windowDate }) {
+async function readLobbyCounts({ shard, seasonId, windowDate }) {
   if (!isConfigured() || !windowDate) return [];
   try {
     await ensureTable();
     const result = await getPool().query(SELECT_LOBBIES_SQL, [shard, seasonId, windowDate]);
     recordDbOk("census");
-    return (result?.rows ?? []).map((row) => row.match_id);
+    return (result?.rows ?? []).map((row) => ({ matchId: row.match_id, players: row.players }));
   } catch (error) {
     console.log(`[census] could not read the stored lobbies of ${windowDate}: ${error.message}`);
     recordDbError("census", error.message);
@@ -537,7 +539,7 @@ module.exports = {
   recordObservations,
   readWindow,
   readCoverage,
-  readLobbyIds,
+  readLobbyCounts,
   readLobbyTiers,
   readClosedDays,
   closeDay,

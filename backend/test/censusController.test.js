@@ -47,7 +47,7 @@ const build = (over = {}) => createCensusController({
   readCoverage: async () => coverage(),
   readLatestSeason: async () => null,
   readRankPoints: async () => [],
-  readLobbyIds: async () => [],
+  readLobbyCounts: async () => [],
   readLobbyTiers: async () => [],
   readClosedDays: async () => [],
   closeDay: async () => true,
@@ -248,12 +248,12 @@ test("a thin sample is not published as if it were a measurement", async () => {
 
 // --- going on with a day that was cut short ---
 
-test("the run hands the collector a way to ask which lobbies are stored", async () => {
+test("the run hands the collector a way to ask how much of each lobby is stored", async () => {
   let options = null;
   const asked = [];
   const controller = build({
     collect: async (o) => { options = o; return collected(); },
-    readLobbyIds: async (q) => { asked.push(q); return ["m1"]; },
+    readLobbyCounts: async (q) => { asked.push(q); return [{ matchId: "m1", players: 15 }]; },
   });
 
   await controller.runCensus(authed, makeRes());
@@ -261,7 +261,7 @@ test("the run hands the collector a way to ask which lobbies are stored", async 
 
   // The season is the one the collector settled on for that day, which is not
   // always the one the run opened with.
-  assert.deepEqual(await options.lobbiesHeld("2026-09-08", "division.bro.official.pc-2018-41"), ["m1"]);
+  assert.deepEqual(await options.lobbiesHeld("2026-09-08", "division.bro.official.pc-2018-41"), [{ matchId: "m1", players: 15 }]);
   assert.deepEqual(asked, [{
     shard: "steam",
     seasonId: "division.bro.official.pc-2018-41",

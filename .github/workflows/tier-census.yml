@@ -143,7 +143,7 @@ jobs:
             exit 1
           fi
 
-          echo "Stored $stored rows for $window; $(field lobbies) of its $(field rankedMatches) ranked lobbies are in the table."
+          echo "Stored $stored rows for $window; $(field lobbies) of its $(field rankedMatches) ranked lobbies have been read."
           echo "window=$window" >> "$GITHUB_OUTPUT"
           echo "season=$(field seasonId)" >> "$GITHUB_OUTPUT"
 

@@ -393,7 +393,7 @@ test("the windows step back across a month boundary", async () => {
 //
 // A day is finished when its lobbies are read, not when one row of it exists.
 // Reading a lobby again only adds players from a cluster we already hold, so a
-// run goes for the lobbies that have no row yet and leaves the rest alone.
+// run goes for the lobbies that are not read yet and leaves the rest alone.
 
 const lobbiesRead = (api) => {
   const drawn = api.asked.filter((u) => u.includes("/ranked")).map((u) => Number(u.match(/account\.0*(\d+)\//)?.[1] ?? 0));
@@ -402,9 +402,12 @@ const lobbiesRead = (api) => {
 
 const keepAll = async (rows) => rows.length;
 
-test("a day whose lobbies all have rows costs no player read", async () => {
+// What the store answers about lobbies an earlier run has read.
+const read = (ids, players = 15) => ids.map((matchId) => ({ matchId, players }));
+
+test("a day whose lobbies are all in the store costs no player read", async () => {
   const api = fakeApi({ matchTypes: competitive(4) });
-  const result = await run(api, { lobbiesHeld: async () => api.ids });
+  const result = await run(api, { lobbiesHeld: async () => read(api.ids) });
 
   assert.equal(result.skipped, true);
   assert.equal(result.finished, true);
@@ -416,7 +419,7 @@ test("a day whose lobbies all have rows costs no player read", async () => {
 test("a day cut short goes on with the lobbies that have no row", async () => {
   const api = fakeApi({ matchTypes: competitive(6) });
   const result = await run(api, {
-    lobbiesHeld: async () => ["match-0", "match-1", "match-3"],
+    lobbiesHeld: async () => read(["match-0", "match-1", "match-3"]),
     onObservations: keepAll,
   });
 
@@ -424,6 +427,23 @@ test("a day cut short goes on with the lobbies that have no row", async () => {
   assert.equal(result.skipped, false);
   assert.equal(result.stored, 45);
   assert.equal(result.lobbies, 6);
+  assert.equal(result.finished, true);
+});
+
+// PUBG refuses some reads, and a few players say little about their lobby. The
+// rest of the draw is read, not a new one on top: a lobby has to weigh the same
+// whichever way it was collected.
+test("a lobby with less than half of its draw stored is read up to a whole one", async () => {
+  const api = fakeApi({ matchTypes: competitive(3) });
+  const result = await run(api, {
+    lobbiesHeld: async () => [...read(["match-0"], 8), ...read(["match-1"], 7), ...read(["match-2"], 1)],
+    onObservations: keepAll,
+  });
+
+  assert.deepEqual(lobbiesRead(api), ["match-1", "match-2"]);
+  assert.equal(result.observations.filter(({ matchId }) => matchId === "match-1").length, 8);
+  assert.equal(result.observations.filter(({ matchId }) => matchId === "match-2").length, 14);
+  assert.equal(result.lobbies, 3);
   assert.equal(result.finished, true);
 });
 
@@ -470,8 +490,8 @@ test("batches the store lost leave the day open", async () => {
   });
 
   // 210 readings in batches of 100, 100 and 10. The lost one held lobbies 0-5
-  // whole and part of 6, whose other readings came through in the second.
-  assert.equal(result.lobbies, 8);
+  // whole and two thirds of lobby 6.
+  assert.equal(result.lobbies, 7);
   assert.equal(result.finished, false);
 });
 
@@ -489,6 +509,31 @@ test("PUBG refusing most player reads leaves the day open", async () => {
 
   assert.equal(result.lobbies, 2);
   assert.equal(result.finished, false);
+});
+
+// Every lobby has a row then, whatever the share.
+test("PUBG refusing reads here and there leaves the day open once most of a draw is missing", async () => {
+  const refusing = (outOfFive) => {
+    let reads = 0;
+    return fakeApi({
+      matchTypes: competitive(10),
+      fail: (url) => {
+        if (!url.includes("/ranked")) return null;
+        reads += 1;
+        return reads % 5 < outOfFive ? { status: 503, headers: new Map(), json: async () => ({}) } : null;
+      },
+    });
+  };
+
+  const most = await run(refusing(3), { onObservations: keepAll });
+  assert.equal(most.stored, 60);
+  assert.equal(most.lobbies, 0);
+  assert.equal(most.finished, false);
+
+  const some = await run(refusing(2), { onObservations: keepAll });
+  assert.equal(some.stored, 90);
+  assert.equal(some.lobbies, 10);
+  assert.equal(some.finished, true);
 });
 
 // An unreadable match may have been a ranked one, so the lobbies we know about
@@ -703,7 +748,7 @@ test("a complete day the ledger does not know costs one metered call and is writ
   const closed = [];
   const result = await runNext(api, {
     closedDays: async () => [],
-    lobbiesHeld: async (day) => (day === D2 ? [] : api.ids),
+    lobbiesHeld: async (day) => (day === D2 ? [] : read(api.ids)),
     closeDay: async (day) => closed.push(day),
   });
 
@@ -803,7 +848,7 @@ test("a run that is out of time stops classifying matches", async () => {
   await runNext(api, {
     now: () => clock,
     deadlineMs: 5 * 60_000,
-    lobbiesHeld: async () => api.ids,
+    lobbiesHeld: async () => read(api.ids),
     closeDay: async (day) => closed.push(day),
     fetch: async (url) => {
       if (url.includes("/matches/")) clock += 60_000;
@@ -822,7 +867,7 @@ test("the time spent checking earlier days comes off the run's deadline", async 
     lobbiesHeld: async (day) => {
       if (day !== D4) return [];
       clock += 10 * 60_000;
-      return api.ids;
+      return read(api.ids);
     },
   });
 
@@ -841,7 +886,7 @@ test("what an earlier day left of the run is not what the next one needs", async
     lobbiesHeld: async (day) => {
       if (day !== D4) return [];
       clock += 70 * 60_000;
-      return api.ids;
+      return read(api.ids);
     },
     closeDay: async (day) => closed.push(day.windowDate),
   });
