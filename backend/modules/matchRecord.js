@@ -78,18 +78,17 @@ const parseScoreboard = (matchPayload, who = {}) => {
   return scoreboardOf({ teams }, playerIn({ teams }, who));
 };
 
-async function readRecord(key, matchId) {
-  const matchShard = key.slice(0, key.indexOf(":"));
+async function readRecord({ shard, matchId }) {
   let payload;
   try {
-    payload = await fetchPubgJson(`https://api.pubg.com/shards/${matchShard}/matches/${encodeURIComponent(matchId)}`, true);
+    payload = await fetchPubgJson(`https://api.pubg.com/shards/${shardForMatch(shard)}/matches/${encodeURIComponent(matchId)}`, true);
   } catch (e) {
     if (e.status === 429) setRateLimited();
     throw e;
   }
   const { mapName = "", duration, createdAt = null } = payload?.data?.attributes || {};
   return {
-    key,
+    key: matchKey({ shard, matchId }),
     matchId,
     attributes: { mapName, duration: Number(duration) || 0, createdAt },
     telemetryUrl: findTelemetryUrl(payload),
@@ -102,8 +101,11 @@ async function getMatchRecord({ shard, matchId }) {
   const key = matchKey({ shard, matchId });
   if (records.has(key)) return records.get(key);
   if (!inFlight.has(key)) {
-    inFlight.set(key, readRecord(key, matchId)
-      .then((record) => { records.set(key, record); return record; })
+    inFlight.set(key, readRecord({ shard, matchId })
+      .then((record) => {
+        if (record.teams.length) records.set(key, record);
+        return record;
+      })
       .finally(() => inFlight.delete(key)));
   }
   return inFlight.get(key);
@@ -133,6 +135,7 @@ function matchHeader({ matchId, attributes, teams }, focal) {
 
 async function getMatchScoreboard({ shard, matchId, accountId = null, playerName = null }) {
   const record = await getMatchRecord({ shard, matchId });
+  if (!record.teams.length) throw new Error("The match record holds no teams");
   return {
     ...matchHeader(record, playerIn(record, { accountId, playerName })),
     // Only telemetry knows the region; the match cards have read it before.

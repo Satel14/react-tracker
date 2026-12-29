@@ -73,6 +73,13 @@ test("requests at the same moment make one call, and a failure is not kept", asy
   await getMatchRecord({ shard: "steam", matchId: `${matchId}-b` });
 });
 
+test("a record without teams is no scoreboard, and is asked for again", async () => {
+  reply = (url) => Response.json({ ...answer(String(url).split("/").at(-1)), included: [] });
+  await assert.rejects(getMatchScoreboard({ shard: "steam", matchId }), /no teams/);
+  reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
+  assert.equal((await getMatchScoreboard({ shard: "steam", matchId })).scoreboard.totalTeams, 2);
+});
+
 test("consoles share one shard, xbl links included", async () => {
   for (const shard of ["psn", "xbox", "xbl"]) await getMatchRecord({ shard, matchId });
   assert.deepEqual(asked, [`https://api.pubg.com/shards/console/matches/${matchId}`]);
