@@ -41,9 +41,9 @@ const CombatTimeline = ({ timeline, focalPresent, t }) => {
             <span>{t("pages.match.hits")}</span>
             <span>%</span>
           </div>
-          {accuracy.map((a) => (
-            <div key={a.weapon} className="timeline__acc-row">
-              <span>{a.weapon}</span>
+          {accuracy.map((a, i) => (
+            <div key={`${a.weapon}-${i}`} className="timeline__acc-row">
+              <span>{a.weapon || "—"}</span>
               <span>{a.shots}</span>
               <span>{a.hits}</span>
               <span>{a.pct}%</span>
@@ -75,7 +75,7 @@ const CombatTimeline = ({ timeline, focalPresent, t }) => {
                 <div key={`${e.t}-${i}`} className={`timeline__event is-${e.kind}`}>
                   <span className="timeline__event-time">{fmt(e.t)}</span>
                   <span className="timeline__event-opp">{e.opponent || "—"}</span>
-                  <span className="timeline__event-weapon">{e.weapon}</span>
+                  <span className="timeline__event-weapon">{e.weapon || "—"}</span>
                   <span className="timeline__event-amount">{e.amount}</span>
                 </div>
               ))}
