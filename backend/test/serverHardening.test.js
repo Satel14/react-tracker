@@ -119,6 +119,17 @@ test("one visitor cannot use up PUBG for everybody", async () => {
   assert.match((await board("203.0.113.51")).body.message, /did not answer/, "a neighbour has their own");
 });
 
+test("/healthz counts what leaves, and boards and files apart", async () => {
+  const egress = async () => (await json("/healthz")).body.egress;
+  const before = await egress();
+  for (let i = 0; i < 12; i += 1) await json("/api/census/distribution");
+  const pages = await egress();
+  assert.ok(pages.totalKb > before.totalKb, JSON.stringify(pages));
+  assert.equal(pages.heavyKb, before.heavyKb);
+  for (let i = 0; i < 12; i += 1) await json("/api/leaderboard/nowhere/squad");
+  assert.ok((await egress()).heavyKb > pages.heavyKb);
+});
+
 test("security headers and the origin list are in force", async () => {
   const ok = await json("/healthz", { headers: { Origin: "https://site.example" } });
   assert.equal(ok.headers.get("x-content-type-options"), "nosniff");

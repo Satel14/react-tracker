@@ -5,9 +5,9 @@ const createBugReportLimiter = (options = {}) =>
   rateLimit({
     windowMs: options.windowMs ?? 60 * 60 * 1000,
     limit: options.limit ?? 5,
-    standardHeaders: true,
+    standardHeaders: options.standardHeaders ?? true,
     legacyHeaders: false,
-    keyGenerator: clientKey,
+    keyGenerator: options.keyGenerator ?? clientKey,
     // A form turned away for a mistyped address does not count as an attempt.
     // Everything else does, even when the sender leaves before the answer, which
     // skipFailedRequests would forgive.
@@ -22,4 +22,16 @@ const createBugReportLimiter = (options = {}) =>
 
 const bugReportLimiter = createBugReportLimiter();
 
-module.exports = { createBugReportLimiter, bugReportLimiter };
+// The mail service takes 100 letters a day for the whole site, so senders who
+// change their address must not use them all up.
+const createDailyLimiter = (options = {}) =>
+  createBugReportLimiter({
+    windowMs: 24 * 60 * 60 * 1000,
+    limit: 40,
+    standardHeaders: false,
+    keyGenerator: () => "everybody",
+    ...options,
+  });
+const bugReportDailyLimiter = createDailyLimiter();
+
+module.exports = { createBugReportLimiter, createDailyLimiter, bugReportLimiter, bugReportDailyLimiter };
