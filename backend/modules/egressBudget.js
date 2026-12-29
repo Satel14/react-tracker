@@ -14,8 +14,8 @@ const isHeavyPath = (path) => /^\/(match|leaderboard)\/|^\/player\/heatmap\/|\/c
 
 const REFUSAL = {
   status: 503,
-  message: "Too much was downloaded today. Please try again later.",
-  code: "busy",
+  message: "Too much was downloaded today. Please try again tomorrow.",
+  code: "daily_limit",
 };
 
 function createEgressBudget({ perVisitor = PER_VISITOR_BYTES, heavyTotal = HEAVY_TOTAL_BYTES } = {}) {
@@ -39,7 +39,7 @@ function createEgressBudget({ perVisitor = PER_VISITOR_BYTES, heavyTotal = HEAVY
     const key = clientKey(req);
     const isHeavy = isHeavyPath(req.path);
     if ((visitors.get(key) || 0) >= perVisitor || (isHeavy && heavy >= heavyTotal)) {
-      return res.status(503).json(REFUSAL);
+      return res.status(503).set("Cache-Control", "no-store").json(REFUSAL);
     }
 
     const { socket } = req;

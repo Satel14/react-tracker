@@ -255,6 +255,14 @@ describe("a board that did not load", () => {
     expect(screen.queryByText("pages.leaderboards.error")).not.toBeInTheDocument();
   });
 
+  // Asking again in a minute is no advice when the limit is a daily one.
+  test("says so when the day's limit is used up", async () => {
+    getLeaderboard.mockRejectedValue(Object.assign(new Error("Too much"), { status: 503, payload: { status: 503, code: "daily_limit" } }));
+    renderPage();
+    expect(await screen.findByText("pages.playerError.daily_limit.description")).toBeInTheDocument();
+    expect(screen.queryByText("pages.leaderboards.error")).not.toBeInTheDocument();
+  });
+
   test("a refresh keeps the standings on screen, also when it fails", async () => {
     const again = deferred();
     getLeaderboard.mockResolvedValueOnce(boardAnswer()).mockReturnValueOnce(again.promise);

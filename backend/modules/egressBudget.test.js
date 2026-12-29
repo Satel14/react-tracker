@@ -17,7 +17,7 @@ const start = async (t, options) => {
   t.after(() => new Promise((done) => { server.closeAllConnections(); server.close(done); }));
   const get = async (path, visitor) => {
     const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { headers: { "cf-connecting-ip": visitor } });
-    await res.arrayBuffer();
+    get.last = { cache: res.headers.get("cache-control"), text: await res.text() };
     await new Promise((resolve) => setImmediate(resolve));
     return res.status;
   };
@@ -30,6 +30,15 @@ test("a visitor who has downloaded a day's worth is refused, the next one is not
   for (let i = 0; i < 4; i += 1) answers.push(await get("/player/rank", "203.0.113.1"));
   assert.deepEqual(answers, [200, 200, 200, 503]);
   assert.equal(await get("/player/rank", "203.0.113.2"), 200);
+});
+
+// "Busy" is over in a minute and this is not, so the pages must tell them apart.
+test("a refusal names the daily limit and is not kept by anything on the way", async (t) => {
+  const { get } = await start(t, { perVisitor: 5 * KB });
+  await get("/player/rank", "203.0.113.1");
+  assert.equal(await get("/player/rank", "203.0.113.1"), 503);
+  assert.equal(JSON.parse(get.last.text).code, "daily_limit");
+  assert.equal(get.last.cache, "no-store");
 });
 
 test("a crowd cannot use up the heavy routes' share and take the pages with it", async (t) => {

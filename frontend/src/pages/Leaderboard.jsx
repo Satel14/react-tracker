@@ -6,6 +6,7 @@ import { translate } from "react-switch-lang";
 import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
 import { getCurrentLocale } from "../helpers/locale";
+import { classifyPlayerError } from "../helpers/playerError";
 import { RANK_LADDER } from "../helpers/rankLadder";
 import { smallRankIcon } from "../helpers/rankIcons";
 import { LeaderboardHeading, LeaderboardIntro } from "../component/leaderboard/LeaderboardIntro";
@@ -62,9 +63,9 @@ const Leaderboard = ({ t }) => {
   // stands in from the first render on, or everything below the table jumps.
   const boardKey = [platform, gameMode, seasonParam || ""].join("|");
   const [board, setBoard] = useState(null);
-  const [failedKey, setFailedKey] = useState(null);
+  const [failure, setFailure] = useState(null);
   const shown = board?.key === boardKey ? board : null;
-  const failed = failedKey === boardKey;
+  const failed = failure?.key === boardKey;
   const entries = shown ? shown.entries : NO_ENTRIES;
   const [loading, setLoading] = useState(true);
   const [searchInput, setSearchInput] = useState("");
@@ -114,7 +115,7 @@ const Leaderboard = ({ t }) => {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setFailedKey(null);
+    setFailure(null);
     getLeaderboard(platform, gameMode, seasonParam)
       .then((res) => {
         if (cancelled) return;
@@ -125,11 +126,11 @@ const Leaderboard = ({ t }) => {
           // A picked player who has left the board has no row to untick.
           setSelected((picked) => picked.filter((key) => rows.some((row) => rowKeyOf(row) === key)));
         } else {
-          setFailedKey(boardKey);
+          setFailure({ key: boardKey });
         }
       })
-      .catch(() => {
-        if (!cancelled) setFailedKey(boardKey);
+      .catch((error) => {
+        if (!cancelled) setFailure({ key: boardKey, untilTomorrow: classifyPlayerError(error).code === "daily_limit" });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -327,7 +328,9 @@ const Leaderboard = ({ t }) => {
         <Alert
           className="leaderboard-page__error"
           type="error"
-          message={t(shown ? "pages.leaderboards.notUpdated" : "pages.leaderboards.error")}
+          message={failure.untilTomorrow
+            ? t("pages.playerError.daily_limit.description")
+            : t(shown ? "pages.leaderboards.notUpdated" : "pages.leaderboards.error")}
           showIcon
         />
       ) : null}
