@@ -214,13 +214,20 @@ describe("the nightly job judges what the run reported", { skip }, () => {
 });
 
 describe("the nightly job commits only a reading the API stands behind", { skip }, () => {
-  const held = JSON.parse(fs.readFileSync(path.join(REPO, SNAPSHOT), "utf8"));
   const season = (number) => `division.bro.official.pc-2018-${number}`;
-  const reading = (over = {}) => {
-    const data = { ...held, seasonId: season(44), seasonDay: 52, missingDays: [], metricWindows: 7, ...over };
-    delete data.capturedAt;
-    return { status: 200, data };
+  // Not the snapshot in the repository: that one changes every night.
+  const held = {
+    current: true, shard: "steam", days: 7, accounts: 14490, matches: 982, windows: 7,
+    firstDate: "2026-12-20", lastDate: "2026-12-26", perMatch: 15,
+    rpPercentiles: Array.from({ length: 101 }, (_, i) => 5000 - i * 40),
+    lobbyMix: [{ tier: "gold", lobbies: 900, publishable: true, mix: [{ tier: "gold", count: 9, share: 1, low: 0.9, high: 1 }] }],
+    benchmarks: [{ tier: "gold", accounts: 4718, publishable: true, metrics: { damage: { mean: 151, p50: 98, n: 4718 } } }],
+    tiers: [{ tier: "gold", count: 4718, share: 0.33, low: 0.31, high: 0.34, n: 14490, effectiveN: 2400, designEffect: 6, publishable: true }],
   };
+  const reading = (over = {}) => ({
+    status: 200,
+    data: { ...held, seasonId: season(44), seasonDay: 52, missingDays: [], metricWindows: 7, ...over },
+  });
   const commit = (answers, heldSeason = 44) =>
     runStep("tier-census.yml", "Commit the reading the page renders", {
       answers: { "/api/census/distribution": answers },
