@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import EmptyState from "../EmptyState";
 
 const REGIONS = ["HeadShot", "TorsoShot", "ArmShot", "LegShot", "PelvisShot"];
@@ -63,7 +63,7 @@ const DamageBreakdown = ({ damage, meds, throws, environment, focalPresent, t })
           <div className="damage__weapons-head">{t("pages.match.byWeapon")}</div>
           {damage.dealtByWeapon.map((w) => (
             <div key={w.weaponKey || w.weapon} className="damage__weapon">
-              <span className="damage__weapon-name">{w.weapon}</span>
+              <span className="damage__weapon-name">{w.weapon || "—"}</span>
               {/* Measured against the biggest weapon, the same way the body
                   regions above are: against the total, a player who used two
                   weapons gets two half bars and nothing reaches the end. */}
@@ -201,4 +201,4 @@ const DamageBreakdown = ({ damage, meds, throws, environment, focalPresent, t })
   );
 };
 
-export default DamageBreakdown;
+export default memo(DamageBreakdown);

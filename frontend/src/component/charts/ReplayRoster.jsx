@@ -125,4 +125,5 @@ const ReplayRoster = ({ rows = [], focusedAccountId = null, onSelect, platform, 
   );
 };
 
-export default ReplayRoster;
+// The page renders ten times a second while the match plays; these rows change once.
+export default React.memo(ReplayRoster);

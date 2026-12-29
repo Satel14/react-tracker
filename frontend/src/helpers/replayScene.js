@@ -1,5 +1,5 @@
 import { worldToScreen, scaleOf } from "./replayCamera";
-import { damageAt } from "./replayDamage";
+import { DAMAGE, damageAt } from "./replayDamage";
 import { STATE } from "./replayTracks";
 import { healthArc, planeAt } from "./replayLayers";
 import { vehicleGlyph, teamColorIndex, isFlatGlyph } from "../component/charts/replaySprites";
@@ -307,9 +307,9 @@ export const paintThrows = (ctx, { cam, vw, vh, throws, colors }) => {
 // A knock is not a kill: hollow ring at the victim, plus the attacker tracer.
 // A revive is the same event running backwards, so it reads as a ring too, in
 // the health colour. Both expire -- they are moments, not places.
-export const paintMarkers = (ctx, { cam, vw, vh, knocks, revives, t, colors }) => {
+export const paintMarkers = (ctx, { cam, vw, vh, knocks, revives, t, colors, stretch = 1 }) => {
   if (!ctx) return;
-  const age = (at) => (t - at) / SCREEN.markerLifetime;
+  const age = (at) => (t - at) / (SCREEN.markerLifetime * stretch);
   ctx.save();
   ctx.lineWidth = SCREEN.tracerWidth;
   for (const k of knocks || []) {
@@ -489,8 +489,8 @@ const radiusFor = (meta, selected) => {
 // Only what a player received, and the minus says so. Who dealt it is already
 // drawn: the tracer runs from the shooter to them, and a number on both ends
 // states the same hit twice.
-const paintDamage = (ctx, { cam, vw, vh, tracks, damage, t, colors }) => {
-  const numbers = damageAt(damage, t);
+const paintDamage = (ctx, { cam, vw, vh, tracks, damage, t, colors, stretch }) => {
+  const numbers = damageAt(damage, t, { lifetime: DAMAGE.lifetime * stretch });
   if (!numbers.length) return;
 
   ctx.save();
@@ -539,6 +539,8 @@ export const drawScene = (ctx, frame) => {
     t: frameT,
     flightAlpha: fAlpha = 1, landingsAlpha: lAlpha = 1, focalIds,
     layers = {},
+    // How much longer than at normal speed a moment stays up; see stretchFor.
+    stretch = 1,
   } = frame;
   // A missing flag means "on": a caller that knows nothing about layers gets
   // everything, and only an explicit false hides a layer.
@@ -557,7 +559,7 @@ export const drawScene = (ctx, frame) => {
   if (on("packages")) paintPackages(ctx, { cam, vw, vh, packages, colors, atlas, images: crateArt });
   if (on("shots")) paintShots(ctx, { cam, vw, vh, shots, colors });
   if (on("throwables")) paintThrows(ctx, { cam, vw, vh, throws, colors });
-  paintMarkers(ctx, { cam, vw, vh, knocks, revives, t: frameT, colors });
+  paintMarkers(ctx, { cam, vw, vh, knocks, revives, t: frameT, colors, stretch });
   drawFlashes(ctx, { cam, vw, vh, flashes, nowMs, colors });
 
   // Two lists, joined at the end, so labelCap trims the ones zoom added
@@ -566,18 +568,17 @@ export const drawScene = (ctx, frame) => {
   const labels = [];
   const zoomed = [];
   const labelAll = cam.zoom >= SCREEN.labelAllZoom;
-  for (let i = 0; i < tracks.count; i += 1) {
+  const paintPlayer = (i) => {
     const state = tracks.outState[i];
-    if (state === STATE.ABSENT) continue;
     const meta = tracks.meta[i];
     const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
-    if (p.x < -20 || p.y < -20 || p.x > vw + 20 || p.y > vh + 20) continue;
+    if (p.x < -20 || p.y < -20 || p.x > vw + 20 || p.y > vh + 20) return;
 
     // A corpse fades out; the living never do.
     let markerAlpha = 1;
-    if (state === STATE.DEAD && meta.deathTime !== null) {
-      const since = frameT - meta.deathTime;
-      if (since > SCREEN.deadFadeEnd) continue;
+    if (state === STATE.DEAD) {
+      const since = frameT - tracks.outDied[i];
+      if (since > SCREEN.deadFadeEnd) return;
       if (since > SCREEN.deadFadeStart) {
         markerAlpha = 1 - (since - SCREEN.deadFadeStart) / (SCREEN.deadFadeEnd - SCREEN.deadFadeStart);
       }
@@ -639,35 +640,46 @@ export const drawScene = (ctx, frame) => {
     }
 
     const named = meta.isFocal || selected || i === hoveredIndex;
-    if (named) labels.push({ name: meta.name, x: p.x, y: p.y });
-    else if (labelAll) zoomed.push({ name: meta.name, x: p.x, y: p.y });
+    if (named) labels.push({ name: meta.name, x: p.x, y: p.y, alpha: markerAlpha });
+    else if (labelAll && state === STATE.ALIVE) zoomed.push({ name: meta.name, x: p.x, y: p.y, alpha: 1 });
+  };
+  // Bodies first: a player looting one must not end up under it.
+  for (const pass of [STATE.DEAD, STATE.ALIVE]) {
+    for (let i = 0; i < tracks.count; i += 1) if (tracks.outState[i] === pass) paintPlayer(i);
   }
-  ctx.globalAlpha = 1;
 
   ctx.font = SCREEN.labelFont;
   ctx.fillStyle = colors.label;
   const shown = labels.concat(zoomed);
   for (let i = 0; i < Math.min(shown.length, labelCap); i += 1) {
     const l = shown[i];
+    ctx.globalAlpha = l.alpha;
     ctx.fillText(l.name, l.x + SCREEN.labelOffset, l.y - SCREEN.labelOffset);
   }
+  ctx.globalAlpha = 1;
 
-  if (on("damage")) paintDamage(ctx, { cam, vw, vh, tracks, damage, t: frameT, colors });
+  if (on("damage")) paintDamage(ctx, { cam, vw, vh, tracks, damage, t: frameT, colors, stretch });
 };
 
+// The nearest marker within reach. Anybody alive beats any body, and a body that
+// has faded off the map is not there to be clicked.
 export const pickIndex = (tracks, cam, vw, vh, sx, sy, radius = 12) => {
-  let best = -1;
-  let bestD = radius * radius;
-  for (let i = 0; i < tracks.count; i += 1) {
-    if (tracks.outState[i] === STATE.ABSENT) continue;
-    const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
-    const dx = p.x - sx;
-    const dy = p.y - sy;
-    const d = dx * dx + dy * dy;
-    if (d <= bestD) {
-      bestD = d;
-      best = i;
+  for (const wanted of [STATE.ALIVE, STATE.DEAD]) {
+    let best = -1;
+    let bestD = radius * radius;
+    for (let i = 0; i < tracks.count; i += 1) {
+      if (tracks.outState[i] !== wanted) continue;
+      if (wanted === STATE.DEAD && tracks.lastT - tracks.outDied[i] > SCREEN.deadFadeEnd) continue;
+      const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
+      const dx = p.x - sx;
+      const dy = p.y - sy;
+      const d = dx * dx + dy * dy;
+      if (d <= bestD) {
+        bestD = d;
+        best = i;
+      }
     }
+    if (best >= 0) return best;
   }
-  return best;
+  return -1;
 };

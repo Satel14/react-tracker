@@ -50,9 +50,9 @@ export const HIGH_RES_VERSION = "v1";
 // 4096 is only fetched when someone zooms far enough in to see the difference.
 export const HIGH_RES_SIZES = [2048, 4096];
 
-// Fetch the next tier up once the view is sampling past this much of the
-// current one's native resolution. Below it the finer raster is invisible and
-// only costs bandwidth.
+// A tier is fetched once the view samples past this share of that tier's own size.
+// Up to there a retina screen shows the base raster stretched, and in return a
+// visitor who never zooms never downloads a bigger one.
 export const HIGH_RES_TRIGGER = 0.7;
 
 // Which tier a view wants: 0 is the base raster shipped with the page, and

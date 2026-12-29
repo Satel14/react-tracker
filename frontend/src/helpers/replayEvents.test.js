@@ -1,4 +1,4 @@
-import { lowerBound, createSweep, pruneFlashes } from "./replayEvents";
+import { lowerBound, createSweep, pruneFlashes, stretchFor } from "./replayEvents";
 
 const events = [0, 5, 5, 12, 30, 30, 31].map((t, i) => ({ t, id: i }));
 
@@ -61,4 +61,9 @@ test("pruneFlashes mutates in place", () => {
   const flashes = [{ bornMs: 0, id: 1 }];
   expect(pruneFlashes(flashes, 5000, 1200, 40)).toBe(flashes);
   expect(flashes).toHaveLength(0);
+});
+
+test("moments last as long on screen at 4x to 16x as they do at 2x", () => {
+  expect([1, 2, 4, 8, 16].map(stretchFor)).toEqual([1, 1, 2, 4, 8]);
+  expect([undefined, 0, NaN].map(stretchFor)).toEqual([1, 1, 1]);
 });

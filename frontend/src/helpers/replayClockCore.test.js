@@ -113,3 +113,23 @@ test("setDuration does not notify onSeek when duration grows", () => {
   c.setDuration(200);
   expect(seen).toEqual([]);
 });
+
+test("asks for a new picture on play, seek and a speed change, and not on pause", () => {
+  const c = createClockCore({ duration: 100 });
+  let asked = 0;
+  const cb = () => { asked += 1; };
+  c.onWake(cb);
+  c.play();
+  expect(asked).toBe(1);
+  c.pause();
+  expect(asked).toBe(1);
+  c.seek(80);
+  expect(asked).toBe(2);
+  c.setSpeed(8);
+  expect(asked).toBe(3);
+  c.setDuration(50);
+  expect(asked).toBe(4);
+  c.offWake(cb);
+  c.play();
+  expect(asked).toBe(4);
+});

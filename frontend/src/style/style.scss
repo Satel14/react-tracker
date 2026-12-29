@@ -6127,48 +6127,6 @@ body {
   }
 }
 
-.map-field {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #080e18;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-
-  &:active { cursor: grabbing; }
-
-  // Square sizing via a padding-ratio spacer only (NO aspect-ratio). On iOS
-  // Safari, aspect-ratio makes the box height "definite" and — because every
-  // real child is absolutely positioned — it collapses to 0, so the map
-  // vanished on iPhone widths. The in-flow spacer (padding-top:100% of the
-  // width) is the canonical square technique and holds the height on every
-  // engine, including iOS.
-  &::before {
-    content: "";
-    display: block;
-    padding-top: 100%;
-  }
-
-  &__viewport {
-    position: absolute;
-    inset: 0;
-    transform-origin: 0 0;
-  }
-
-  &__bg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    pointer-events: none;
-
-    &--missing { background: #11182a; }
-  }
-}
-
 .replay-stage {
   position: relative;
   width: 100%;
@@ -6177,8 +6135,11 @@ body {
   background: var(--surface);
   cursor: grab;
   user-select: none;
-  touch-action: none;
+  // With the whole map in view there is nothing to drag, so one finger scrolls the
+  // page. The component sets data-zoomed as soon as there is.
+  touch-action: pan-y;
 
+  &[data-zoomed] { touch-action: none; }
   &:active { cursor: grabbing; }
 
   // 16:9 via an in-flow padding spacer, never aspect-ratio: on iOS Safari a
@@ -6296,9 +6257,8 @@ body {
 // keeping the names apart is what stops them being edited into each other.
 .replay-feed {
   position: absolute;
-  // Below the clock, which sits at top 8 and reserves right 44 for the
-  // fullscreen button. This clears both rather than tucking under either.
-  top: 52px;
+  // Below the clock, which ends at 60, and the fullscreen button beside it.
+  top: 64px;
   right: 8px;
   display: flex;
   flex-direction: column;
@@ -6425,7 +6385,6 @@ body {
   }
 
   @media (max-width: 760px) {
-    top: 46px;
     font-size: 11px;
     max-width: 60%;
   }
@@ -6433,6 +6392,14 @@ body {
 
 @media (max-width: 760px) {
   .replay-stage::before { padding-top: 75%; }
+
+  // On a small map the panels would hide the players under them. The squad is the
+  // first card of the roster right below, and the newest feed lines come first.
+  // Fullscreen has room for both, and no roster.
+  .match-replay__layout:not(:fullscreen) {
+    .replay-overlay__team,
+    .replay-feed__line:nth-child(n + 3) { display: none; }
+  }
 }
 
 .aggregate-heatmap {
@@ -6461,14 +6428,12 @@ body {
     .ant-checkbox-checked .ant-checkbox-inner::after { border-color: var(--accent); }
   }
   &__count { margin-left: auto; opacity: 0.8; color: var(--text); }
-  &__field .aggregate-heatmap__canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
+  &__hint {
+    margin: 6px 0 0;
+    color: var(--text-faint);
+    font-size: 12px;
   }
-  &__loading { padding: 24px; text-align: center; opacity: 0.8; color: var(--text); }
+  .retry-alert { margin-bottom: 10px; }
 
   @media (max-width: 480px) {
     &__controls { gap: 6px 12px; }
@@ -6594,10 +6559,18 @@ body {
       border-color: color-mix(in srgb, var(--accent) 45%, transparent);
       color: color-mix(in srgb, var(--accent) 35%, var(--text-strong));
 
-      &:hover {
+      // As long as antd's own hover selector, or its white one wins.
+      &:not(:disabled):not(.ant-btn-disabled):hover {
         background: color-mix(in srgb, var(--accent) 20%, transparent);
         border-color: var(--accent);
         color: var(--text-strong);
+      }
+
+      &[aria-pressed="true"],
+      &[aria-pressed="true"]:not(:disabled):not(.ant-btn-disabled):hover {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--bg);
       }
     }
     .ant-slider-rail { background: rgba(255, 255, 255, 0.15); }
@@ -6628,7 +6601,15 @@ body {
   &__layers-trigger { gap: 6px; }
   // Only rendered when a layer is off, which is the whole point of it.
   &__layers-count { color: var(--warn); font-size: 12px; font-variant-numeric: tabular-nums; }
-  &__layers-pop { max-width: 320px; }
+  &__layers-pop {
+    max-width: min(320px, calc(100vw - 72px));
+    max-height: 60vh;
+    overflow-y: auto;
+    // Room for the focus ring, which the scroll box would cut off.
+    padding: 4px;
+    margin: -4px;
+  }
+  &__scrubber { flex: 1; min-width: 180px; }
   &__layers {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -6673,6 +6654,8 @@ body {
     &.is-kill { background: var(--danger); border-radius: 1px; height: 3px; width: 14px; }
     &.is-crate { background: var(--crate); border-radius: 1px; }
     &.is-flight { background: var(--flight); border-radius: 1px; height: 3px; width: 14px; }
+    &.is-blue-zone { background: none; border: 2px solid var(--zone-blue); }
+    &.is-next-zone { background: none; border: 2px solid var(--text-strong); }
     &.is-hazard { background: var(--zone-red); }
   }
   &__layer {
@@ -6695,10 +6678,58 @@ body {
   }
 }
 
-// The roster used to sit here as a sidebar; it is a full-width panel below the
-// stage now, so this is a plain block wrapper.
+// The map and its controls: one block, because they go fullscreen together.
 .match-replay__layout {
   .match-replay__stage { min-width: 0; }
+
+  &:fullscreen {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: 8px;
+    background: var(--bg);
+
+    .match-replay__stage { flex: 1; min-height: 0; }
+    .match-replay__hint,
+    .match-replay__shortcuts { display: none; }
+    .replay-stage { height: 100%; }
+    .replay-stage::before { display: none; }
+  }
+}
+
+// The map is taller than most screens leave room for, so the controls stay in view.
+// A phone held upright shows both, and there the bar is four rows tall.
+@media (min-width: 761px), (orientation: landscape) {
+  .match-replay__controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin-top: 2px;
+    padding: 10px 0;
+    background: var(--bg);
+  }
+}
+
+// A phone held sideways: the height belongs to the map, so the controls share one row
+// from about 710 px on. Narrower, the scrubber would get too short for a finger.
+@media (max-height: 480px) and (orientation: landscape) {
+  .match-replay__controls {
+    gap: 6px;
+    padding: 6px 0;
+
+    .ant-btn { padding-inline: 8px; }
+    .ant-segmented .ant-segmented-item-label { padding-inline: 6px; }
+    .match-replay__speed-label { display: none; }
+    .match-replay__scrubber { min-width: 70px; }
+    // No room for "7 of 8", but a layer that is off still has to show.
+    .match-replay__layers-count {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--warn);
+      font-size: 0;
+    }
+  }
 }
 
 .replay-roster {
@@ -6725,7 +6756,7 @@ body {
 
     &.is-focal { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
     // A wiped team stays listed but stops competing for attention.
-    &.is-wiped { opacity: 0.55; }
+    &.is-wiped { opacity: 0.8; }
   }
   &__team-head {
     display: flex;
@@ -6752,7 +6783,7 @@ body {
     background: var(--ok);
   }
   &__state-mark { color: var(--warn); font-weight: 700; }
-  &__state { color: var(--text-faint); font-size: 11px; }
+  &__state { color: var(--text-muted); font-size: 11px; }
   // The row button and the profile link side by side. The link cannot live
   // inside the button -- a link nested in a button is neither -- so the wrap is
   // what puts them on one line.
@@ -6761,11 +6792,16 @@ body {
     align-items: center;
     gap: 2px;
   }
-  &__profile {
+  // Both classes: .profile-link alone would hand it the page's black.
+  &__profile.profile-link {
     flex: 0 0 auto;
-    padding: 2px 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     border-radius: 4px;
-    color: var(--text-faint);
+    color: var(--text-muted);
     font-size: 12px;
     line-height: 1;
 
@@ -6793,7 +6829,21 @@ body {
     border-radius: 6px;
 
     &.is-focal .replay-roster__name { color: var(--ok); }
-    &.is-dead { opacity: 0.4; }
+    // Dimmed by colour: an opacity here would multiply with the wiped team's.
+    &.is-dead {
+      color: var(--text-muted);
+
+      .replay-roster__name,
+      .replay-roster__state-mark { color: inherit; }
+      .replay-roster__kills { opacity: 1; }
+
+      // The tint of a chosen row costs contrast, and the viewer's own row opens as chosen.
+      &.is-selected {
+        color: var(--text);
+
+        .replay-roster__state { color: inherit; }
+      }
+    }
     // PUBG reports health 0 for the whole time a player is downed (measured:
     // 121 of 121 DBNO samples), so the FILL is zero-width and colouring it
     // would style nothing. The track carries the state instead.
@@ -6817,12 +6867,24 @@ body {
 .match-replay__tabs {
   margin-top: 12px;
 
+  // antd draws the button that lists the tabs off the screen in black. The
+  // bottom padding is the strip's own, so the dots stand level with the tabs.
+  .ant-tabs-nav-more.ant-tabs-nav-more {
+    padding: 0 12px 10px;
+    color: var(--text);
+    font-size: 20px;
+    line-height: 1;
+  }
+
   .ant-tabs-nav {
     margin-bottom: 12px;
   }
 
+  // antd moves the strip itself; a browser that also took the swipe went back a
+  // page.
   .ant-tabs-nav-wrap {
     padding-bottom: 10px;
+    touch-action: pan-y;
   }
 
   .ant-tabs-nav-list {
@@ -6861,36 +6923,20 @@ body {
   }
 
   @media (max-width: 768px) {
-    .ant-tabs-nav-wrap {
-      overflow-x: auto;
-      overflow-y: hidden;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
-
-      &::-webkit-scrollbar {
-        height: 4px;
-      }
-
-      &::-webkit-scrollbar-thumb {
-        background: color-mix(in srgb, var(--accent) 55%, transparent);
-        border-radius: 2px;
-      }
-
-      &::-webkit-scrollbar-track {
-        background: transparent;
-      }
-    }
-
-    .ant-tabs-nav-operations {
-      display: none;
-    }
-
     .ant-tabs-tab {
       padding: 5px 10px;
       font-size: 11px;
     }
   }
+}
+
+// On a phone the button goes under the text instead of squeezing it.
+.retry-alert {
+  flex-wrap: wrap;
+  gap: 8px 0;
+
+  .ant-alert-content { flex: 1 1 220px; }
+  .ant-alert-action { margin-inline-start: 22px; }
 }
 
 .match-scoreboard {
@@ -7009,7 +7055,8 @@ body {
     align-items: center;
     gap: 12px;
     flex: 1;
-    min-width: 240px;
+    // The longer Ukrainian label and a 160px slider.
+    min-width: min(300px, 100%);
   }
   &__range-label,
   &__count {
@@ -7054,6 +7101,8 @@ body {
 }
 
 .kill-feed {
+  container-type: inline-size;
+
   &__list {
     list-style: none;
     margin: 0;
@@ -7096,8 +7145,17 @@ body {
   &__killer { font-weight: 600; color: var(--text-strong); }
   &__arrow { color: var(--text-muted); }
   &__victim { color: var(--text); }
-  &__weapon {
+  // The weapon, the distance and the place, at the right edge whichever of them
+  // are known.
+  &__how {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
     margin-left: auto;
+  }
+  &__weapon {
+    flex-shrink: 0;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
     color: #b9f5d0;
@@ -7107,6 +7165,7 @@ body {
     white-space: nowrap;
   }
   &__distance {
+    flex-shrink: 0;
     opacity: 0.55;
     min-width: 46px;
     text-align: right;
@@ -7124,6 +7183,17 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  // The names are what the list is for, and on one line they are what gives way:
+  // on a phone, and beside the map on a small laptop.
+  @container (max-width: 480px) {
+    &__row { flex-wrap: wrap; gap: 4px 10px; }
+    &__killer,
+    &__victim { flex: 1 1 30%; }
+    // Under the killer's name: the time and the gap after it.
+    &__how { flex: 1 1 100%; margin-left: 56px; }
+    &__distance { min-width: 0; }
+  }
 }
 
 .loadout {
@@ -7138,7 +7208,7 @@ body {
   // the four cards made a tab 295px tall in a 1327px page.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 12px;
     align-items: start;
   }
@@ -7714,16 +7784,17 @@ body {
   background: #080e18;
   cursor: grab;
   user-select: none;
-  // Without this the browser claims the drag for scrolling and panning dies on
-  // touch. Same rule as .map-field and .replay-stage.
-  touch-action: none;
+  // Same rule as .replay-stage: one finger scrolls the page until the map is
+  // zoomed in, and drags the map from then on.
+  touch-action: pan-y;
 
+  &[data-zoomed] { touch-action: none; }
   &:active { cursor: grabbing; }
 
   // Square sizing via a padding-ratio spacer only (NO aspect-ratio). On iOS
   // Safari, aspect-ratio makes the box height "definite" and -- because both
   // canvases are absolutely positioned -- it collapses to 0 and the map
-  // vanishes. See .map-field, which learned this the hard way.
+  // vanishes, as it once did on iPhones.
   &::before {
     content: "";
     display: block;
@@ -7789,7 +7860,7 @@ body {
   // an orphan, where two and two reads as a set.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
     gap: 14px;
     margin-top: 14px;
     align-items: start;
@@ -7922,7 +7993,7 @@ body {
   // column, so half the screen went to the accuracy table's empty right side.
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
     gap: 14px;
     align-items: start;
   }

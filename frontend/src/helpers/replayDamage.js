@@ -14,13 +14,15 @@
 // and not against the wall clock.
 
 export const DAMAGE = Object.freeze({
-  // Replay seconds a number stays up. Long enough to read a two-digit number
-  // while the eye is elsewhere, short enough that a firefight does not leave a
-  // wall of text standing over it.
+  // Replay seconds a number stays up at normal speed. Long enough to read a
+  // two-digit number while the eye is elsewhere, short enough that a firefight
+  // does not leave a wall of text standing over it.
   lifetime: 1.6,
   // Numbers on screen at once. A squad wipe puts a dozen up inside a second
   // and past this they are stacking faster than anyone reads them.
   cap: 24,
+  // And on one player: more than this is a column that hides the map above him.
+  perPlayer: 5,
 });
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
@@ -51,6 +53,7 @@ export const damageAt = (events, t, options = {}) => {
     if (!Number.isFinite(player) || player < 0) continue;
     if (out.length >= cap) return out;
     const stack = seen.get(player) || 0;
+    if (stack >= DAMAGE.perPlayer) continue;
     seen.set(player, stack + 1);
     out.push({
       // Stable across re-renders while the number is alive: the same hit asked
