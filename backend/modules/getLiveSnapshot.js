@@ -1,38 +1,30 @@
 const fs = require("fs");
 const path = require("path");
+const { getSeasonCatalog } = require("./getSeasonCatalog");
+const { parseSeasonNumber, toSeasonLabel } = require("./playerRank/season");
 
-const PUBG_API_KEY = process.env.PUBG_API_KEY || "";
 const STEAM_PUBG_APP_ID = 578080;
 const SEASON_DATES_PATH = path.join(__dirname, "..", "json", "season-dates.json");
 
 const LIVE_CACHE_DURATION = 60 * 1000;
 const LIVE_STALE_DURATION = 15 * 60 * 1000;
 const SEASON_DATES_CACHE_DURATION = 60 * 1000;
+const STEAM_TIMEOUT_MS = 8 * 1000;
 
 let liveCache = null;
 let inFlightSnapshot = null;
+// The last answer of each source, on a clock of its own.
+const lastReadings = { players: null, season: null };
 let seasonDatesCache = {
   timestamp: 0,
   data: null,
 };
-
-function parseSeasonNumber(seasonId) {
-  if (typeof seasonId !== "string") return null;
-  const match = seasonId.match(/(\d+)\s*$/);
-  return match ? Number(match[1]) : null;
-}
 
 function parseDateSafe(value) {
   if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed;
-}
-
-function toSeasonLabel(seasonId) {
-  const number = parseSeasonNumber(seasonId);
-  if (Number.isFinite(number)) return `Season #${number}`;
-  return seasonId || null;
 }
 
 function parseSeasonEndDate() {
@@ -107,7 +99,8 @@ function calculateDaysLeft(targetDate) {
 
 async function fetchPlayersOnline() {
   const response = await fetch(
-    `https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${STEAM_PUBG_APP_ID}`
+    `https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${STEAM_PUBG_APP_ID}`,
+    { signal: AbortSignal.timeout(STEAM_TIMEOUT_MS) }
   );
 
   if (!response.ok) {
@@ -124,84 +117,42 @@ async function fetchPlayersOnline() {
 }
 
 async function fetchCurrentSeason() {
-  if (!PUBG_API_KEY) {
-    return {
-      id: null,
-      label: null,
-      number: null,
-    };
-  }
-
-  const response = await fetch("https://api.pubg.com/shards/steam/seasons", {
-    headers: {
-      Authorization: `Bearer ${PUBG_API_KEY}`,
-      Accept: "application/vnd.api+json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`PUBG API error: ${response.status}`);
-  }
-
-  const data = await response.json();
-  const currentSeason = (data?.data || []).find((season) => Boolean(season?.attributes?.isCurrentSeason)) || null;
-  const seasonId = currentSeason?.id || null;
-  const startDateFromApi =
-    parseDateSafe(currentSeason?.attributes?.startDate) ||
-    parseDateSafe(currentSeason?.attributes?.start_date) ||
-    parseDateSafe(currentSeason?.startDate) ||
-    null;
-  const endDateFromApi =
-    parseDateSafe(currentSeason?.attributes?.endDate) ||
-    parseDateSafe(currentSeason?.attributes?.end_date) ||
-    parseDateSafe(currentSeason?.endDate) ||
-    null;
-
+  const { currentSeasonId } = await getSeasonCatalog("steam");
   return {
-    id: seasonId,
-    label: toSeasonLabel(seasonId),
-    number: parseSeasonNumber(seasonId),
-    startDate: startDateFromApi ? startDateFromApi.toISOString() : null,
-    endDate: endDateFromApi ? endDateFromApi.toISOString() : null,
+    id: currentSeasonId,
+    label: toSeasonLabel(currentSeasonId),
+    number: parseSeasonNumber(currentSeasonId),
   };
 }
 
+// Steam and PUBG fail independently, and one refused answer is no reason to
+// forget the number it gave a minute ago.
+async function read(source, ask) {
+  try {
+    lastReadings[source] = { value: await ask(), at: Date.now() };
+  } catch (error) {
+    console.log(`[LIVE] ${source} unavailable: ${error.message}`);
+  }
+  const last = lastReadings[source];
+  return last && Date.now() - last.at < LIVE_STALE_DURATION ? last.value : null;
+}
+
 async function buildLiveSnapshot() {
-  // Two readings from two unrelated hosts. Promise.all rejects as soon as
-  // either does, so a 429 on PUBG used to blank the Steam player count and a
-  // Steam outage used to blank the season countdown -- neither has anything to
-  // say about the other.
-  const [online, current] = await Promise.allSettled([fetchPlayersOnline(), fetchCurrentSeason()]);
-  if (online.status === "rejected") {
-    console.log(`[LIVE] Steam player count unavailable: ${online.reason?.message}`);
-  }
-  if (current.status === "rejected") {
-    console.log(`[LIVE] Season lookup unavailable: ${current.reason?.message}`);
-  }
-  const playersOnline = online.status === "fulfilled" ? online.value : null;
-  const season = current.status === "fulfilled" ? current.value : { id: null, label: null, number: null };
+  const [playersOnline, currentSeason] = await Promise.all([
+    read("players", fetchPlayersOnline),
+    read("season", fetchCurrentSeason),
+  ]);
+  const season = currentSeason || { id: null, label: null, number: null };
   const seasonOverride = getSeasonOverride(season);
-  const seasonStartDateFromApi = parseDateSafe(season?.startDate);
-  const seasonEndDateFromApi = parseDateSafe(season?.endDate);
-  const seasonStartDateFromManual = seasonOverride?.startDate || null;
-  const seasonEndDateFromManual = seasonOverride?.endDate || null;
   const seasonEndDateFromEnv = parseSeasonEndDate();
-  const seasonStartDate = seasonStartDateFromApi || seasonStartDateFromManual;
-  // The env var first, because it is documented as an override and an override
-  // that sits behind both other sources can only ever apply when there is
-  // nothing to override.
-  const seasonEndDate = seasonEndDateFromEnv || seasonEndDateFromApi || seasonEndDateFromManual;
+  const seasonStartDate = seasonOverride?.startDate || null;
+  const seasonEndDate = seasonEndDateFromEnv || seasonOverride?.endDate || null;
   const countdownSource = seasonEndDateFromEnv
     ? "env"
-    : seasonEndDateFromApi
-    ? "pubg-api"
-    : seasonEndDateFromManual
-    ? seasonOverride?.source || "manual-json"
+    : seasonOverride?.endDate
+    ? seasonOverride.source
     : "unavailable";
-  const isEstimated =
-    countdownSource === "pubg-api" || countdownSource === "env"
-      ? false
-      : Boolean(seasonOverride?.isEstimated);
+  const isEstimated = countdownSource === "env" ? false : Boolean(seasonOverride?.isEstimated);
 
   return {
     updatedAt: new Date().toISOString(),
@@ -240,12 +191,6 @@ module.exports.getLiveSnapshot = async () => {
         data,
       };
       return data;
-    } catch (e) {
-      if (liveCache && Date.now() - liveCache.timestamp < LIVE_STALE_DURATION) {
-        console.log(`[LIVE] Failed to refresh, serving stale snapshot: ${e.message}`);
-        return liveCache.data;
-      }
-      throw e;
     } finally {
       inFlightSnapshot = null;
     }

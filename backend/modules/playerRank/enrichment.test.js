@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createPlayerEnrichmentService, mapWeaponMastery } = require("./enrichment");
+const { createPlayerEnrichmentService, mapWeaponMastery, toProfile } = require("./enrichment");
 
 // Shape and values captured from a live weapon_mastery response (steam/Satel14, 2026-07-22).
 const REAL_PAYLOAD = {
@@ -216,7 +216,6 @@ test("getMatchExtras returns a deferred profile and fetches no clan/mastery", as
     shard: "steam",
     accountId: ENRICH_ACCOUNT,
     playerName: "EnrichNeo",
-    playerRecord: null,
   });
 
   assert.equal(extras.profile.status, "deferred");
@@ -229,7 +228,7 @@ test("getMatchExtras returns a deferred profile and fetches no clan/mastery", as
   assert.ok(calls.every((u) => !u.includes("clans") && !u.includes("mastery")));
 });
 
-test("getMatchExtras skips the profile fetch when a playerRecord is provided", async () => {
+test("getMatchExtras skips the profile fetch when the profile is provided", async () => {
   const { doRequest, calls } = createFakeDoRequest([]);
   const service = createService(async (url) => (await doRequest(url)).json());
 
@@ -237,7 +236,7 @@ test("getMatchExtras skips the profile fetch when a playerRecord is provided", a
     shard: "steam",
     accountId: ENRICH_ACCOUNT,
     playerName: "EnrichNeo",
-    playerRecord: PROFILE_WITH_CLAN.data,
+    profile: toProfile(PROFILE_WITH_CLAN.data),
   });
 
   assert.equal(extras.profile.status, "deferred");
@@ -340,7 +339,7 @@ test("a match list shorter than one page is reported as the whole history", asyn
   const before = Date.now();
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.complete, true);
@@ -356,7 +355,7 @@ test("a full page of matches may be hiding older ones, so it is not complete", a
   const service = createService(async (url) => (await doRequest(url)).json());
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.complete, false);
@@ -397,7 +396,7 @@ function conflictingIdentityMatch(includeTarget = true) {
 test("match enrichment selects the renamed account's stats and roster before a conflicting display name", async () => {
   const service = createService(async () => conflictingIdentityMatch());
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: profileWithMatches(1).data,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
   });
   assert.equal(extras.matches.items.length, 1);
   assert.equal(extras.matches.items[0].kills, 3);
@@ -408,7 +407,7 @@ test("match enrichment selects the renamed account's stats and roster before a c
 test("match enrichment does not attribute a namesake's match when the requested account is absent", async () => {
   const service = createService(async () => conflictingIdentityMatch(false));
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: profileWithMatches(1).data,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
   });
   assert.deepEqual(extras.matches.items, []);
   assert.equal(extras.matches.summary.total, 0);
@@ -422,7 +421,7 @@ test("a mapped match carries the kill rank and the size of the lobby behind it",
   const service = createService(async (url) => (await doRequest(url)).json());
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.items[0].killPlace, 4);
@@ -445,7 +444,7 @@ test("a match with no placement anywhere says null rather than a zeroth place", 
   const service = createService(async (url) => (await doRequest(url)).json());
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.items[0].placement, null);
@@ -460,7 +459,7 @@ test("a match record with no kill place says null rather than a first place", as
   const service = createService(async (url) => (await doRequest(url)).json());
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.items[0].killPlace, null);
@@ -833,7 +832,7 @@ test("a player with no matches at all has a complete, empty history", async () =
   const service = createService(async (url) => (await doRequest(url)).json());
 
   const extras = await service.getMatchExtras({
-    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", playerRecord: null,
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo",
   });
 
   assert.equal(extras.matches.complete, true);
@@ -863,4 +862,244 @@ test("an enrichment URL escapes its path segments", async () => {
   calls.forEach((url) => {
     assert.ok(!url.includes("/../"), `a raw path segment reached the URL: ${url}`);
   });
+});
+
+// --- one list of map names -------------------------------------------------
+
+test("a match card names a map the way its replay does", async () => {
+  const { MAP_META } = require("../mapMeta");
+  const maps = Object.keys(MAP_META);
+  assert.ok(maps.includes("Chimera_Main"));
+
+  for (const rawMapName of maps) {
+    const service = createService(async (url) => {
+      const payload = matchWithLobby(url.split("/matches/")[1], {});
+      payload.data.attributes.mapName = rawMapName;
+      return payload;
+    });
+    const { matches } = await service.getMatchExtras({
+      shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
+    });
+    assert.equal(matches.items[0].mapName, MAP_META[rawMapName].displayName, rawMapName);
+    assert.equal(matches.items[0].rawMapName, rawMapName);
+  }
+});
+
+// --- what is kept of a player record --------------------------------------
+
+test("only what the site reads is kept of a player record", async () => {
+  const profileCache = new Map();
+  const record = {
+    type: "player",
+    id: ENRICH_ACCOUNT,
+    attributes: { name: " EnrichNeo ", banType: "Innocent", clanId: "clan.11", shardId: "steam", titleId: "pubg", patchVersion: "", stats: null },
+    relationships: { assets: { data: [] }, matches: { data: [{ type: "match", id: "m0" }, { type: "match", id: "m1" }] } },
+    links: { schema: "", self: "https://api.pubg.com/shards/steam/players/x" },
+  };
+  const service = createPlayerEnrichmentService({
+    doRequest: async () => ({ data: record }),
+    clanCache: new Map(), masteryCache: new Map(), matchSummaryCache: new Map(), profileCache,
+    cacheDuration: 10 * 60 * 1000,
+  });
+
+  const profile = await service.getPlayerProfile("steam", ENRICH_ACCOUNT);
+  const { fetchedAt, ...kept } = profile;
+  assert.deepEqual(kept, { id: ENRICH_ACCOUNT, name: "EnrichNeo", banType: "Innocent", clanId: "clan.11", matchIds: ["m0", "m1"] });
+  assert.ok(Math.abs(Date.now() - fetchedAt) < 5000);
+  assert.equal(profileCache.get(`steam:${ENRICH_ACCOUNT}`).data, profile, "and that is what sits in memory");
+});
+
+test("the match list is as old as the record it was read from", async () => {
+  const service = createService(async (url) => matchWithLobby(url.split("/matches/")[1], {}));
+  const profile = { ...toProfile(profileWithMatches(1).data), fetchedAt: 1234567890 };
+  const { matches } = await service.getMatchExtras({ shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile });
+  assert.equal(matches.fetchedAt, 1234567890);
+});
+
+// --- matches PUBG did not send --------------------------------------------
+
+const refused = (status) => Object.assign(new Error(`PUBG ${status}`), { status });
+const silent = () => Object.assign(new Error("PUBG did not answer"), { unreachable: true, cause: Object.assign(new Error("timeout"), { name: "TimeoutError" }) });
+
+// `failures` holds, per match id, the errors its requests meet in turn.
+const matchesWith = async (count, failures) => {
+  const asked = [];
+  const service = createService(async (url) => {
+    const id = url.split("/matches/")[1];
+    asked.push(id);
+    const error = failures[id]?.shift();
+    if (error) throw error;
+    return matchWithLobby(id, {});
+  });
+  const extras = await service.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(count).data),
+  });
+  return { ...extras, asked };
+};
+
+test("a match file that fails once is asked for again", async () => {
+  const { matches, incomplete, asked } = await matchesWith(3, { m1: [refused(503)] });
+  assert.equal(matches.items.length, 3);
+  assert.equal(matches.missing, undefined);
+  assert.equal(incomplete, false);
+  assert.deepEqual(asked.filter((id) => id === "m1").length, 2);
+});
+
+test("a match file that keeps failing is counted instead of vanishing", async () => {
+  const { matches, incomplete, unanswered, asked } = await matchesWith(8, { m1: [refused(503), refused(503)], m4: [refused(502), refused(502)] });
+  assert.equal(matches.items.length, 6);
+  assert.equal(matches.missing, 2);
+  assert.equal(incomplete, true);
+  assert.equal(unanswered, false);
+  assert.equal(asked.length, 10, "one more try each, not more");
+});
+
+test("neither a long silence nor a rate limit is met with a second request at once", async () => {
+  const { asked, matches } = await matchesWith(3, { m0: [silent()], m1: [refused(429)] });
+  assert.equal(asked.length, 3);
+  assert.equal(matches.missing, 2);
+});
+
+test("a match PUBG no longer has is missing, but there is nothing to wait for", async () => {
+  const { matches, incomplete, asked } = await matchesWith(3, { m2: [refused(404)] });
+  assert.equal(matches.missing, 1);
+  assert.equal(incomplete, false);
+  assert.equal(asked.length, 3);
+});
+
+test("when no match file comes through the list is unknown, not empty", async () => {
+  const both = () => [refused(503), refused(503)];
+  const { matches, unanswered, incomplete } = await matchesWith(2, { m0: both(), m1: both() });
+  assert.deepEqual(matches.items, []);
+  assert.equal(matches.missing, 2);
+  assert.equal(unanswered, true);
+  assert.equal(incomplete, true);
+});
+
+test("a profile PUBG did not send leaves the matches unknown", async () => {
+  const profileFails = (error) => createService(async () => { throw error; })
+    .getMatchExtras({ shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo" });
+
+  const down = await profileFails(refused(503));
+  assert.equal(down.unanswered, true);
+  assert.match(down.profile.error, /503/);
+  assert.equal(down.profile.status, "deferred", "the page still has to ask for the rest");
+
+  const gone = await profileFails(refused(404));
+  assert.equal(gone.unanswered, false, "no such player is an answer");
+  assert.deepEqual(gone.matches.items, []);
+});
+
+test("a profile request that has just failed is not repeated", async () => {
+  let asked = 0;
+  const service = createService(async () => { asked += 1; throw refused(503); });
+  const extras = await service.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profileError: refused(503),
+  });
+  assert.equal(asked, 0);
+  assert.equal(extras.unanswered, true);
+});
+
+// --- squad-mates PUBG shows nothing about ---------------------------------
+
+const extrasOf = (routes) => createService(async (url) => (await createFakeDoRequest(routes).doRequest(url)).json())
+  .getMasteryExtras({ shard: "psn", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo" });
+
+// The account of an Xbox friend cannot be read on the PlayStation shard, so
+// nothing is known about how often they play together.
+test("a squad-mate whose history cannot be read is left out instead of being called a stranger", async () => {
+  const [regular, elsewhere, idle] = [mateId(1), mateId(2), mateId(3)];
+  const extras = await extrasOf(partyRoutes(
+    { m0: [regular, elsewhere, idle], m1: [regular, elsewhere] },
+    [batchRecord(regular, "Regular", 40, 50), batchRecord(idle, "Idle", 0, 0)],
+  ));
+  assert.equal(extras.status, "ok");
+  assert.deepEqual(extras.party.map((row) => row.name), ["Regular"]);
+});
+
+test("when no squad-mate can be read the party is unknown, and asking again would not help", async () => {
+  const routes = partyRoutes({ m0: [mateId(1)] }, []);
+  routes.unshift(["filter[playerIds]", refused(404)]);
+  const extras = await extrasOf(routes);
+  assert.equal(extras.party, null);
+  assert.equal(extras.status, "ok");
+  assert.equal(extras.error, null);
+});
+
+test("nobody in the matches that loaded is no proof while others did not load", async () => {
+  const routes = partyRoutes({}, []);
+  const lost = [["/matches/m3", refused(503)], ...routes];
+  assert.equal((await extrasOf(lost)).party, null);
+  assert.deepEqual((await extrasOf(routes)).party, []);
+});
+
+test("without the player's own record the party is unknown, not empty", async () => {
+  const routes = partyRoutes({ m0: [mateId(1)] }, []);
+  routes.splice(3, 0, [`/players/${ENRICH_ACCOUNT}`, refused(503)]);
+  const extras = await extrasOf(routes);
+  assert.equal(extras.party, null);
+  assert.equal(extras.status, "partial");
+});
+
+// Such extras are for that visitor alone, and any of the four can be the one refused.
+test("a limit of the visitor's own is reported whichever request met it", async () => {
+  const { data } = profileWithMatches(50);
+  const withClan = { data: { ...data, attributes: { ...data.attributes, clanId: "clan.11" } } };
+  for (const request of ["/clans/", "/survival_mastery", "/weapon_mastery", "filter[playerIds]"]) {
+    const routes = partyRoutes({ m0: [mateId(1)] }, [batchRecord(mateId(1), "Mate", 5, 10)]);
+    routes.splice(3, 0, [`/players/${ENRICH_ACCOUNT}`, { ok: true, json: async () => withClan }]);
+    routes.unshift(["/clans/", { ok: true, json: async () => ({ data: { attributes: { clanTag: "NAVI" } } }) }]);
+    assert.equal((await extrasOf(routes)).ownShare, false, "sanity: nothing refused");
+    routes.unshift([request, Object.assign(refused(429), { ownShare: true })]);
+    const extras = await extrasOf(routes);
+    assert.equal(extras.ownShare, true, request);
+    assert.equal(extras.status, "partial");
+  }
+});
+
+// The region is a letter or two on a match card. Nobody should wait for it.
+test("reading a match's region is given up after three seconds", async (t) => {
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return AbortSignal.abort(new DOMException("timeout", "TimeoutError"));
+  });
+  t.mock.method(global, "fetch", async (_url, { signal }) => { throw signal.reason; });
+
+  const { doRequest } = createFakeDoRequest([
+    [`/players/${ENRICH_ACCOUNT}/survival_mastery`, { ok: true, json: async () => ({ data: { attributes: {} } }) }],
+    [`/players/${ENRICH_ACCOUNT}/weapon_mastery`, { ok: true, json: async () => ({ data: { attributes: { weaponSummaries: {} } } }) }],
+    [`/players/${ENRICH_ACCOUNT}`, { ok: true, json: async () => profileWithMatches(2) }],
+    ["/matches/", (url) => ({ ok: true, json: async () => matchWithAsset(url.split("/matches/")[1]) })],
+  ]);
+  const extras = await createService(async (url) => (await doRequest(url)).json())
+    .getMasteryExtras({ shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo" });
+  assert.deepEqual(limits, [3000, 3000]);
+  assert.deepEqual(extras.matchRegions, {});
+  assert.equal(extras.status, "ok");
+});
+
+// A match file in a shape nobody expected looks like one that did not load.
+test("matches that could not be read leave one line, or one stack, in the log", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const lines = () => logged.mock.calls.map((call) => call.arguments.join(" "));
+
+  await matchesWith(3, { m0: [refused(503), refused(503)], m1: [refused(503), refused(503)] });
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0], /2 of 3 matches of EnrichNeo.*503/);
+
+  const odd = createService(async () => ({ data: { id: "m0", attributes: {} }, included: [null] }));
+  const { matches, incomplete } = await odd.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
+  });
+  assert.equal(matches.missing, 1);
+  assert.equal(incomplete, false, "nothing to read is not the same as nothing sent");
+
+  const broken = createService(async () => ({ data: { get id() { throw new TypeError("odd shape"); } }, included: [
+    { type: "participant", id: "p0", attributes: { stats: { playerId: ENRICH_ACCOUNT } } },
+  ] }));
+  await broken.getMatchExtras({
+    shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo", profile: toProfile(profileWithMatches(1).data),
+  });
+  assert.match(lines().at(-1), /TypeError: odd shape\n\s+at /);
 });

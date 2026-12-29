@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
 import { Button, Spin, Tabs, Select, Tooltip } from "antd";
-import { translate } from "react-switch-lang";
+import { getLanguage, translate } from "react-switch-lang";
 import {
   SyncOutlined,
   HeartOutlined,
@@ -22,7 +22,7 @@ import {
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { getPlayerData, getPlayerReports, getPlayerExtras, prefetchMatchReplay } from "../api/player";
 import { resolveAbsoluteApiUrl } from "../api/config";
-import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, toggleFavorite } from "../cookie/store";
+import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, refreshFavorite, toggleFavorite } from "../cookie/store";
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { mergeProfileExtras } from "../helpers/playerExtras";
@@ -573,9 +573,9 @@ const PlayerPage = ({ t }) => {
       return;
     }
 
-    const value = await isFavorite(favoriteId);
+    const value = await isFavorite(favoriteId, platform);
     sessionDispatch({ type: "setFavorited", value });
-  }, [data?.platformInfo?.platformUserId, gameId]);
+  }, [data?.platformInfo?.platformUserId, gameId, platform]);
 
   const handleToggleFavorite = useCallback(async () => {
     if (!data || favoriteLoading) return;
@@ -594,6 +594,9 @@ const PlayerPage = ({ t }) => {
     sessionDispatch({ type: "favoriteStart" });
     try {
       const result = await toggleFavorite(payload);
+      if (result?.full) {
+        openNotification("warning", t("pages.favorites.fullTitle"), t("pages.favorites.fullText", { max: result.max }));
+      }
       if (result && typeof result.favorited === "boolean") {
         sessionDispatch({ type: "setFavorited", value: result.favorited });
       } else {
@@ -602,7 +605,7 @@ const PlayerPage = ({ t }) => {
     } finally {
       sessionDispatch({ type: "favoriteEnd" });
     }
-  }, [data, favoriteLoading, gameId, platform, syncFavoriteState]);
+  }, [data, favoriteLoading, gameId, platform, syncFavoriteState, t]);
 
   useEffect(() => {
     if (platform && gameId) {
@@ -684,6 +687,10 @@ const PlayerPage = ({ t }) => {
   }, [syncFavoriteState]);
 
   useEffect(() => {
+    refreshFavorite(platform, data?.platformInfo);
+  }, [platform, data?.platformInfo]);
+
+  useEffect(() => {
     const onFavoritesUpdated = () => {
       syncFavoriteState();
     };
@@ -724,10 +731,12 @@ const PlayerPage = ({ t }) => {
           <h2 className="player-error__title">{t(`pages.playerError.${code}.title`)}</h2>
           <p className="player-error__description">{t(`pages.playerError.${code}.description`)}</p>
 
-          <div className="player-error__query">
-            <span>{t("pages.playerError.searched")}</span>
-            <strong>{(platform || "steam").toUpperCase()} - {gameId}</strong>
-          </div>
+          {isAccountIdentifier(gameId) ? null : (
+            <div className="player-error__query">
+              <span>{t("pages.playerError.searched")}</span>
+              <strong>{(platform || "steam").toUpperCase()} - {gameId}</strong>
+            </div>
+          )}
 
           {code === "not_found" && !isAccountIdentifier(gameId) ? (
             <PlayerElsewhere platform={platform} gameId={gameId} />
@@ -1707,7 +1716,8 @@ const PlayerPage = ({ t }) => {
           icon={<VideoCameraOutlined />}
           size="small"
           onClick={async () => {
-            const url = `${window.location.origin}/overlay/${platform}/${encodeURIComponent(gameId)}`;
+            const language = getLanguage() === "ua" ? "?lang=ua" : "";
+            const url = `${window.location.origin}/overlay/${platform}/${encodeURIComponent(gameId)}${language}`;
             try {
               await navigator.clipboard.writeText(url);
               openNotification("success", t("pages.overlay.copyTitle"), url);

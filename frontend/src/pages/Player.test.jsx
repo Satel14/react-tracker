@@ -3,6 +3,9 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import Player from "./Player";
 
+vi.mock("../api/player", () => ({ getPlayerSteamName: async () => ({ status: 200, data: "Example" }) }));
+vi.mock("../component/Notification", () => ({ default: () => {} }));
+
 beforeEach(() => {
   window.matchMedia = window.matchMedia || ((query) => ({
     matches: false, media: query, onchange: null,
@@ -26,14 +29,14 @@ test("does not render the fabricated 'Player Online' widget", () => {
 
 test("still renders the player search box", () => {
   renderPage();
-  expect(screen.getByPlaceholderText("Enter name, id or url")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("pages.search.steam")).toBeInTheDocument();
 });
 
-test("keeps a pasted Steam URL inside a single player route segment", () => {
+test("keeps whatever was typed inside a single player route segment", () => {
   const Location = () => <output data-testid="location">{useLocation().pathname}</output>;
   render(<MemoryRouter><Player /><Location /></MemoryRouter>);
-  const query = "https://steamcommunity.com/id/Example";
-  fireEvent.change(screen.getByPlaceholderText("Enter name, id or url"), { target: { value: query } });
-  fireEvent.keyDown(screen.getByPlaceholderText("Enter name, id or url"), { key: "Enter", code: "Enter", keyCode: 13 });
+  const query = "https://example.com/id/Example";
+  fireEvent.change(screen.getByPlaceholderText("pages.search.steam"), { target: { value: query } });
+  fireEvent.keyDown(screen.getByPlaceholderText("pages.search.steam"), { key: "Enter", code: "Enter", keyCode: 13 });
   expect(screen.getByTestId("location").textContent).toBe(`/player/steam/${encodeURIComponent(query)}`);
 });

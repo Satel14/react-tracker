@@ -1,6 +1,10 @@
 const CensusController = require("../controllers/census");
+const { asyncRoutes } = require("../modules/asyncRoute");
+const { readLimiter } = require("../modules/apiRateLimiters");
 
-module.exports = (router) => {
+module.exports = (app) => {
+  const router = asyncRoutes(app);
+
   // Guarded by CENSUS_TOKEN inside the controller: it spends PUBG quota shared
   // with the live site, and an unset token shuts the route rather than opening
   // it. Answers 404 to an unauthorised caller so its existence is not leaked.
@@ -17,5 +21,5 @@ module.exports = (router) => {
   router.get("/api/census/lobbies", CensusController.getLobbies);
 
   // Public: this is the published result and costs no PUBG quota.
-  router.get("/api/census/distribution", CensusController.getDistribution);
+  router.get("/api/census/distribution", readLimiter, CensusController.getDistribution);
 };

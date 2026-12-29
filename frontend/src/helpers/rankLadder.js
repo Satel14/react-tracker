@@ -1,3 +1,5 @@
+import { smallRankIcon } from "./rankIcons.js";
+
 // The PUBG ranked ladder as KRAFTON lists it, lowest tier first.
 //
 // Sourced to the Season 42 reward table (Update 42.1, 16 June 2026), which
@@ -15,7 +17,7 @@
 // table, so `divisions: 1` here is the convention every source follows rather
 // than a documented fact, and the page says so.
 
-const icon = (slug) => `/images/ranks/opgg/${slug}.webp`;
+const icon = (slug) => smallRankIcon(`/images/ranks/opgg/${slug}.webp`);
 
 export const RANK_LADDER = [
   { key: "bronze", divisions: 4, iconUrl: icon("bronze-1") },

@@ -26,11 +26,25 @@ const stores = new Map();
 
 const UNKNOWN_SCOPE = "unknown";
 
+// /healthz is public and a driver's message can name the host or the role, so
+// only the kind is kept here. The stores write the full text to the log.
+const KINDS = [
+  ["quota", /quota/i],
+  ["auth", /\b28(P01|000)\b|password|pg_hba|role ".*" does not exist|permission denied/i],
+  ["timeout", /time(d ?)?out/i],
+  ["unreachable", /ENOTFOUND|EAI_AGAIN|ECONN|EHOSTUNREACH|ENETUNREACH|EPIPE|connection terminated|terminating connection|database system is|not queryable/i],
+];
+
+function kindOf(error) {
+  const text = error && typeof error === "object" ? `${error.code} ${error.message}` : String(error);
+  return KINDS.find(([, pattern]) => pattern.test(text))?.[0] ?? "other";
+}
+
 function storeFor(scope) {
   const key = scope || UNKNOWN_SCOPE;
   let store = stores.get(key);
   if (!store) {
-    store = { scope: key, errorSeq: 0, okSeq: 0, lastError: null, lastErrorAt: 0, lastOkAt: 0 };
+    store = { scope: key, errorSeq: 0, okSeq: 0, lastErrorKind: null, lastErrorAt: 0, lastOkAt: 0 };
     stores.set(key, store);
   }
   return store;
@@ -38,11 +52,11 @@ function storeFor(scope) {
 
 const failing = (store) => store.errorSeq > store.okSeq;
 
-function recordDbError(scope, message) {
+function recordDbError(scope, error) {
   const store = storeFor(scope);
   seq += 1;
   store.errorSeq = seq;
-  store.lastError = message ? String(message) : "unknown Postgres failure";
+  store.lastErrorKind = kindOf(error);
   store.lastErrorAt = Date.now();
 }
 
@@ -85,7 +99,7 @@ function getDbHealth() {
     return {
       status: "failing",
       scope: worst.scope,
-      error: worst.lastError,
+      error: worst.lastErrorKind,
       at: new Date(worst.lastErrorAt).toISOString(),
       lastOkAt: worst.lastOkAt ? new Date(worst.lastOkAt).toISOString() : null,
       failing: broken.map((store) => store.scope),

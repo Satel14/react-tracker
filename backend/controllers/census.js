@@ -432,12 +432,10 @@ const createCensusController = ({
     return run;
   }
 
-  const getDistribution = async (req, res) => {
-    // Rounded, not just clamped: all three census queries bind this to $3::int,
-    // so a fraction reaches Postgres as "1.5", fails the cast and is recorded as
-    // a database failure -- which an unauthenticated query string must not be
-    // able to do.
-    const days = Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || DEFAULT_DAYS));
+  const getDistribution = async (_req, res) => {
+    // One window is published, so ?days= is not honoured: every other width
+    // would be a separate read of all its rows.
+    const days = DEFAULT_DAYS;
 
     const cached = distributionCache.get(days);
     if (cached && Date.now() - cached.timestamp < cached.maxAge) {

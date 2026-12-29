@@ -38,7 +38,7 @@ test("resolves three fresh names in exactly one upstream fetch", async () => {
   const ids = [accountId(1), accountId(2), accountId(3)];
   const records = names.map((name, i) => playerRecord(ids[i], name));
   const calls = batchRouter(records);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", names);
 
@@ -73,7 +73,7 @@ test("seeded caches let a later parsePlayerRank lookup skip name search and prof
     return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
   };
 
-  const { resolvePlayerBatch, parsePlayerRank } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch, parsePlayerRank } = createParsePlayerRank({ pubgApiKey: "test-key" });
   const { resolved } = await resolvePlayerBatch("kakao", [name]);
   assert.equal(resolved.length, 1);
 
@@ -94,7 +94,7 @@ test("partial success: one real name resolves, one unknown is missing, still one
   const id = accountId(5);
   const record = playerRecord(id, realName);
   const calls = batchRouter([record]);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", [realName, unknownName]);
 
@@ -109,7 +109,7 @@ test("partial success: one real name resolves, one unknown is missing, still one
 test("all-unknown names 404 -> every id reported missing, no throw", async () => {
   const names = ["ResolveZetaGhost1", "ResolveZetaGhost2"];
   const calls = batchRouter([]);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", names);
 
@@ -124,7 +124,7 @@ test("already-cached ids on a second call make zero upstream fetches", async () 
   const id = accountId(6);
   const record = playerRecord(id, name);
   const calls = batchRouter([record]);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const first = await resolvePlayerBatch("steam", [name]);
   assert.equal(first.resolved.length, 1);
@@ -143,7 +143,7 @@ test("case-insensitive matching: a lowercase request matches the canonical mixed
   const id = accountId(7);
   const record = playerRecord(id, canonicalName);
   batchRouter([record]);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", [requestedName]);
 
@@ -159,7 +159,7 @@ test("caps the upstream request at 10 names, reporting the rest as missing witho
   const ids = names.map((_, i) => accountId(100 + i));
   const records = names.slice(0, 10).map((name, i) => playerRecord(ids[i], name));
   const calls = batchRouter(records);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", names);
 
@@ -183,7 +183,7 @@ test("cached ids and strict account ids are skipped from the upstream request", 
 
   const records = [playerRecord(cachedId, cachedName)];
   const calls = batchRouter(records);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await resolvePlayerBatch("steam", [cachedName]);
   calls.length = 0;
@@ -230,7 +230,6 @@ test("case collision where only the canonical spelling exists leaves the other s
 
   const { resolvePlayerBatch, parsePlayerRank: parse } = createParsePlayerRank({
     pubgApiKey: "test-key",
-    steamApiKey: "",
   });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", [canonicalName, ghostName]);
@@ -257,7 +256,7 @@ test("case collision where both spellings exist gives each requested id its own 
   const lowerId = accountId(302);
   const records = [playerRecord(upperId, upperName), playerRecord(lowerId, lowerName)];
   const calls = batchRouter(records);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const { resolved, missing } = await resolvePlayerBatch("steam", [upperName, lowerName]);
 
@@ -276,7 +275,7 @@ test("two simultaneous resolves for the same names coalesce into one upstream fe
   const ids = [accountId(303), accountId(304)];
   const records = names.map((name, i) => playerRecord(ids[i], name));
   const calls = batchRouter(records);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const [first, second] = await Promise.all([
     resolvePlayerBatch("steam", names),

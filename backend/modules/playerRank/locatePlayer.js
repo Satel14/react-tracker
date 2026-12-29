@@ -11,13 +11,8 @@ const PC_PLATFORMS = ["steam", "kakao"];
 
 const MAX_SUGGESTIONS = 3;
 
-const matchCount = (record) => {
-  const matches = record?.relationships?.matches?.data;
-  return Array.isArray(matches) ? matches.length : null;
-};
-
-function createLocatePlayer({ resolvePlayerBatch, getProfileRecord, isRateLimited }) {
-  const recentMatches = (platform, accountId) => matchCount(getProfileRecord(platform, accountId));
+function createLocatePlayer({ resolvePlayerBatch, getProfile, isRateLimited }) {
+  const recentMatches = (platform, accountId) => getProfile(platform, accountId)?.matchIds.length ?? null;
 
   // Both PC shards answering with one account is one player, not two: keep the
   // shard that holds its matches, and Steam when neither shows any.

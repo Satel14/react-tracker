@@ -5,7 +5,7 @@ const { parsePlayerRank, getPlayerExtras, resolvePlayerBatch } = require("../mod
 const { getLiveSnapshot } = require("../modules/getLiveSnapshot")
 const { getPlayerReports } = require("../modules/getPlayerReports")
 const { addRecentSearch, getRecentSearches } = require("../modules/recentSearches")
-const { getPlayerSteamNameByUrl, isAllowedSteamUrl } = require("../modules/getPlayerSteamNameByUrl")
+const { getPlayerSteamNameByUrl } = require("../modules/getPlayerSteamNameByUrl")
 const { isAccountIdentifier } = require("../modules/playerIdentity");
 const { warmHeatmapMatches, shardForMatch } = require("../modules/getMatchHeatmap");
 const { getMatchReplay } = require("../modules/getMatchReplay");
@@ -16,6 +16,17 @@ const { getPlayerCard } = require("../modules/getPlayerCard");
 const { ALLOWED_SHARDS } = require("../modules/pubgUrlSafety");
 const { locatePlayer } = require("../modules/locatePlayer");
 const { checkPcLauncher } = require("../modules/pcLauncher");
+const { failureCode, sendFailure } = require("../modules/failure");
+const { logFailure } = require("../modules/logFailure");
+const { isEmbedded } = require("../modules/crossSite");
+
+// Lookups nobody asked for: an overlay polling, an open page refreshing itself.
+const NOT_A_SEARCH = new Set(["overlay", "refresh"]);
+
+const fail = (req, res, error) => {
+  logFailure(`${req.method} ${req.path}`, error);
+  return sendFailure(res, error);
+};
 
 module.exports.getPlayerData = async (req, res) => {
   try {
@@ -26,7 +37,7 @@ module.exports.getPlayerData = async (req, res) => {
         .status(422)
         .json({ status: 422, message: MESSAGE.VALIDATOR.ERROR });
     }
-    const { platform, gameId, seasonId } = req.body;
+    const { platform, gameId, seasonId, source } = req.body;
     const data = await parsePlayerRank(platform, gameId, { seasonId });
 
     if (!seasonId && data?.data?.platformInfo) {
@@ -44,22 +55,26 @@ module.exports.getPlayerData = async (req, res) => {
       if (canonicalHandle && canonicalHandle !== platformInfo.platformUserHandle) {
         platformInfo.platformUserHandle = canonicalHandle;
       }
+      // The list shows a row without a rank as unranked, which PUBG did not say.
+      if (data.data.unanswered?.includes("ranked")) return res.status(200).json({ status: 200, data });
 
-      const rankedInfo = data?.data?.season?.rankedInfo || null;
-      await addRecentSearch({
-        gameId: canonicalHandle,
-        platform: platform || platformInfo.platformSlug || "steam",
-        nickname: canonicalHandle,
-        avatar: platformInfo.avatarUrl || null,
-        rating: rankedInfo?.currentRankPoint ?? null,
-        rankIconUrl: rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || null,
-        rankLabel: rankedInfo?.label || null,
-      });
+      if (!NOT_A_SEARCH.has(source)) {
+        const rankedInfo = data?.data?.season?.rankedInfo || null;
+        addRecentSearch({
+          gameId: canonicalHandle,
+          platform: platform || platformInfo.platformSlug || "steam",
+          nickname: canonicalHandle,
+          avatar: platformInfo.avatarUrl || null,
+          rating: rankedInfo?.currentRankPoint ?? null,
+          rankIconUrl: rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || null,
+          rankLabel: rankedInfo?.label || null,
+        }).catch((e) => console.log(`[RECENT] ${e.stack}`));
+      }
     }
 
     return res.status(200).json({ status: 200, data: data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -73,16 +88,10 @@ module.exports.getPlayerSteamName = async (req, res) => {
         .json({ status: 422, message: MESSAGE.VALIDATOR.ERROR });
     }
 
-    let { text } = req.body;
-
-    if (isAllowedSteamUrl(text) && text.search(/steamcommunity\.com/) !== -1) {
-      const data = await getPlayerSteamNameByUrl(text);
-      return res.status(200).json({ status: 200, data });
-    }
-
-    return res.status(200).json({ status: 200 });
+    const { name, steamId } = await getPlayerSteamNameByUrl(req.body.text);
+    return res.status(200).json({ status: 200, data: name, steamId });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -108,31 +117,28 @@ module.exports.getPlayerReports = async (req, res) => {
     const data = await getPlayerReports({ accountId, playerName });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
-module.exports.getLiveSnapshot = async (_req, res) => {
+module.exports.getLiveSnapshot = async (req, res) => {
   try {
     const data = await getLiveSnapshot();
     res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=300");
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
-module.exports.getRecentSearches = async (_req, res) => {
+module.exports.getRecentSearches = async (req, res) => {
   try {
     const data = await getRecentSearches();
-    // Deliberately not cacheable by the browser. This list changes as a direct
-    // result of the visitor's own search, so a positive max-age hides their own
-    // entry from them until it expires. The 30s in-process cache already keeps
-    // this endpoint off Postgres, and it is invalidated on write.
+    // A visitor's own search changes this list, so a browser must not keep it.
     res.set("Cache-Control", "no-cache");
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -150,7 +156,7 @@ module.exports.getPlayerExtras = async (req, res) => {
     const data = await getPlayerExtras(platform, gameId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -168,7 +174,7 @@ module.exports.resolvePlayers = async (req, res) => {
     const data = await resolvePlayerBatch(platform, gameIds);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -186,7 +192,7 @@ module.exports.locatePlayer = async (req, res) => {
     const data = await locatePlayer(platform, gameId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -204,7 +210,7 @@ module.exports.checkPcLauncher = async (req, res) => {
     const data = await checkPcLauncher(platform, accountId);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return fail(req, res, e);
   }
 };
 
@@ -219,18 +225,18 @@ module.exports.getPlayerCard = async (req, res) => {
       return res.status(400).send("platform and gameId are required");
     }
 
-    const buffer = await getPlayerCard({ platform, gameId });
+    const buffer = await getPlayerCard({ platform, gameId, onlyKnown: isEmbedded(req) });
     res.set({
       "Content-Type": "image/png",
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": "public, max-age=120",
       "Content-Length": buffer.length,
+      "Cross-Origin-Resource-Policy": "cross-origin",
     });
     return res.status(200).send(buffer);
   } catch (e) {
-    // The message stays in the log. "API Key Invalid" and "Rate Limit Reached"
-    // are what parsePlayerRank throws, and neither is a caller's business.
-    console.log(`[CARD] ${req.params?.platform}/${req.params?.gameId}: ${e.message}`);
-    return res.status(500).send("Card unavailable");
+    logFailure(`${req.method} ${req.path}`, e);
+    res.set("Cache-Control", "no-store");
+    return res.status(failureCode(e) === "not_found" ? 404 : 500).send("Card unavailable");
   }
 };
 
@@ -253,7 +259,7 @@ module.exports.getMatchReplay = async (req, res) => {
     });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return sendFailure(res, e);
   }
 };
 
@@ -276,7 +282,7 @@ module.exports.getMatchAnalysis = async (req, res) => {
     });
     return res.status(200).json({ status: 200, data });
   } catch (e) {
-    return res.status(200).json({ status: 200, message: e.message });
+    return sendFailure(res, e);
   }
 };
 
@@ -317,72 +323,69 @@ module.exports.getPlayerHeatmapAggregate = async (req, res) => {
   }
 };
 
+const NAME_LENGTH = 64;
+
+// isIn and isLength look at each element of an array, so the type comes first.
+const oneOf = (chain, values) => chain.isString().bail().isIn(values);
+const shortText = (chain, max = NAME_LENGTH) =>
+  chain.isString().bail().trim().isLength({ min: 1, max }).not().matches(/\p{Cc}/u);
+const optionalText = (chain) =>
+  chain.optional({ nullable: true }).isString().bail().trim().isLength({ max: NAME_LENGTH }).not().matches(/\p{Cc}/u);
+// Without the request-level bail the item checks still walk the whole list.
+const shortList = (chain, limits) => chain.isArray(limits).bail({ level: "request" });
+
 module.exports.validate = (method) => {
   switch (method) {
     case "getPlayerData": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-        body("seasonId").optional({ nullable: true }).isString().isLength({ max: 64 }),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        shortText(body("gameId")),
+        optionalText(body("seasonId")),
       ];
     }
     case "getPlayerSteamName": {
-      return [body("text").exists().isString()];
+      return [shortText(body("text"), 300)];
     }
     case "getPlayerReports": {
-      return [
-        body("accountId").optional({ nullable: true }).isString(),
-        body("playerName").optional({ nullable: true }).isString(),
-      ];
+      return [optionalText(body("accountId")), optionalText(body("playerName"))];
     }
-    case "getPlayerExtras": {
-      return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-      ];
-    }
+    case "getPlayerExtras":
     case "locatePlayer": {
-      return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameId").exists().isString().isLength({ min: 1, max: 64 }),
-      ];
+      return [oneOf(body("platform"), ANY_CONFIG.PLATFORMS), shortText(body("gameId"))];
     }
     case "checkPcLauncher": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("accountId").exists().isString().matches(/^account\.[0-9a-f]{32}$/i),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        body("accountId").isString().bail().matches(/^account\.[0-9a-f]{32}$/i),
       ];
     }
     case "resolvePlayers": {
       return [
-        body("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        body("gameIds").exists().isArray({ min: 1, max: 10 }),
-        body("gameIds.*").isString().isLength({ min: 1, max: 64 }),
+        oneOf(body("platform"), ANY_CONFIG.PLATFORMS),
+        shortList(body("gameIds"), { min: 1, max: 10 }),
+        shortText(body("gameIds.*")),
       ];
     }
     case "getPlayerHeatmapAggregate": {
       return [
-        body("shard").optional({ nullable: true }).isIn(ALLOWED_SHARDS),
-        body("accountId").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("playerName").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("map").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        body("matchIds").optional({ nullable: true }).isArray({ max: 12 }),
-        body("matchIds.*").isString().trim().isLength({ min: 1, max: 64 }),
+        oneOf(body("shard").optional({ nullable: true }), ALLOWED_SHARDS),
+        optionalText(body("accountId")),
+        optionalText(body("playerName")),
+        optionalText(body("map")),
+        shortList(body("matchIds").optional({ nullable: true }), { max: 12 }),
+        shortText(body("matchIds.*")),
       ];
     }
     case "getPlayerCard": {
-      return [
-        param("platform").exists().isIn(ANY_CONFIG.PLATFORMS),
-        param("gameId").exists().isString().trim().isLength({ min: 1, max: 64 }),
-      ];
+      return [oneOf(param("platform"), ANY_CONFIG.PLATFORMS), shortText(param("gameId"))];
     }
     case "getMatchReplay":
     case "getMatchAnalysis": {
       return [
-        param("matchId").exists().isString().trim().isLength({ min: 1, max: 64 }),
-        query("shard").optional({ nullable: true }).isIn(ALLOWED_SHARDS),
-        query("accountId").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
-        query("playerName").optional({ nullable: true }).isString().trim().isLength({ max: 64 }),
+        shortText(param("matchId")),
+        oneOf(query("shard").optional({ nullable: true }), ALLOWED_SHARDS),
+        optionalText(query("accountId")),
+        optionalText(query("playerName")),
       ];
     }
     default:

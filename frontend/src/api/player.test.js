@@ -13,6 +13,7 @@ vi.mock("./fetch", () => ({
 import { getMatchReplay, getPlayerData, prefetchMatchReplay } from "./player";
 import { API_TIMEOUT_MS } from "./apiBase";
 import { RANK_PRELOAD_GLOBAL } from "./rankPreload";
+import { getLiveSnapshot, getPlayerSteamName, getRecentSearches } from "./player";
 
 beforeEach(() => {
   get.mockReset();
@@ -207,5 +208,33 @@ describe("adopting the inline rank preload", () => {
     await getPlayerData("steam", "PlayerA");
 
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The page fills these in by itself, or says in its own words that it could not.
+describe("requests that raise no toast", () => {
+  it.each([
+    ["the live card", getLiveSnapshot, "/player/live"],
+    ["the recent searches", getRecentSearches, "/player/recent"],
+  ])("%s", async (_name, request, path) => {
+    get.mockResolvedValue({ data: null });
+    await request();
+    expect(get).toHaveBeenCalledWith(path, false);
+  });
+
+  it("the overlay's lookup, which is not somebody's search either", async () => {
+    post.mockResolvedValue({ data: null });
+    await getPlayerData("steam", "Neo", null, { notify: false, source: "overlay" });
+    expect(post).toHaveBeenCalledWith(
+      "/player/rank",
+      { platform: "steam", gameId: "Neo", seasonId: null, source: "overlay" },
+      false
+    );
+  });
+
+  it("a Steam link", async () => {
+    post.mockResolvedValue({ data: null });
+    await getPlayerSteamName("https://steamcommunity.com/id/Neo");
+    expect(post).toHaveBeenCalledWith("/player/steamid", { text: "https://steamcommunity.com/id/Neo" }, false);
   });
 });

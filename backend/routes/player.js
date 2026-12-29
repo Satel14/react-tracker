@@ -1,16 +1,40 @@
 const PlayerController = require("../controllers/player");
+const { asyncRoutes } = require("../modules/asyncRoute");
 const { heatmapAggregateLimiter } = require("../modules/heatmapAggregateRateLimiter");
 const { playerCardLimiter } = require("../modules/playerCardRateLimiter");
 const { playerLocateLimiter, playerLauncherLimiter } = require("../modules/playerLocateRateLimiter");
+const {
+  rankLimiter,
+  extrasLimiter,
+  resolveLimiter,
+  steamIdLimiter,
+  reportsLimiter,
+  replayLimiter,
+  analysisLimiter,
+  readLimiter,
+} = require("../modules/apiRateLimiters");
 
-module.exports = (router) => {
+module.exports = (app) => {
+  const router = asyncRoutes(app);
+
   router.post(
     "/api/player/rank",
+    rankLimiter,
     PlayerController.validate("getPlayerData"),
     PlayerController.getPlayerData
   );
-  router.post("/api/player/extras", PlayerController.validate("getPlayerExtras"), PlayerController.getPlayerExtras);
-  router.post("/api/player/resolve", PlayerController.validate("resolvePlayers"), PlayerController.resolvePlayers);
+  router.post(
+    "/api/player/extras",
+    extrasLimiter,
+    PlayerController.validate("getPlayerExtras"),
+    PlayerController.getPlayerExtras
+  );
+  router.post(
+    "/api/player/resolve",
+    resolveLimiter,
+    PlayerController.validate("resolvePlayers"),
+    PlayerController.resolvePlayers
+  );
   router.post(
     "/api/player/locate",
     playerLocateLimiter,
@@ -25,29 +49,35 @@ module.exports = (router) => {
   );
   router.post(
     "/api/player/steamid",
+    steamIdLimiter,
     PlayerController.validate("getPlayerSteamName"),
     PlayerController.getPlayerSteamName
   );
   router.post(
     "/api/player/reports",
+    reportsLimiter,
     PlayerController.validate("getPlayerReports"),
     PlayerController.getPlayerReports
   );
   router.get(
     "/api/player/live",
+    readLimiter,
     PlayerController.getLiveSnapshot
   );
   router.get(
     "/api/player/recent",
+    readLimiter,
     PlayerController.getRecentSearches
   );
   router.get(
     "/api/match/:matchId/replay",
+    replayLimiter,
     PlayerController.validate("getMatchReplay"),
     PlayerController.getMatchReplay
   );
   router.get(
     "/api/match/:matchId/analysis",
+    analysisLimiter,
     PlayerController.validate("getMatchAnalysis"),
     PlayerController.getMatchAnalysis
   );

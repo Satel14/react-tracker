@@ -1,55 +1,69 @@
 const { XMLParser } = require("fast-xml-parser");
 
-function isAllowedSteamUrl(text) {
-  if (typeof text !== "string" || !text.trim()) {
-    return false;
-  }
+const REQUEST_TIMEOUT_MS = 8 * 1000;
+const MAX_REDIRECTS = 2;
+const PROFILE_PATH = /^\/(id|profiles)\/([\w-]+)(?:\/|$)/i;
+const CUSTOM_NAME = /^[\w-]{2,64}$/;
+const STEAM_ID = /^\d{17}$/;
+
+const failure = (message, details) => Object.assign(new Error(message), details);
+
+// The two parts of a profile link that matter, or null for any other text.
+function profileOf(text, base) {
   let url;
   try {
-    url = new URL(text.trim());
+    url = new URL(text, base);
   } catch (_e) {
-    return false;
+    return null;
   }
-  if (url.protocol !== "https:") {
-    return false;
-  }
-  const host = url.hostname.toLowerCase();
-  return host === "steamcommunity.com" || host.endsWith(".steamcommunity.com");
+  const { protocol, hostname, pathname } = url;
+  if (protocol !== "https:" && protocol !== "http:") return null;
+  if (hostname !== "steamcommunity.com" && !hostname.endsWith(".steamcommunity.com")) return null;
+
+  const [, section, name] = PROFILE_PATH.exec(pathname) || [];
+  const isCustom = section?.toLowerCase() === "id";
+  if (!name || !(isCustom ? CUSTOM_NAME : STEAM_ID).test(name)) return null;
+  return { isCustom, name, url: `https://steamcommunity.com/${isCustom ? "id" : "profiles"}/${name}/?xml=1` };
 }
 
-async function doRequest(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Steam profile request failed: ${response.status}`);
-  }
-  return response.text();
-}
+const fromText = (text) => {
+  const link = typeof text === "string" ? text.trim() : "";
+  return profileOf(/^[a-z]+:\/\//i.test(link) ? link : `https://${link}`);
+};
 
-module.exports.isAllowedSteamUrl = isAllowedSteamUrl;
-
-module.exports.getPlayerSteamNameByUrl = async (url) => {
-  try {
-    if (!isAllowedSteamUrl(url)) {
-      return null;
+// A numeric profile redirects to its custom address. Each step has to be a
+// profile again, so Steam cannot send this server anywhere else.
+async function readProfile(first) {
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let profile = first;
+  for (let redirects = 0; profile && redirects <= MAX_REDIRECTS; redirects += 1) {
+    let response;
+    try {
+      response = await fetch(profile.url, { signal, redirect: "manual" });
+      if (response.ok) return { profile, xml: await response.text() };
+    } catch (cause) {
+      throw failure("Steam did not answer. Please try again in a minute.", { unreachable: true, cause });
     }
-    // Built through URL rather than by string append: the slash used to go on
-    // the end of the whole string, query and all, and "?xml=1" after that -- so
-    // a URL pasted straight out of the browser asked Steam for a parameter
-    // called l with the value "english/?xml=1" and got HTML back.
-    const target = new URL(url.trim());
-    if (!target.pathname.endsWith("/")) target.pathname += "/";
-    target.hash = "";
-    target.searchParams.set("xml", "1");
-    const body = await doRequest(target.toString());
-    const parser = new XMLParser({
-      ignoreAttributes: false,
-      trimValues: true,
-    });
-    const jsonObj = parser.parse(body) || {};
-    const profile = jsonObj.profile || {};
-
-    return profile.customURL || profile.steamID64 || null;
-  } catch (e) {
-    throw Error(e.message);
+    const { status } = response;
+    if (status < 300 || status >= 400) throw failure(`Steam profile request failed: ${status}`, { status });
+    const target = response.headers.get("location");
+    profile = target && profileOf(target, profile.url);
   }
+  throw new Error("Steam did not lead to a profile");
+}
+
+// Values stay text: a custom address may be 007.
+const parser = new XMLParser({ parseTagValue: false });
+
+module.exports.getPlayerSteamNameByUrl = async (text) => {
+  const asked = fromText(text);
+  if (!asked) return { name: null, steamId: null };
+
+  const { profile, xml } = await readProfile(asked);
+  const { customURL, steamID64 } = parser.parse(xml)?.profile || {};
+  if (!STEAM_ID.test(steamID64)) return { name: null, steamId: null };
+
+  // A private profile leaves its custom address out.
+  const name = customURL || (profile.isCustom ? profile.name : "");
+  return { name: CUSTOM_NAME.test(name) && !STEAM_ID.test(name) ? name : null, steamId: steamID64 };
 };

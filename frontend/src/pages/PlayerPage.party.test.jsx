@@ -25,6 +25,7 @@ vi.mock("../cookie/store", () => ({
   addHistory: () => {},
   isFavorite: () => Promise.resolve(false),
   toggleFavorite: () => Promise.resolve({ favorited: false }),
+  refreshFavorite: () => {},
 }));
 
 vi.mock("./MapsTab", () => ({ default: () => <div data-testid="maps-tab" /> }));

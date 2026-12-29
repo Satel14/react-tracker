@@ -1,6 +1,24 @@
 const PUBG_API_KEY = process.env.PUBG_API_KEY || "";
 const { assertShard } = require("./pubgUrlSafety");
 
+const MATCH_TIMEOUT_MS = 10 * 1000;
+// Covers reading the body too. A whole match takes 6-9 s on a tenth of a CPU,
+// and everybody else's match waits behind this one.
+const TELEMETRY_TIMEOUT_MS = 30 * 1000;
+
+const failure = (message, details) => Object.assign(new Error(message), details);
+
+const readWithin = async (timeoutMs, url, headers, read) => {
+  try {
+    return await read(await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) }));
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      throw failure("PUBG did not answer. Please try again in a minute.", { unreachable: true, cause: error });
+    }
+    throw error;
+  }
+};
+
 function shardForMatch(shard) {
   const normalized = assertShard(shard);
   if (normalized === "psn" || normalized === "xbox") return "console";
@@ -11,20 +29,23 @@ async function fetchPubgJson(url, useApiKey = false) {
   const headers = { Accept: "application/vnd.api+json" };
   if (useApiKey) headers.Authorization = `Bearer ${PUBG_API_KEY}`;
 
-  const response = await fetch(url, { headers });
-  if (!response.ok) {
-    if (response.status === 404) throw new Error("Match not found");
-    if (response.status === 401) throw new Error("API Key Invalid");
-    if (response.status === 429) throw new Error("Rate Limit Reached");
-    throw new Error(`PUBG fetch failed: ${response.status}`);
-  }
-  return response.json();
+  return readWithin(MATCH_TIMEOUT_MS, url, headers, (response) => {
+    if (!response.ok) {
+      const { status } = response;
+      if (status === 404) throw failure("Match not found", { status });
+      if (status === 401) throw failure("API Key Invalid", { status });
+      if (status === 429) throw failure("Rate Limit Reached", { status });
+      throw failure(`PUBG fetch failed: ${status}`, { status });
+    }
+    return response.json();
+  });
 }
 
 async function fetchTelemetryJson(url) {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`Telemetry fetch failed: ${response.status}`);
-  const text = await response.text();
+  const text = await readWithin(TELEMETRY_TIMEOUT_MS, url, { Accept: "application/json" }, (response) => {
+    if (!response.ok) throw failure(`Telemetry fetch failed: ${response.status}`, { status: response.status });
+    return response.text();
+  });
   return { telemetry: JSON.parse(text), bytes: Buffer.byteLength(text) };
 }
 

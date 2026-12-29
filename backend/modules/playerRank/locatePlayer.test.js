@@ -3,9 +3,7 @@ const assert = require("node:assert/strict");
 const { createLocatePlayer } = require("./locatePlayer");
 const { nameVariants } = require("./nameVariants");
 
-const profileWith = (matches) => ({
-  relationships: { matches: { data: Array.from({ length: matches }, (_, i) => ({ id: `m${i}` })) } },
-});
+const profileWith = (matches) => ({ matchIds: Array.from({ length: matches }, (_, i) => `m${i}`) });
 
 // `hits` answers the exact name per platform: a string (its own account) or
 // { name, accountId, matches }. `variantHits` answers spellings, keyed by the
@@ -30,14 +28,14 @@ const fakeResolver = ({ hits = {}, variantHits = {}, fail = [] } = {}) => {
     });
     return { resolved, missing: gameIds.filter((id) => !resolved.some((hit) => hit.gameId === id)) };
   };
-  const getProfileRecord = (shard, accountId) => profiles.get(`${shard}:${accountId}`) || null;
-  return { calls, resolvePlayerBatch, getProfileRecord };
+  const getProfile = (shard, accountId) => profiles.get(`${shard}:${accountId}`) || null;
+  return { calls, resolvePlayerBatch, getProfile };
 };
 
 const locateWith = (resolver, isRateLimited = () => false) =>
   createLocatePlayer({
     resolvePlayerBatch: resolver.resolvePlayerBatch,
-    getProfileRecord: resolver.getProfileRecord,
+    getProfile: resolver.getProfile,
     isRateLimited,
   });
 

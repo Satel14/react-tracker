@@ -1,15 +1,14 @@
-const ArticlesController = require("../controllers/articles");
 const EmailController = require("../controllers/email");
-const { bugReportLimiter } = require("../modules/bugReportRateLimiter");
+const { asyncRoutes } = require("../modules/asyncRoute");
+const { bugReportLimiter, bugReportDailyLimiter } = require("../modules/bugReportRateLimiter");
 
-module.exports = (router) => {
-    router.get(
-        "/api/articles/bugreport",
-        ArticlesController.getBugReport
-    );
+module.exports = (app) => {
+    const router = asyncRoutes(app);
+
     router.post(
         "/api/bugreport/send",
         bugReportLimiter,
+        bugReportDailyLimiter,
         EmailController.validate("sendBugReport"),
         EmailController.sendBugReport
     );
