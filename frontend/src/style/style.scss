@@ -6711,6 +6711,15 @@ body {
 .match-replay__tabs {
   margin-top: 12px;
 
+  // antd draws the button that lists the tabs off the screen in black. The
+  // bottom padding is the strip's own, so the dots stand level with the tabs.
+  .ant-tabs-nav-more.ant-tabs-nav-more {
+    padding: 0 12px 10px;
+    color: var(--text);
+    font-size: 20px;
+    line-height: 1;
+  }
+
   .ant-tabs-nav {
     margin-bottom: 12px;
   }
@@ -6755,31 +6764,6 @@ body {
   }
 
   @media (max-width: 768px) {
-    .ant-tabs-nav-wrap {
-      overflow-x: auto;
-      overflow-y: hidden;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
-
-      &::-webkit-scrollbar {
-        height: 4px;
-      }
-
-      &::-webkit-scrollbar-thumb {
-        background: color-mix(in srgb, var(--accent) 55%, transparent);
-        border-radius: 2px;
-      }
-
-      &::-webkit-scrollbar-track {
-        background: transparent;
-      }
-    }
-
-    .ant-tabs-nav-operations {
-      display: none;
-    }
-
     .ant-tabs-tab {
       padding: 5px 10px;
       font-size: 11px;
