@@ -24,10 +24,11 @@ const ProfileAge = ({ t, asOf, nextUpdateAt, stale = false, now = Date.now }) =>
   const language = getLanguage();
   const label = (key, values) => t(`pages.player.age.${key}`, values);
   const age = now() - asOf;
-  const when = age < MINUTE ? label("justNow") : timeAgo(age, language);
+  const recent = age < MINUTE;
+  const when = recent ? label("justNow") : timeAgo(age, language);
 
   let text = label("updated", { when });
-  if (stale) {
+  if (stale && !recent) {
     text = label("stale", { when });
   } else if (Number.isFinite(nextUpdateAt)) {
     // Both times are the server's. A visitor's clock that runs late must not

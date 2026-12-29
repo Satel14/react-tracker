@@ -42,6 +42,12 @@ test("an older copy is called that, with the reason", () => {
   );
 });
 
+// Update pressed in a pause right after the page opened: the copy is a repeat,
+// but nobody would call numbers of this minute old.
+test("a repeat of what came this minute is not called old", () => {
+  expect(line({ asOf: NOW - 20_000, nextUpdateAt: NOW + 15_000, stale: true })).toBe("Updated just now. New numbers in 1 minute.");
+});
+
 test("an answer without a time gets no line", () => {
   for (const asOf of [undefined, null, 0, "yesterday", NaN]) expect(line({ asOf, stale: true }), String(asOf)).toBe("");
 });
