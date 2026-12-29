@@ -500,36 +500,18 @@ body {
           margin-top: 12px;
         }
 
+        // antd moves the strip itself. Native scrolling on top of that moved it
+        // twice, off the screen, and a swipe back from a far tab left the page.
+        .ant-tabs-nav-wrap {
+          touch-action: pan-y;
+        }
+
+        // Lists the tabs that do not fit; antd draws it black on black.
+        .ant-tabs-nav-more {
+          color: var(--text-strong);
+        }
+
         @media (max-width: 768px) {
-          // Horizontal scroll for the pill tabs, with a slim always-visible
-          // scrollbar so it's obvious more tabs sit off-screen. (Forcing
-          // flex-wrap here fights AntD's stretched-flex nav layout and makes
-          // wrapped rows overlap the content below, so we scroll instead.)
-          .ant-tabs-nav-wrap {
-            overflow-x: auto;
-            overflow-y: hidden;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: thin;
-            scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
-
-            &::-webkit-scrollbar {
-              height: 4px;
-            }
-
-            &::-webkit-scrollbar-thumb {
-              background: color-mix(in srgb, var(--accent) 55%, transparent);
-              border-radius: 2px;
-            }
-
-            &::-webkit-scrollbar-track {
-              background: transparent;
-            }
-          }
-
-          .ant-tabs-nav-operations {
-            display: none;
-          }
-
           .ant-tabs-tab {
             padding: 5px 10px;
             font-size: 11px;
