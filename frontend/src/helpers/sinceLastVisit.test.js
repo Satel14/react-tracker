@@ -75,6 +75,11 @@ describe("changeSince", () => {
     expect(changeSince(before, now).rankPoint).toBe(-20);
   });
 
+  // PUBG reports the rounds of a ranked mode late, sometimes by days.
+  it("reports RP that moved before the match was counted", () => {
+    expect(changeSince(before, snapshotOf(payload({ rp: 2425 })))).toMatchObject({ matches: 0, rankPoint: 25 });
+  });
+
   it("says nothing when nothing was played", () => {
     expect(changeSince(before, snapshotOf(payload()))).toBeNull();
   });

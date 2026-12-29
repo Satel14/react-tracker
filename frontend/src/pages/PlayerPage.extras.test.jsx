@@ -37,10 +37,27 @@ test("weapons that failed to load say so and can be asked for again", async () =
 
     api.answers.extras = () => extras();
     fireEvent.click(within(pane()).getByRole("button", { name: en.pages.playerError.retry }));
-    expect(await within(pane()).findByText("M416")).toBeInTheDocument();
+    expect(await screen.findByText("M416")).toBeInTheDocument();
     expect(api.to("extras")).toHaveLength(2);
     view.unmount();
   }
+});
+
+test("a server that has restarted is told about the player before it is asked for the weapons", async () => {
+  const known = new Set();
+  const api = stubApi({
+    rank: (body) => { known.add(body.gameId); return found(profileOf(body.gameId)); },
+    extras: (body) => (known.has(body.gameId) ? extras() : reply({ status: 200, message: "Player not found", code: "not_found" })),
+  });
+  // The restart falls between the two requests of the first visit.
+  const rank = api.answers.rank;
+  api.answers.rank = (body) => { const answer = rank(body); known.clear(); return answer; };
+  await openProfile("/player/steam/PlayerA?tab=weapons");
+  await within(pane()).findByText(en.pages.weapons.failed);
+
+  api.answers.rank = rank;
+  fireEvent.click(within(pane()).getByRole("button", { name: en.pages.playerError.retry }));
+  expect(await screen.findByText("M416")).toBeInTheDocument();
 });
 
 test("weapon pictures wait until they are scrolled to, and their place does not", async () => {

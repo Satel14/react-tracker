@@ -684,9 +684,6 @@ const PlayerPage = ({ t }) => {
     reportsDispatch({ type: "again" });
   };
 
-  const askForExtrasAgain = () => {
-    setData((prev) => (prev ? { ...prev, profile: { ...prev.profile, status: "deferred" } } : prev));
-  };
 
   useEffect(() => {
     const candidate = resolveHistoryCandidate({ data, routeGameId: gameId, routePlatform: platform });
@@ -1077,8 +1074,10 @@ const PlayerPage = ({ t }) => {
     if (!weaponMastery.length) {
       if (profile?.status === "deferred") return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.loading"));
       if (Array.isArray(profile?.weaponMastery)) return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.empty"));
+      // Not the extras alone: a server that has restarted since answers them
+      // only for a player it has looked up again.
       return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.failed"), {
-        action: <Button size="small" onClick={askForExtrasAgain}>{t("pages.playerError.retry")}</Button>,
+        action: <Button size="small" onClick={handleUpdate}>{t("pages.playerError.retry")}</Button>,
       });
     }
 
