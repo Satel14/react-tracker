@@ -137,11 +137,11 @@ const buildCardPng = async ({ platform, gameId }) =>
   drawCard((await parsePlayerRank(platform, gameId, {}))?.data);
 
 // With onlyKnown the card is drawn from what an earlier lookup left in memory,
-// and PUBG is not asked.
+// and PUBG is not asked. Its numbers may be old, so nobody else gets that card.
 async function getPlayerCard({ platform, gameId, onlyKnown = false }) {
   const cacheKey = `${platform}:${gameId}`;
   const cached = cardCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CARD_TTL) {
+  if (cached && (onlyKnown || !cached.fromMemory) && Date.now() - cached.timestamp < CARD_TTL) {
     return cached.buffer;
   }
 
@@ -156,7 +156,7 @@ async function getPlayerCard({ platform, gameId, onlyKnown = false }) {
   const run = Promise.resolve().then(async () => {
     try {
       const buffer = known ? drawCard(known.data) : await buildCardPng({ platform, gameId });
-      cardCache.set(cacheKey, { buffer, timestamp: Date.now() });
+      cardCache.set(cacheKey, { buffer, timestamp: Date.now(), fromMemory: Boolean(known) });
       trimCache();
       return buffer;
     } finally {

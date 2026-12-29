@@ -122,6 +122,25 @@ test("a card that could not be drawn from memory does not block the next request
   assert.ok(await getPlayerCard({ platform: "steam", gameId: "Broken" }));
 });
 
+test("a card drawn from an older copy is for other sites, not for our own visitors", async () => {
+  const at = (currentRankPoint) => ({
+    data: { ...rankResult.data, season: { rankedInfo: { label: "Gold 2", tier: "gold", currentRankPoint } } },
+  });
+  inMemory = at(2300);
+  rankImpl = async () => at(2650);
+  const card = (onlyKnown) => getPlayerCard({ platform: "steam", gameId: "Climber", onlyKnown });
+  const lastDrawn = () => /[\d,]+ RP/.exec(lastSvg)[0];
+
+  const older = await card(true);
+  assert.equal(lastDrawn(), "2,300 RP");
+  assert.equal(await card(true), older, "drawn once for all the pages that show it");
+
+  const own = await card(false);
+  assert.equal(lastDrawn(), "2,650 RP");
+  assert.equal(await card(false), own);
+  assert.equal(await card(true), own, "from then on other sites show the newer one too");
+});
+
 // Every tier the ranked pipeline can produce, in ladder order. Kept here rather
 // than imported so the card's palette is pinned against the ladder itself, not
 // against whatever the card already happens to know.
