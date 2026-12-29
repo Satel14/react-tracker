@@ -2,6 +2,7 @@ const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { getMatchRecord, getMatchScoreboard, playerIn } = require("./matchRecord");
 const { isRateLimited, matchRegionCache } = require("./playerRank/state");
+const { CALLS_PER_CLIENT, withClient, spendCall } = require("./playerRank/clientBudget");
 const { failureCode } = require("./failure");
 
 const participant = (id, playerId, name, kills) =>
@@ -104,6 +105,22 @@ test("the list of unknown matches does not grow with every made-up id", async ()
   asked = [];
   await assert.rejects(getMatchRecord(first));
   assert.equal(asked.length, 1, "the oldest is forgotten");
+});
+
+test("a visitor looks up a limited number of matches a minute, and known ones cost nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 21) });
+  const ask = (n, visitor = "a") => getMatchRecord({ shard: "steam", matchId: `${matchId}-${n}` }, { visitor });
+  for (let n = 1; n <= CALLS_PER_CLIENT; n += 1) await Promise.all([ask(n), ask(n)]);
+  await assert.rejects(ask("next"), (e) => failureCode(e) === "rate_limited");
+  await ask(CALLS_PER_CLIENT);
+  assert.equal(asked.length, CALLS_PER_CLIENT);
+  assert.equal(isRateLimited(), false, "PUBG has refused nothing");
+  assert.equal(withClient("a", spendCall), true, "player lookups have a share of their own");
+
+  await ask("next", "b");
+  t.mock.timers.tick(60 * 1000);
+  await ask("a minute later");
+  assert.equal(asked.length, CALLS_PER_CLIENT + 2);
 });
 
 test("a record without teams is no scoreboard, and is asked for again", async () => {

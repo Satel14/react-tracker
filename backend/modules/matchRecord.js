@@ -3,6 +3,7 @@ const { getMapMeta } = require("./mapMeta");
 const { shardForMatch, fetchPubgJson, fetchTelemetryHead, findTelemetryUrl } = require("./pubgTelemetry");
 const { readRegionFromTelemetryHead } = require("./matchContext");
 const { setRateLimited, matchRegionCache } = require("./playerRank/state");
+const { withClient, spendCall } = require("./playerRank/clientBudget");
 const { isFocalActor } = require("./telemetryUtils");
 
 // The small record of a match: who played, how it ended, where the telemetry is.
@@ -14,6 +15,10 @@ const unknown = new BoundedMap(500);
 const UNKNOWN_MS = 10 * 60 * 1000;
 
 const matchKey = ({ shard, matchId }) => `${shardForMatch(shard)}:${matchId}`;
+
+// A share of its own, as large as the one for the calls PUBG does count. The maps of
+// a profile take eight records and a match page one.
+const mayAsk = (visitor) => visitor === null || withClient(`matches of ${visitor}`, spendCall);
 
 function readTeams(matchPayload) {
   const included = Array.isArray(matchPayload?.included) ? matchPayload.included : [];
@@ -101,12 +106,13 @@ async function readRecord({ shard, matchId }) {
   };
 }
 
-async function getMatchRecord({ shard, matchId }) {
+async function getMatchRecord({ shard, matchId }, { visitor = null } = {}) {
   if (!matchId) throw new Error("matchId is required");
   const key = matchKey({ shard, matchId });
   if (records.has(key)) return records.get(key);
   if (Date.now() < unknown.get(key)) throw Object.assign(new Error("Match not found"), { status: 404 });
   if (!inFlight.has(key)) {
+    if (!mayAsk(visitor)) throw Object.assign(new Error("Rate Limit Reached"), { status: 429 });
     inFlight.set(key, readRecord({ shard, matchId })
       .then((record) => {
         if (record.teams.length) records.set(key, record);
@@ -149,8 +155,8 @@ async function regionOf(record) {
   return record.region || null;
 }
 
-async function getMatchScoreboard({ shard, matchId, accountId = null, playerName = null }) {
-  const record = await getMatchRecord({ shard, matchId });
+async function getMatchScoreboard({ shard, matchId, accountId = null, playerName = null }, { visitor = null } = {}) {
+  const record = await getMatchRecord({ shard, matchId }, { visitor });
   if (!record.teams.length) throw new Error("The match record holds no teams");
   return {
     ...matchHeader(record, playerIn(record, { accountId, playerName })),

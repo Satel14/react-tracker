@@ -101,7 +101,7 @@ function heatPoints(telemetry, { createdAt } = {}, who = {}) {
 }
 
 async function getMatchPoints({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
-  const record = await getMatchRecord({ shard, matchId });
+  const record = await getMatchRecord({ shard, matchId }, { visitor });
   const focal = playerIn(record, { accountId, playerName });
   if (!focal) return { rawMapName: record.attributes.mapName, points: null };
   const points = await matchAnswer(`points:${record.key}:${focal.accountId ?? focal.name}`, signal, (wanted) =>

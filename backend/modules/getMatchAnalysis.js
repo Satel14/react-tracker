@@ -322,7 +322,7 @@ function analyseTelemetry(telemetry, { accountId = null, playerName = null } = {
 }
 
 async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
-  const record = await getMatchRecord({ shard, matchId });
+  const record = await getMatchRecord({ shard, matchId }, { visitor });
   const focal = playerIn(record, { accountId, playerName });
   const viewer = focal ? focal.accountId ?? focal.name : "-";
   const { bytes } = await matchAnswer(`analysis:${record.key}:${viewer}`, signal, (wanted) =>

@@ -387,7 +387,7 @@ async function getMatchReplay({ shard, matchId, accountId = null, playerName = n
   const who = { accountId, playerName };
   const packed = await matchAnswer(`replay:${REPLAY_FORMAT}:${matchKey({ shard, matchId })}`, signal, async (wanted) => {
     wakeWorker();
-    const record = await getMatchRecord({ shard, matchId });
+    const record = await getMatchRecord({ shard, matchId }, { visitor });
     if (isArena(record.attributes)) throw Object.assign(new Error("No replay for this mode"), { status: 404 });
     return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, { wanted, visitor });
   });

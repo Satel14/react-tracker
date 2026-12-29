@@ -9,6 +9,7 @@ const express = require("express");
 const registerPlayerRoutes = require("../routes/player");
 const { __setWorker } = require("../modules/matchJobs");
 const { __clearAnswers } = require("../modules/matchAnswers");
+const { CALLS_PER_CLIENT, __resetClientBudget } = require("../modules/playerRank/clientBudget");
 
 // The match routes from the request to the answer, with the real worker thread.
 // PUBG and its file host are a local server; the worker downloads from it.
@@ -94,6 +95,7 @@ after(() => {
 });
 beforeEach(() => {
   __clearAnswers();
+  __resetClientBudget();
   calls = [];
   hold = null;
   headRefused = false;
@@ -252,6 +254,26 @@ test("a full line says so without being remembered, and leaves room for other vi
   release();
   const answers = await Promise.all(waiting);
   assert.equal(answers.filter((answer) => answer.status === 200).length, 5);
+});
+
+test("the maps and the match pages share what one visitor may look up in a minute", async () => {
+  const ask = async (visitor, url, body) => (await get(url, {
+    headers: { "Content-Type": "application/json", "cf-connecting-ip": visitor },
+    ...(body && { method: "POST", body: JSON.stringify(body) }),
+  })).body;
+  const maps = (visitor, matchIds) =>
+    ask(visitor, "/api/player/heatmap/aggregate", { accountId: "account.stranger", map: "Baltic_Main", matchIds });
+  const lists = Array.from({ length: CALLS_PER_CLIENT / 12 + 1 }, () => Array.from({ length: 12 }, fresh));
+  const failed = [];
+  for (const matchIds of lists) failed.push((await maps("203.0.113.8", matchIds)).data.failed);
+  assert.deepEqual(failed, [...lists.slice(1).map(() => 0), 12]);
+  for (const page of ["replay", "analysis", "scoreboard"]) {
+    assert.equal((await ask("203.0.113.8", `/api/match/${fresh()}/${page}`)).code, "rate_limited", page);
+  }
+  assert.equal(calls.length, CALLS_PER_CLIENT);
+
+  assert.ok((await ask("203.0.113.8", `/api/match/${lists[0][0]}/scoreboard`)).data, "a match that is known is not looked up");
+  assert.equal((await maps("203.0.113.9", lists.at(-1))).data.failed, 0, "somebody else has a share of their own");
 });
 
 test("the maps read landings and kills, and say what could not be read", async (t) => {
