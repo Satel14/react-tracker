@@ -117,17 +117,13 @@ test("switching tabs leaves no trail for the Back button", async () => {
   expect(await screen.findByText("PlayerB")).toBeInTheDocument();
 });
 
-test("every tab can be opened by its address, and an unknown one opens the overview", async () => {
-  const tabs = {
-    overview: "Overview", season: "Season", modes: "Modes", charts: "Charts", matches: "Matches",
-    maps: "Maps", weapons: "Weapons", squad: "Squad", reports: "Twitch Reports", nonsense: "Overview", "": "Overview",
-  };
-  for (const [tab, name] of Object.entries(tabs)) {
-    stubApi({ rank: withMatches });
-    const view = await openProfile(`/player/steam/PlayerA?tab=${tab}`);
-    expect(selected(), tab).toBe(name);
-    view.unmount();
-  }
+test.each(Object.entries({
+  overview: "Overview", season: "Season", modes: "Modes", charts: "Charts", matches: "Matches",
+  maps: "Maps", weapons: "Weapons", squad: "Squad", reports: "Twitch Reports", nonsense: "Overview", "": "Overview",
+}))("?tab=%s opens %s", async (tab, name) => {
+  stubApi({ rank: withMatches });
+  await openProfile(`/player/steam/PlayerA?tab=${tab}`);
+  expect(selected()).toBe(name);
 });
 
 test("other words in the address survive a change of tab", async () => {
