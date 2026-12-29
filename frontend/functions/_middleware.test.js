@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 import { onRequest } from "./_middleware.js";
-import { SITE_ORIGIN } from "../src/helpers/routeMeta.js";
+import { SITE_ORIGIN, routeMetaFor } from "../src/helpers/routeMeta.js";
+import { renderHead } from "../src/helpers/renderHead.js";
+import { prerenderBody } from "../src/helpers/prerenderBody.jsx";
 
 // The first test this Function has ever had, and it can only cover the paths
 // that return before HTMLRewriter is reached: that global exists in the Workers
@@ -113,5 +118,145 @@ describe("every other host", () => {
       return html();
     });
     expect(asked).toBe(1);
+  });
+});
+
+// HTMLRewriter exists only in the Workers runtime. This stand-in applies the
+// same handlers with a DOM, which is enough to read what the Function asks for;
+// the streaming itself is only ever checked on a real Pages server.
+class DomRewriter {
+  handlers = [];
+
+  on(selector, handler) {
+    this.handlers.push([selector, handler]);
+    return this;
+  }
+
+  transform(response) {
+    const body = response.text().then((html) => {
+      const dom = new JSDOM(html);
+      for (const [selector, handler] of this.handlers) {
+        for (const node of dom.window.document.querySelectorAll(selector)) {
+          handler.element({
+            setAttribute: (name, value) => node.setAttribute(name, value),
+            setInnerContent: (content, options) => {
+              if (options?.html) node.innerHTML = content;
+              else node.textContent = content;
+            },
+            remove: () => node.remove(),
+          });
+        }
+      }
+      return new TextEncoder().encode(dom.serialize());
+    });
+    const stream = new ReadableStream({
+      async start(controller) {
+        controller.enqueue(await body);
+        controller.close();
+      },
+    });
+    return new Response(stream, { status: response.status, headers: response.headers });
+  }
+}
+
+// What Pages answers every address without a file with: the built homepage.
+const homepage = renderHead(
+  readFileSync(fileURLToPath(new URL("../index.html", import.meta.url)), "utf8"),
+  routeMetaFor("/"),
+  prerenderBody("/"),
+);
+
+describe("an address answered with the homepage's file", () => {
+  beforeAll(() => {
+    globalThis.HTMLRewriter = DomRewriter;
+  });
+  afterAll(() => {
+    delete globalThis.HTMLRewriter;
+  });
+
+  const visit = async (path) => {
+    const response = await call(`https://www.pubgtracker.top${path}`, () => html(homepage));
+    const { document } = new JSDOM(await response.text()).window;
+    return { response, document, root: document.getElementById("root") };
+  };
+
+  it.each(["/nope", "/ads.txt", "/.env", "/404", "/a/b/c", "/player/steam", "/player/steam/a/b", "/match/steam/abc", "/overlay/steam"])(
+    "%s is a 404, because the app has no page there",
+    async (path) => {
+      expect((await visit(path)).response.status).toBe(404);
+    },
+  );
+
+  it.each(["/player/steam/shroud", "/player/steam/%E0%A4%A", "/match/steam/abc/replay", "/overlay/steam/shroud"])(
+    "%s stays a 200",
+    async (path) => {
+      expect((await visit(path)).response.status).toBe(200);
+    },
+  );
+
+  it("keeps the page's own headers on a 404", async () => {
+    const { response } = await visit("/nope");
+    expect(response.headers.get("content-type")).toMatch(/^text\/html/);
+  });
+
+  it.each([
+    ["/player/steam/shroud", "Loading player stats"],
+    ["/match/steam/abc/replay", "Loading the replay"],
+    ["/nope", "Page not found"],
+  ])("%s opens with one line of its own instead of the homepage's article", async (path, line) => {
+    const { root } = await visit(path);
+    expect(root.querySelector("h1").textContent).toBe(line);
+    // Inside the block whose colours the build inlines, so it can be read
+    // before the stylesheet arrives.
+    expect(root.querySelector(".home-heading h1")).not.toBeNull();
+    expect(root.textContent).not.toMatch(/type a nickname/i);
+    expect(root.querySelectorAll("h1, h2, .home-heading p")).toHaveLength(1);
+  });
+
+  it("keeps the static navigation, which is how a crawler leaves the page", async () => {
+    const { root } = await visit("/player/steam/shroud");
+    const links = [...root.querySelectorAll(".prerender__nav a")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/", "/leaderboards", "/ranks", "/help"]);
+  });
+
+  it("holds the footer below the first screen, where the app puts it", async () => {
+    const { root } = await visit("/player/steam/shroud");
+    expect(root.querySelector(".home-heading").getAttribute("style")).toBe("min-height:75vh");
+    expect(root.querySelector("footer")).not.toBeNull();
+  });
+
+  // It is a browser source on somebody's stream.
+  it("shows nothing at all on the stream overlay", async () => {
+    const { root } = await visit("/overlay/steam/shroud");
+    expect(root.childElementCount).toBe(0);
+    expect(root.textContent.trim()).toBe("");
+  });
+});
+
+// The router ignores letter case; the built files and the head table do not.
+describe("an address in the wrong letter case", () => {
+  it.each([
+    ["/Ranks?a=1", "/ranks?a=1"],
+    ["/UA/ranks", "/ua/ranks"],
+    ["/Player", "/player"],
+    ["/Player/Steam/AbC", "/player/steam/AbC"],
+    ["/MATCH/steam/x/replay?tab=kills", "/match/steam/x/replay?tab=kills"],
+  ])("sends %s to %s", async (from, to) => {
+    const response = await call(`https://www.pubgtracker.top${from}`);
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe(`${SITE_ORIGIN}${to}`);
+  });
+
+  it("keeps a branch preview on its own host", async () => {
+    const response = await call("https://fix-shell.react-tracker.pages.dev/Ranks");
+    expect(response.headers.get("location")).toBe("https://fix-shell.react-tracker.pages.dev/ranks");
+  });
+
+  // Somebody shortened /ua/ranks. Temporary, because a Ukrainian homepage may
+  // one day want the address and browsers remember a permanent redirect.
+  it.each(["/ua", "/ua/", "/UA"])("sends %s to the Ukrainian guide", async (path) => {
+    const response = await call(`https://www.pubgtracker.top${path}`);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`${SITE_ORIGIN}/ua/ranks`);
   });
 });

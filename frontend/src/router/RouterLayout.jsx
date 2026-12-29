@@ -1,7 +1,6 @@
 import React, { useState, useEffect, Suspense } from "react";
 import ErrorPage from "../pages/ErrorPage";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { LazyMotion, domAnimation } from "framer-motion";
 import { Spin } from "antd";
 import { LoadingOutlined } from "@ant-design/icons";
 import routes from "./routes";
@@ -9,12 +8,11 @@ import Navbar from "../component/Navbar";
 import Footer from "../component/Footer";
 import CookieRules from "../component/CookieRule";
 import RouteErrorBoundary from "../component/RouteErrorBoundary";
-import themes from "../component/config/themes";
-import { readStoredItem } from "../helpers/browserStorage";
+import { savedTheme } from "../component/config/themes";
+import { useAddressLanguage } from "../Language/useAddressLanguage";
 import { useDocumentTitle } from "./useDocumentTitle";
+import { usePageStart } from "./usePageStart";
 import "../style/style.scss";
-
-const DEFAULT_THEME = "green";
 
 const RouteFallback = () => (
   <div className="content__loading">
@@ -33,14 +31,11 @@ const routeElement = (route) => {
   return <Suspense fallback={<Fallback />}>{element}</Suspense>;
 };
 
-const getInitialTheme = () => {
-  const savedTheme = readStoredItem("theme");
-  return savedTheme && themes[savedTheme] ? savedTheme : DEFAULT_THEME;
-};
-
 const RouterLayout = () => {
   const location = useLocation();
-  const [currentTheme, setCurrentTheme] = useState(getInitialTheme);
+  const [currentTheme, setCurrentTheme] = useState(savedTheme);
+  const languageReady = useAddressLanguage(location.pathname);
+  const mainRef = usePageStart();
   useDocumentTitle(location.pathname);
 
   useEffect(() => {
@@ -55,49 +50,36 @@ const RouterLayout = () => {
 
   const isChromeless = location.pathname.startsWith("/overlay/");
 
+  const page = languageReady ? (
+    <RouteErrorBoundary resetKey={location.pathname}>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes location={location}>
+          {routes.map((route) => (
+            <Route
+              key={route.path}
+              path={route.path}
+              element={routeElement(route)}
+            />
+          ))}
+          <Route path="*" element={<ErrorPage />} />
+        </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
+  ) : (
+    <RouteFallback />
+  );
+
+  if (isChromeless) return <div className="app app--chromeless">{page}</div>;
+
   return (
-    <LazyMotion features={domAnimation}>
-      {isChromeless ? (
-        <div className="app app--chromeless">
-          <RouteErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={<RouteFallback />}>
-              <Routes location={location}>
-                {routes.map((route) => (
-                  <Route
-                    key={route.path}
-                    path={route.path}
-                    element={routeElement(route)}
-                  />
-                ))}
-                <Route path="*" element={<ErrorPage />} />
-              </Routes>
-            </Suspense>
-          </RouteErrorBoundary>
-        </div>
-      ) : (
-        <div className={"app " + currentTheme}>
-          <Navbar />
-          <main className="content">
-            <RouteErrorBoundary resetKey={location.pathname}>
-              <Suspense fallback={<RouteFallback />}>
-                <Routes location={location}>
-                  {routes.map((route) => (
-                    <Route
-                      key={route.path}
-                      path={route.path}
-                      element={routeElement(route)}
-                    />
-                  ))}
-                  <Route path="*" element={<ErrorPage />} />
-                </Routes>
-              </Suspense>
-            </RouteErrorBoundary>
-          </main>
-          <Footer />
-          <CookieRules />
-        </div>
-      )}
-    </LazyMotion>
+    <div className={"app " + currentTheme}>
+      <Navbar />
+      <main className="content" ref={mainRef} tabIndex={-1}>
+        {page}
+      </main>
+      <Footer />
+      <CookieRules />
+    </div>
   );
 };
 

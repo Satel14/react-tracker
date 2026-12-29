@@ -12,6 +12,9 @@ import { prerenderBody } from './src/helpers/prerenderBody.jsx';
 import { CENSUS_DATA_FILES } from './src/helpers/censusDataFiles.js';
 import { renderSitemap, SITEMAP_FILE } from './src/helpers/sitemap.js';
 import { renderLlmsTxt, LLMS_TXT_FILE } from './src/helpers/llmsTxt.js';
+import { codePreloadScript, ownChunks } from './src/helpers/codePreload.js';
+import { CENSUS_FROM_PAGE, CENSUS_TAG_ID, censusJson } from './src/helpers/censusInPage.js';
+import { contentPolicy } from './src/helpers/contentPolicy.js';
 
 // Writes the sitemap from the route table instead of keeping a hand-written
 // copy in public/. The point is <lastmod>: a static file cannot carry a date,
@@ -192,10 +195,8 @@ const cssAssetPath = (buildUrl) => {
 // Rollup runs closeBundle hooks in plugin order: the route files have to exist
 // on disk before they can be rewritten.
 //
-// Deferring the full stylesheet is safe here for a measured reason rather than
-// a hopeful one: the built JS is ~2.06 MB against 166 KB of CSS, so the
-// stylesheet always lands before React executes. There is no window in which
-// React renders the app unstyled.
+// Deferring the full stylesheet leaves no unstyled app on screen: index.jsx
+// waits for it before the first render.
 const inlineCriticalCss = () => ({
   name: 'inline-critical-css',
   apply: 'build',
@@ -242,6 +243,42 @@ const inlineCriticalCss = () => ({
   },
 });
 
+// Fills the policy into build/_headers. Last of all and waiting for the others:
+// inline-critical-css puts a handler of its own into every page.
+const emitContentPolicy = () => {
+  let apiUrl = null;
+
+  return {
+    name: 'emit-content-policy',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      apiUrl = resolveApiUrl({ mode: config.mode, override: config.env?.VITE_API_URL });
+    },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      handler() {
+        const buildDir = new URL('./build/', import.meta.url);
+        const read = (file) => readFileSync(fileURLToPath(new URL(file, buildDir)), 'utf8');
+        const policy = contentPolicy({
+          pages: ROUTE_META.map((route) => read(route.file)),
+          apiUrl,
+        });
+
+        const headers = read('_headers');
+        if (headers.split('__CONTENT_POLICY__').length !== 2) {
+          throw new Error('emit-content-policy: _headers must name __CONTENT_POLICY__ exactly once');
+        }
+        // Pages ignores a rule with a longer line.
+        if (policy.length > 1900) throw new Error(`emit-content-policy: ${policy.length} characters do not fit one header line`);
+        writeFileSync(fileURLToPath(new URL('_headers', buildDir)), headers.replace('__CONTENT_POLICY__', () => policy));
+        this.info(`wrote a policy of ${policy.length} characters`);
+      },
+    },
+  };
+};
+
 // index.html is the document Pages serves for every /player/:platform/:gameId,
 // so an inline script there is the earliest point at which the URL is known --
 // earlier than any module, which is the whole point of it.
@@ -267,15 +304,74 @@ const injectRankPreloadPlugin = () => {
   };
 };
 
+// See censusInPage.js. A virtual module, so Vite's own JSON handling never sees
+// the file.
+const censusInPage = () => {
+  const file = fileURLToPath(new URL('./src/data/tierCensus.json', import.meta.url));
+  const snapshot = JSON.parse(readFileSync(file, 'utf8'));
+  const moduleId = '\0tier-census';
+
+  return {
+    name: 'census-in-page',
+    apply: 'build',
+    enforce: 'pre',
+    resolveId(source) {
+      return source.endsWith('/data/tierCensus.json') ? moduleId : null;
+    },
+    load(id) {
+      return id === moduleId ? CENSUS_FROM_PAGE : null;
+    },
+    // At the end of the body: the app's own script waits for the whole document
+    // anyway, and the static text does not have to wait for these numbers.
+    transformIndexHtml: () => [{
+      tag: 'script',
+      attrs: { type: 'application/json', id: CENSUS_TAG_ID },
+      injectTo: 'body',
+      children: censusJson(snapshot),
+    }],
+    // Once the files are written: a build that stops earlier is reported by
+    // prerender-head as a missing index.html, whatever the reason was.
+    writeBundle(_options, bundle) {
+      const stamp = snapshot.capturedAt;
+      const holding = Object.values(bundle).filter((item) => stamp && item.type === 'chunk' && item.code.includes(stamp));
+      if (holding.length) {
+        this.error(`census-in-page: the nightly numbers are inside ${holding.map((item) => item.fileName).join(', ')}, which would rename it every day`);
+      }
+    },
+  };
+};
+
+// After the bundle, because the file names it writes are known only then.
+const injectCodePreload = () => ({
+  name: 'inject-code-preload',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(_html, { bundle, chunk }) {
+      return [{
+        tag: 'script',
+        injectTo: 'head',
+        children: codePreloadScript({
+          player: ownChunks(bundle, chunk, '/src/pages/PlayerPage.jsx'),
+          ukrainian: ownChunks(bundle, chunk, '/src/Language/ua.json'),
+        }),
+      }];
+    },
+  },
+});
+
 export default defineConfig({
   plugins: [
+    censusInPage(),
     react(),
     injectRankPreloadPlugin(),
+    injectCodePreload(),
     prerenderHead(),
     publishCensusData(),
     emitSitemap(),
     emitLlmsTxt(),
     inlineCriticalCss(),
+    emitContentPolicy(),
   ],
   server: {
     port: 3000,

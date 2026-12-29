@@ -96,24 +96,36 @@ describe("hostile names", () => {
     expect(result.title).toBe(playerHeadMeta("/player/steam").title);
   });
 
-  it("refuses a name longer than the API would ever accept", () => {
-    const long = "a".repeat(65);
-    expect(meta(`/player/steam/${long}`).title).toBe(playerHeadMeta("/player/steam").title);
+  // The head is what a chat shows for a link, so it must not carry somebody
+  // else's sentence under the site's name.
+  it("gives text that is too long for a nickname the generic head", () => {
+    for (const text of ["a".repeat(19), "claim your reward at example.com today"]) {
+      const result = meta(`/player/steam/${encodeURIComponent(text)}`);
+      expect(result.title).toBe(playerHeadMeta("/player/steam").title);
+      expect(result.description).not.toContain(text);
+      expect(result.canonical).toBeUndefined();
+    }
   });
 
-  it("accepts the names the API does accept, including non-latin ones", () => {
-    // The backend takes up to 64 characters of any charset, so an ASCII-only
-    // rule here would strand every Kakao and Cyrillic player on a generic head.
+  it("accepts real names, including non-latin ones", () => {
+    // An ASCII-only rule here would strand every Kakao and Cyrillic player on a
+    // generic head.
     for (const name of ["Ostap", "Гравець", "선수", "FF Slaay", "a-b_c"]) {
       const result = meta(`/player/steam/${encodeURIComponent(name)}`);
       expect(result.title, name).toBe(`${name} - PUBG stats, ranked RP and match history`);
     }
+  });
 
-    // 64 characters is the backend's own limit, so it is a real name -- it just
-    // cannot survive a 60-character title intact.
-    const longest = meta(`/player/steam/${"x".repeat(64)}`);
-    expect(longest.canonical).toContain("x".repeat(64));
-    expect(longest.title).not.toBe(playerHeadMeta("/player/steam").title);
+  // Letters outside the basic plane take two units each, and half of one is a
+  // byte sequence the edge cannot write: the page used to stop there.
+  it("never leaves half a letter in the head", () => {
+    for (const letter of ["\u{1D401}", "\u{1F600}"]) {
+      for (let length = 1; length <= 32; length += 1) {
+        const { title, description } = meta(`/player/steam/${encodeURIComponent(letter.repeat(length))}`);
+        expect(title.isWellFormed(), `${length} letters`).toBe(true);
+        expect(description.isWellFormed(), `${length} letters`).toBe(true);
+      }
+    }
   });
 
   it("survives a malformed percent-encoding without throwing", () => {
@@ -123,10 +135,11 @@ describe("hostile names", () => {
 });
 
 describe("titles fit a search result", () => {
-  it("truncates a long name rather than running past the cut", () => {
-    const result = meta(`/player/steam/${"n".repeat(40)}`);
+  it("fits the longest name it accepts", () => {
+    const longest = "n".repeat(18);
+    const result = meta(`/player/steam/${longest}`);
+    expect(result.title).toContain(longest);
     expect(result.title.length).toBeLessThanOrEqual(60);
-    expect(result.title).toContain("…");
   });
 
   it.each(["/player/steam/shroud", "/match/steam/abc/replay", "/player/steam", "/overlay/steam/x"])(

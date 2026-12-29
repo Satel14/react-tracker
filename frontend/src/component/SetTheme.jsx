@@ -1,50 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import themes from './config/themes'
+import React, { useState, useEffect, useRef } from 'react';
+import themes, { savedTheme } from './config/themes'
 import { Dropdown } from 'antd'
 import { FormatPainterOutlined } from "@ant-design/icons";
+import { translate } from "react-switch-lang";
 import { readStoredItem, writeStoredItem } from "../helpers/browserStorage";
 
-const SetTheme = () => {
-  const [currentTheme, setCurrentTheme] = useState('brown');
+const SetTheme = ({ t }) => {
+  const [currentTheme, setCurrentTheme] = useState(savedTheme);
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef(null);
 
   useEffect(() => {
     const localTheme = readStoredItem('theme');
-    if (localTheme && themes[localTheme]) {
-      setCurrentTheme(localTheme);
-      if (window.App) {
-        window.App.changeTheme(localTheme);
-      }
+    if (localTheme && themes[localTheme] && window.App) {
+      window.App.changeTheme(localTheme);
     }
   }, []);
 
-  const handleSetTheme = (key) => () => {
+  const handleSetTheme = (key) => (info) => {
     setCurrentTheme(key);
     writeStoredItem('theme', key);
     if (window.App) {
       window.App.changeTheme(key);
     }
+    // Without this the Enter that chose the theme also presses the button.
+    info?.domEvent?.preventDefault();
+    buttonRef.current?.focus();
   };
 
   const items = Object.keys(themes).map((key) => ({
     key,
-    label: <div style={{ background: themes[key], height: 24, width: '100px' }}></div>,
-    className: currentTheme === key ? "dropdown-theme-active" : "",
+    label: <div className="theme-swatch" style={{ background: themes[key] }}>{t(`menu.themes.${key}`)}</div>,
+    "aria-current": currentTheme === key,
     onClick: handleSetTheme(key),
   }));
 
   return (
     <Dropdown
-      menu={{ items }}
+      menu={{ items, selectedKeys: [currentTheme] }}
       className="dropdown-theme"
       trigger={["click"]}
+      autoFocus
+      onOpenChange={setOpen}
     >
-      <span>
+      <button
+        type="button"
+        ref={buttonRef}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${t("menu.theme")}: ${t(`menu.themes.${currentTheme}`)}`}
+      >
         <FormatPainterOutlined
           style={{ color: themes[currentTheme] }}
         />
-      </span>
+      </button>
     </Dropdown>
   );
 };
 
-export default SetTheme;
+export default translate(SetTheme);

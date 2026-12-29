@@ -16,12 +16,6 @@ vi.mock("react-switch-lang", () => ({
   translate: (Component) => (props) => <Component {...props} t={(key) => key} />,
 }));
 
-vi.mock("framer-motion", () => ({
-  m: {
-    div: ({ children, ...rest }) => <div {...rest}>{children}</div>,
-  },
-}));
-
 const HISTORY_ENTRY = {
   "steam:Neo": {
     id: "steam:Neo",

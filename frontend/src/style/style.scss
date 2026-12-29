@@ -58,9 +58,27 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+// Content that arrives softly. A list sets animation-delay on its items.
+.fade-in {
+  animation: fadeIn 0.5s ease-out backwards;
+
+  &--rise {
+    --fade-rise: 10px;
+    animation-duration: 0.25s;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fade-rise, 0));
   }
 }
 
@@ -129,10 +147,21 @@ body {
     min-height: 75vh;
   }
 
+  // Takes focus after a navigation, for screen readers. Not a control: no ring.
+  > main {
+    outline: none;
+  }
+
   .content__loading {
     display: flex;
     justify-content: center;
     padding: 96px 0;
+  }
+
+  // The footer waits for the page. Under the spinner it would stand in the first
+  // screen and jump out of it a moment later.
+  .content:has(> .content__loading) + .footer {
+    visibility: hidden;
   }
 
   .playerpage {
@@ -159,271 +188,6 @@ body {
       }
     }
 
-    .third-row {
-      &__left {
-        padding-right: 20px;
-
-        &__title {
-          text-transform: uppercase;
-          font-weight: 700;
-          font-size: 18px;
-          color: var(--text-strong);
-          letter-spacing: 1px;
-          font-style: italic;
-          margin-bottom: 10px;
-        }
-
-        &__block {
-          height: 200px;
-          border: 1px var(--accent) solid;
-        }
-      }
-
-      &__right {
-        &__title {
-          text-transform: uppercase;
-          font-weight: 700;
-          font-size: 18px;
-          color: var(--text-strong);
-          letter-spacing: 1px;
-          font-style: italic;
-          margin: 20px 0;
-          padding-bottom: 15px;
-          border-bottom: 1px var(--accent) solid;
-        }
-
-        &__rank {
-          // height: 70px;
-          // border: 1px var(--accent) solid;
-          // border-radius: 15px;
-          // margin: 15px 0;
-        }
-      }
-    }
-
-    .first-row {
-      justify-content: space-between;
-      margin: 20px 0;
-
-      &__left {
-        display: flex;
-
-        &__avatar {
-          height: 100px;
-          border-radius: 0;
-          border: 1px var(--accent) solid;
-          border-radius: 4px;
-        }
-
-        &__profile {
-          display: flex;
-          margin-left: 15px;
-          flex-direction: column;
-          width: 100%;
-          padding-right: 60px;
-          justify-content: flex-end;
-
-          &__nickname {
-            color: var(--text-strong);
-            font-size: 26px;
-            font-weight: 700;
-            line-height: 1;
-            margin-bottom: 4px;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            overflow: hidden;
-            width: 260px;
-          }
-
-          &__reward {
-            &__ranking {
-              height: 62px;
-              position: absolute;
-              right: 0;
-              top: -36px;
-            }
-
-            .ant-progress-steps {
-              display: inline-flex;
-              width: 100%;
-              flex-wrap: nowrap;
-
-              .ant-progress-text {
-                display: none;
-              }
-
-              .ant-progress-steps-outer {
-                display: flex;
-                flex-direction: row;
-                width: 100%;
-                justify-content: space-between;
-
-                .ant-progress-steps-item {
-                  width: 30px !important;
-                  height: 6px !important;
-                  border-radius: 10px;
-                  opacity: 0.6;
-
-                  &-active {
-                    opacity: 1;
-                    box-shadow: 0px 0px 3px var(--accent);
-                    background: var(--accent);
-                  }
-                }
-              }
-            }
-
-            &__title {
-              text-transform: uppercase;
-              font-weight: 500;
-              font-size: 15px;
-              color: var(--text-strong);
-              letter-spacing: 1px;
-              position: relative;
-            }
-
-            &__label {
-              display: flex;
-              justify-content: space-between;
-              color: var(--text-muted);
-              font-size: 19px;
-              font-weight: 700;
-              font-size: 13px;
-              opacity: 0.6;
-            }
-          }
-        }
-      }
-
-      &__right {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-
-        >div {
-          display: flex;
-          flex-direction: column;
-          text-align: center;
-          font-style: 19px;
-          font-weight: 700;
-          color: var(--text-strong);
-
-          &>span {
-            line-height: 1;
-            letter-spacing: 2px;
-            font-family: "Bebas Neue Regular";
-            font-size: 18px;
-            color: var(--text-muted);
-            font-weight: 700;
-          }
-
-          &>div {
-            font-family: "Bebas Neue Regular";
-            font-size: 21px;
-            color: var(--text-strong);
-            font-weight: 300;
-            letter-spacing: 1.5px;
-          }
-
-          i {
-            color: var(--accent);
-            font-size: 11px;
-            font-style: normal;
-            font-weight: 300;
-            opacity: 0.6;
-            font-weight: 700;
-            text-shadow: 2px 8px 6px rgba(0, 0, 0, 0.2), 0px -5px 35px rgba(255, 255, 255, 0.7);
-          }
-        }
-      }
-    }
-
-    .second-row {
-      justify-content: space-between;
-      margin: 20px 0;
-
-      &__block {
-        height: 80px;
-        border-radius: 15px;
-        // border: 1px var(--brand) solid;
-        box-shadow: inset 2px 2px 20px #00000059, 3px 3px 0px 0px var(--accent);
-        height: 80px;
-        font-size: 20px;
-        border-radius: 10px;
-        color: var(--text-muted);
-        padding: 13px 15px;
-        display: flex;
-        flex-direction: column;
-        font-size: 15px;
-        padding: 15px;
-        display: flex;
-        line-height: 1.3;
-        letter-spacing: 0.6px;
-
-        span {
-          color: var(--text-strong);
-          font-size: 20px;
-          font-weight: 700;
-          letter-spacing: 1.6;
-        }
-      }
-    }
-
-    @media (max-width: 768px) {
-      .first-row {
-        flex-direction: column;
-        gap: 16px;
-
-        &__left {
-          &__profile {
-            padding-right: 0;
-
-            &__nickname {
-              width: 100%;
-              max-width: 100%;
-              font-size: 22px;
-            }
-          }
-        }
-
-        &__right {
-          flex-wrap: wrap;
-          gap: 12px;
-          justify-content: flex-start;
-        }
-      }
-
-      .second-row {
-        flex-wrap: wrap;
-        gap: 10px;
-
-        &__block {
-          flex: 1 1 calc(50% - 5px);
-          min-width: 140px;
-        }
-      }
-    }
-
-    @media (max-width: 480px) {
-      .first-row {
-        &__left {
-          &__avatar {
-            height: 72px;
-          }
-
-          &__profile__nickname {
-            font-size: 18px;
-          }
-        }
-      }
-
-      .second-row__block {
-        flex: 1 1 100%;
-        height: auto;
-        min-height: 70px;
-      }
-    }
-
     &--compact {
       .player-card {
         margin-top: 14px;
@@ -444,6 +208,8 @@ body {
           display: flex;
           align-items: center;
           gap: 24px;
+          // Wider than a phone, and that would zoom the whole page out.
+          overflow: hidden;
           padding-bottom: 12px;
           margin-bottom: 12px;
           border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
@@ -2096,19 +1862,6 @@ body {
         width: 16px;
         height: 16px;
       }
-
-      img.platform-provider-icon {
-        width: 16px;
-        height: 16px;
-        object-fit: contain;
-        opacity: 0.58;
-        filter: brightness(0) saturate(100%) invert(100%);
-        transform-origin: center;
-      }
-
-      img.platform-provider-icon--kakao {
-        transform: scale(1.2);
-      }
     }
 
     &__link {
@@ -2181,7 +1934,6 @@ body {
       white-space: nowrap;
       text-transform: uppercase;
       margin: 0 15px;
-      font-family: "Avenir Next LT Pro Bold";
       letter-spacing: 1px;
       transition: 0.3s all;
 
@@ -2200,18 +1952,6 @@ body {
       transform: translateY(-50%);
       display: inline-flex;
       align-items: center;
-
-      .dropdown-lang {
-        display: inline-flex;
-        align-items: center;
-      }
-
-      .dropdown-lang .ant-dropdown-trigger {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        line-height: 1;
-      }
 
       span {
         color: var(--text-strong);
@@ -2232,11 +1972,24 @@ body {
       line-height: 1;
       display: inline-flex;
       align-items: center;
+    }
 
-      .dropdown-theme .ant-dropdown-trigger {
+    // The language and theme buttons, in the bar and in the phone menu.
+    .dropdown-lang,
+    .dropdown-theme {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--text-strong);
+      line-height: 1;
+      cursor: pointer;
+
+      > span {
         display: inline-flex;
         align-items: center;
-        line-height: 1;
       }
     }
 
@@ -2382,6 +2135,13 @@ body {
       padding: 16px 14px;
       border-top: 1px solid color-mix(in srgb, var(--accent) 15%, transparent);
       margin-top: auto;
+
+      // A finger, not a cursor.
+      .dropdown-lang,
+      .dropdown-theme {
+        min-width: 44px;
+        min-height: 44px;
+      }
 
       .dropdown-lang {
         span {
@@ -2548,6 +2308,29 @@ body {
     .ant-scroll-number-only-unit {
       color: inherit;
     }
+  }
+}
+
+// A theme's name on its own colour. Top level because antd opens the list
+// outside .app.
+.theme-swatch {
+  min-width: 100px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  color: var(--bg);
+  font-weight: 600;
+  text-align: center;
+}
+
+// The theme or the language in use. antd writes it in a blue that is too pale
+// to read on its own tint, and a swatch covers most of that tint.
+.ant-dropdown .ant-dropdown-menu li.ant-dropdown-menu-item-selected {
+  color: var(--bg);
+  font-weight: 600;
+
+  .theme-swatch {
+    outline: 2px solid var(--bg);
+    outline-offset: 1px;
   }
 }
 
@@ -2909,32 +2692,6 @@ body {
     &__form {
       padding: 16px;
     }
-  }
-}
-
-.aboutmepage {
-  justify-content: center;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-
-  &-text {
-    color: var(--text-strong);
-    font-size: 14px;
-    max-width: 550px;
-    line-height: 1.4;
-    margin: 2px 0;
-    box-shadow: inset 2px 2px 20px #00000059;
-    color: #c7c7c7;
-    padding: 16px;
-    border-radius: 20px;
-  }
-
-  &-socials {
-    margin: 15px 0;
-    color: #c7c7c7;
-    padding: 5px;
-    border-radius: 20px;
   }
 }
 
@@ -5804,49 +5561,6 @@ body {
       box-shadow: inset 2px 2px 20px #00000059, 3px 2px 0px 0px var(--accent), 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent) !important;
     }
 
-    &__text {
-      color: var(--text-strong);
-      font-size: 36px;
-      text-transform: uppercase;
-      font-weight: 700;
-      text-align: center;
-      margin-bottom: 35px;
-      text-shadow: 2px 8px 6px rgba(0, 0, 0, 0.2), 0px -5px 35px rgba(255, 255, 255, 0.3);
-
-      span {
-        display: block;
-        font-size: 15px;
-        text-transform: none;
-        font-weight: 400;
-        line-height: 1.3;
-        margin-bottom: 20px;
-        padding: 0 12px;
-        color: var(--text-muted);
-      }
-
-      @media (max-width: 768px) {
-        font-size: 28px;
-        margin-bottom: 25px;
-
-        span {
-          font-size: 14px;
-          padding: 0 8px;
-          margin-bottom: 16px;
-        }
-      }
-
-      @media (max-width: 480px) {
-        font-size: 22px;
-        margin-bottom: 20px;
-
-        span {
-          font-size: 13px;
-          padding: 0 4px;
-          margin-bottom: 12px;
-        }
-      }
-    }
-
     &__stats {
       color: var(--text-strong);
       display: flex;
@@ -5857,7 +5571,7 @@ body {
         margin: 0 15px;
       }
 
-      .anti-icon {
+      .anticon {
         font-size: 32px;
         margin-right: 17px;
       }
@@ -5902,7 +5616,7 @@ body {
           padding: 8px 14px;
         }
 
-        .anti-icon {
+        .anticon {
           font-size: 22px;
           margin-right: 10px;
         }
@@ -6041,7 +5755,6 @@ body {
   white-space: nowrap;
   text-transform: uppercase;
   margin: 0 15px;
-  font-family: "Avenir Next LT Pro Bold";
   letter-spacing: 1px;
   transition: 0.3s all;
   display: flex;

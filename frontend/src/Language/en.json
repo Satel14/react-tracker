@@ -6,7 +6,17 @@
     "obs": "OBS overlay",
     "help": "Help",
     "ranks": "Ranks",
-    "rankPoints": "Rank points"
+    "rankPoints": "Rank points",
+    "label": "Menu",
+    "language": "Language",
+    "theme": "Color theme",
+    "themes": {
+      "brown": "Peach",
+      "green": "Green",
+      "blue": "Turquoise",
+      "orange": "Orange",
+      "red": "Red"
+    }
   },
   "pages": {
     "main": {
@@ -17,7 +27,6 @@
         "ranks": "Ranks explained",
         "rankPoints": "Check your RP"
       },
-      "searchingHistory": "Searching History",
       "about": {
         "h1": "PUBG stats tracker for Steam, Xbox and PlayStation",
         "lead": "Type a nickname into the box above and you get that player's current season: ranked RP and tier, kills and damage, win rate, and the last matches they played — each one openable as a replay. Everything comes from the official PUBG API, and nothing here needs an account.",
@@ -144,7 +153,6 @@
         "text": "This account plays through {platform}, so its matches are on that profile, not this one.",
         "link": "Open the {platform} profile →"
       },
-      "seasonRewardLevel": "Season Reward Level",
       "stats": {
         "matchesPlayed": "Matches",
         "wins": "Wins",
@@ -291,18 +299,6 @@
         "temporary": "Temp ban",
         "permanent": "Perm ban"
       },
-      "ratingProgression": "Stat Progression",
-      "compotetive": "Solo",
-      "wingman": "Squad",
-      "division": "Tier",
-      "streak": {
-        "win": "Win Streak",
-        "lose": "Loss Streak"
-      },
-      "inTheWorld": "World",
-      "inGameTitles": "In-game Titles",
-      "moreStats": "More Stats",
-      "placeinTheWorld": "Place in the world",
       "loading": "Loading profile…",
       "matches": {
         "last": "Last {count} matches",
@@ -347,7 +343,6 @@
       "games": "Games",
       "wins": "Wins",
       "winRate": "Win %",
-      "kda": "KDA",
       "avgRank": "Avg Place",
       "avgKills": "Kills/Game",
       "avgDamage": "Avg DMG",
@@ -366,7 +361,6 @@
       "loading": "Loading leaderboard…",
       "ranksLink": "What do these tiers actually mean?",
       "about": {
-        "h1": "PUBG ranked leaderboards",
         "lead": "This is the top 500 by rank points for one region and one game mode, read from the official PUBG API for the season selected above. Change either selector and you get a different 500.",
         "ladders": {
           "heading": "Each region and mode is its own board",
@@ -517,42 +511,6 @@
       "copyButton": "Get OBS overlay",
       "copyTitle": "Overlay URL copied",
       "copyFallback": "Copy this URL into OBS browser source:"
-    },
-    "matchHeatmap": {
-      "buttonLabel": "Heatmap",
-      "openAria": "Open match heatmap",
-      "modalTitle": "{map} - Match Heatmap",
-      "fallbackMapName": "Match Map",
-      "legendKills": "Kills",
-      "legendDeaths": "Deaths",
-      "legendDrop": "Drop",
-      "loading": "Loading telemetry (it can take a moment)...",
-      "errorUnavailable": "Heatmap unavailable for this match",
-      "errorGeneric": "Failed to load heatmap",
-      "helpToggle": "What is this heatmap?",
-      "helpIntro": "This is a top-down map of your match showing where key things happened to you:",
-      "helpDrop": "Blue dot - where you parachuted in.",
-      "helpKill": "Green dot - where you killed an enemy. ×N means multiple kills at the same spot.",
-      "helpDeath": "Red dot - where you died.",
-      "helpPath": "The dashed line connects events in time order - it is your path through the match.",
-      "helpHover": "Hover any dot for who/what/when. Multi-event dots list all stacked events.",
-      "labelDrop": "DROP",
-      "labelKill": "KILL",
-      "labelDeath": "DEATH",
-      "tooltipDrop": "Drop",
-      "tooltipKill": "Kill",
-      "tooltipDeath": "Death",
-      "tooltipVs": "vs {name}",
-      "tooltipBy": "by {name}",
-      "storyTitle": "Match story",
-      "storyTravel": "Travelled {distance} from drop to your final position.",
-      "storyKillsBeforeOne": "Got 1 kill before going down.",
-      "storyKillsBeforeMany": "Got {count} kills before going down.",
-      "storySurvivedOne": "Survived with 1 kill on the board.",
-      "storySurvivedMany": "Survived with {count} kills on the board.",
-      "storyNoKills": "No kills logged this match.",
-      "storyDiedAt": "Died at {time} into the match.",
-      "storyAlive": "You were alive at match end."
     },
     "maps": {
       "tab": "Maps",
@@ -1147,7 +1105,6 @@
       "endsIn": "Ends in",
       "leftDays": "{days} {word}",
       "dayWords": "day|days",
-      "lastHour": "LastHour",
       "notAvailable": "N/A",
       "playersOnline": "Players online",
       "deletePlayer": "Delete player",
@@ -1156,16 +1113,13 @@
       "cleanListConfirm": "Remove every player from your favorites?",
       "yourHistory": "Your history",
       "recentSearched": "Recently searched",
-      "rating": "Rank",
       "update": "Update",
       "addFavorite": "Add Favorite",
       "removeFavorite": "Remove Favorite",
       "compareMode": "Compare mode",
       "compareGo": "Compare ({count})",
       "select": "Select",
-      "selected": "Selected",
-      "contactMe": "Contact me",
-      "aboutMe": "About me"
+      "selected": "Selected"
     },
     "request": {
       "title": "Could not load the data",

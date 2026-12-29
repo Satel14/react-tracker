@@ -12,13 +12,6 @@ vi.mock("../api/player", () => ({
 }));
 vi.mock("../component/Notification", () => ({ default: () => {} }));
 vi.mock("../component/HistoryChecking", () => ({ default: () => <div /> }));
-vi.mock("framer-motion", () => ({
-  m: {
-    div: ({ children, initial: _i, animate: _a, transition: _t, ...rest }) => (
-      <div {...rest}>{children}</div>
-    ),
-  },
-}));
 
 beforeEach(() => {
   getLiveSnapshot.mockReset();

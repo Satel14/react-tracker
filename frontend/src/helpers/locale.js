@@ -1,13 +1,10 @@
-import { readStoredItem } from "./browserStorage";
+import { getLanguage } from "react-switch-lang";
 
 const LANG_TO_LOCALE = {
   en: "en-US",
   ua: "uk-UA",
 };
 
-const DEFAULT_LOCALE = LANG_TO_LOCALE.en;
-
-export const getCurrentLocale = () => {
-  const lang = readStoredItem("lang");
-  return LANG_TO_LOCALE[lang] || DEFAULT_LOCALE;
-};
+// The language on screen, not the saved choice: a reader who arrived on a
+// Ukrainian page never made one.
+export const getCurrentLocale = () => LANG_TO_LOCALE[getLanguage()] || LANG_TO_LOCALE.en;

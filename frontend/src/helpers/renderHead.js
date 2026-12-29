@@ -10,7 +10,7 @@
 
 // Extension spelled out, unlike the rest of src/: vite.config.js imports this
 // under Node's resolver, where extensionless ESM specifiers do not resolve.
-import { alternatesFor, canonicalFor, NAV_ROUTES } from "./routeMeta.js";
+import { alternatesFor, canonicalFor, NAV_ROUTES, routeMetaFor, translationFor } from "./routeMeta.js";
 import { webApplicationLd } from "./structuredData.js";
 
 const escape = (value) =>
@@ -130,9 +130,11 @@ ${webApplicationLd({ url, description: route.description })}
   // URL, and its prose would then be duplicated across an unbounded set of
   // them. A nav is site furniture -- identical on every page by design, and
   // pointing only at pages we want indexed -- so it carries none of that.
+  // A Ukrainian article links to the Ukrainian twin where there is one.
+  const twin = (item) => routeMetaFor(translationFor(item.path, route.translations || "en")) || item;
   const nav = [
     `<nav class="prerender__nav" aria-label="${escape(NAV_LABEL)}">`,
-    ...NAV_ROUTES.map((item) => `<a href="${item.path}">${escape(item.nav)}</a>`),
+    ...NAV_ROUTES.map(twin).map((item) => `<a href="${item.path}">${escape(item.nav)}</a>`),
     "</nav>",
   ].join("");
 

@@ -7,10 +7,9 @@
 // homepage's title, description and canonical -- which is what kept them out of
 // the index in the first place.
 //
-// The same fallback answers every unmatched path, so a typo used to declare
-// "index, follow" and a canonical pointing at the homepage. Harmless while the
-// homepage file held no prose; not harmless once it carries a body, because
-// the body rides along to all of them. pageHeadMeta marks those noindex.
+// The same fallback answers every unmatched path at 200. pageHeadMeta knows
+// which of them have no page; those leave here as a 404. A file that exists only
+// through _redirects would too, so it has to be excluded in _routes.json.
 //
 // _routes.json therefore includes every path and excludes the built assets:
 // without that exclusion each of the ~19 hashed files a page load pulls would
@@ -19,7 +18,7 @@
 // It reads the URL and nothing else. Calling the PUBG API from here would put
 // Googlebot on a ten-requests-a-minute budget shared with the live site.
 
-import { pageHeadMeta } from "../src/helpers/pageHeadMeta.js";
+import { pageHeadMeta, properCase } from "../src/helpers/pageHeadMeta.js";
 import { SITE_ORIGIN } from "../src/helpers/routeMeta.js";
 import { webApplicationLd } from "../src/helpers/structuredData.js";
 
@@ -64,6 +63,17 @@ export const onRequest = async (context) => {
   // Before anything else, so no aliased request is ever answered with a body.
   if (url.hostname === PAGES_ALIAS) {
     return Response.redirect(`${SITE_ORIGIN}${url.pathname}${url.search}`, 301);
+  }
+
+  // Temporary: a Ukrainian homepage may want this address one day, and browsers
+  // remember a permanent redirect.
+  if (/^\/ua\/?$/i.test(url.pathname)) {
+    return Response.redirect(`${url.origin}/ua/ranks${url.search}`, 302);
+  }
+
+  const path = properCase(url.pathname);
+  if (path !== url.pathname) {
+    return Response.redirect(`${url.origin}${path}${url.search}`, 301);
   }
 
   const meta = pageHeadMeta(url.pathname);
@@ -166,5 +176,34 @@ export const onRequest = async (context) => {
     },
   });
 
-  return rewriter.transform(response);
+  // The body is the homepage's too. Its heading block stays, because its colours
+  // are already inlined in the head, and so do the static nav and the footer,
+  // held below the first screen the way .content holds it in the app.
+  if (meta.heading) {
+    rewriter = rewriter
+      .on("#root > .home-heading", {
+        element(element) {
+          element.setAttribute("style", "min-height:75vh");
+        },
+      })
+      .on("#root > .home-heading h1", {
+        element(element) {
+          element.setInnerContent(meta.heading);
+        },
+      })
+      .on("#root > .home-heading p, #root > .home-guide-links, #root > .home-intro", {
+        element(element) {
+          element.remove();
+        },
+      });
+  } else {
+    rewriter = rewriter.on("#root > *", {
+      element(element) {
+        element.remove();
+      },
+    });
+  }
+
+  const page = rewriter.transform(response);
+  return meta.status ? new Response(page.body, { status: meta.status, headers: page.headers }) : page;
 };

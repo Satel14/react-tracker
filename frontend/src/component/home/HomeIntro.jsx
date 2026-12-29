@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { getLanguage, translate } from "react-switch-lang";
+import { translate } from "react-switch-lang";
+import { localisedPath } from "../../helpers/localisedPath";
 
 // The homepage's body. It is a component rather than copy injected into the
 // static shell because the build renders it into that shell (see
@@ -30,7 +31,7 @@ const HomeIntro = ({ t }) => (
       <p>{t("pages.main.about.rankPoints.p1")}</p>
       <p>{t("pages.main.about.rankPoints.p2")}</p>
       <p>
-        <Link to={`/${getLanguage() === "ua" ? "ua/" : ""}rank-points`}>
+        <Link to={localisedPath("/rank-points")}>
           {t("pages.main.about.rankPoints.link")}
         </Link>
       </p>
@@ -47,7 +48,7 @@ const HomeIntro = ({ t }) => (
 
     {/* Related guides remain reachable in both the static and live page. */}
     <nav className="home-intro__links" aria-label={t("pages.main.about.h1")}>
-      <Link to="/ranks">{t("pages.main.about.ranksLink")}</Link>
+      <Link to={localisedPath("/ranks")}>{t("pages.main.about.ranksLink")}</Link>
       <Link to="/leaderboards">{t("pages.main.about.leaderboardsLink")}</Link>
     </nav>
   </section>

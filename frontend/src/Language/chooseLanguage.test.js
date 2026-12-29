@@ -20,6 +20,14 @@ describe("which language a page opens in", () => {
     expect(chooseLanguage({ pathname: "/help", stored: "ua" })).toBe("ua");
   });
 
+  // Someone who arrived on /ua/ranks and never opened the language menu has
+  // nothing stored, and still expects the next page in the same language.
+  it("keeps the language on screen when nothing is stored", () => {
+    expect(chooseLanguage({ pathname: "/help", stored: null, current: "ua" })).toBe("ua");
+    expect(chooseLanguage({ pathname: "/help", stored: "en", current: "ua" })).toBe("en");
+    expect(chooseLanguage({ pathname: "/ranks", stored: null, current: "ua" })).toBe("en");
+  });
+
   it("ignores a stored value that is not a language we ship", () => {
     expect(chooseLanguage({ pathname: "/ranks", stored: "de" })).toBe("en");
   });

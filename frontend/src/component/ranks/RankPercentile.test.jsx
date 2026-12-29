@@ -1,9 +1,10 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { setTranslations, setDefaultLanguage, t } from "react-switch-lang";
+import { setTranslations, setDefaultLanguage, setLanguage, t } from "react-switch-lang";
 import RankPercentile from "./RankPercentile";
 import en from "../../Language/en.json";
+import ua from "../../Language/ua.json";
 
 const SEASON = "division.bro.official.pc-2018-42";
 
@@ -202,4 +203,12 @@ test("drops the badge once top-n%% stops being a phrase", async () => {
     // The sentence itself never goes away, at any level.
     expect(sentence(), `percentile ${at}`).toMatch(/\d+/);
   }
+});
+
+test("sends a Ukrainian reader to the Ukrainian pages", async () => {
+  setTranslations({ en, ua });
+  setLanguage("ua");
+  show();
+  const links = await screen.findAllByRole("link");
+  expect(links.map((link) => link.getAttribute("href"))).toEqual(["/ua/rank-points", "/ua/ranked-lobbies"]);
 });

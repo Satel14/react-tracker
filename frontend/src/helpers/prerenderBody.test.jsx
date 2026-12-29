@@ -351,9 +351,10 @@ describe("the rank points pages", () => {
     expect(page("/ua/rank-points")).toContain("Чи добре твоє RP");
   });
 
-  it("links the article and the leaderboards from both", () => {
+  it("links the article in its own language, and the leaderboards, from both", () => {
+    expect(page("/rank-points")).toContain('href="/ranks"');
+    expect(page("/ua/rank-points")).toContain('href="/ua/ranks"');
     for (const path of ["/rank-points", "/ua/rank-points"]) {
-      expect(page(path), path).toContain('href="/ranks"');
       expect(page(path), path).toContain('href="/leaderboards"');
     }
   });
@@ -380,11 +381,11 @@ describe("the ranked lobbies pages", () => {
     expect(page("/ua/ranked-lobbies")).toContain("Хто насправді сидить у твоєму рейтинговому лобі PUBG?");
   });
 
-  it("links the article and the rank points page from both", () => {
-    for (const path of ["/ranked-lobbies", "/ua/ranked-lobbies"]) {
-      expect(page(path), path).toContain('href="/ranks"');
-      expect(page(path), path).toContain('href="/rank-points"');
-    }
+  it("links the article and the rank points page from both, in the page's own language", () => {
+    expect(page("/ranked-lobbies")).toContain('href="/ranks"');
+    expect(page("/ranked-lobbies")).toContain('href="/rank-points"');
+    expect(page("/ua/ranked-lobbies")).toContain('href="/ua/ranks"');
+    expect(page("/ua/ranked-lobbies")).toContain('href="/ua/rank-points"');
   });
 
   // The point of the page: its table has to be IN the file a crawler reads,
@@ -542,3 +543,20 @@ const decode = (html) =>
     .replace(/&#x27;/g, "'")
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
+
+// These links are also in the static files, so a crawler walks them too.
+describe("a Ukrainian article links to its Ukrainian neighbours", () => {
+  const articles = ["/ranks", "/rank-points", "/ranked-lobbies", "/stats-by-rank"];
+  const linksIn = (html) => [...html.matchAll(/href="(\/[^"#]*)"/g)].map((match) => match[1]);
+
+  it.each(articles)("/ua%s", (path) => {
+    // The one link to the twin itself is the language link.
+    const english = linksIn(prerenderBody(`/ua${path}`)).filter((href) => articles.includes(href));
+    expect(english).toEqual([path]);
+  });
+
+  it.each(articles)("%s stays in English", (path) => {
+    const ukrainian = linksIn(prerenderBody(path)).filter((href) => href.startsWith("/ua/"));
+    expect(ukrainian).toEqual([`/ua${path}`]);
+  });
+});

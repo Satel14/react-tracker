@@ -5,13 +5,9 @@ import themes from "../component/config/themes";
 
 vi.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/" }),
+  useNavigationType: () => "POP",
   Routes: () => null,
   Route: () => null,
-}));
-
-vi.mock("framer-motion", () => ({
-  LazyMotion: ({ children }) => <>{children}</>,
-  domAnimation: {},
 }));
 
 vi.mock("../component/Navbar", () => ({ default: () => <nav /> }));

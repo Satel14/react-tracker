@@ -50,12 +50,12 @@ describe("the homepage's own words", () => {
   });
 
   it.each([
-    ["en", en, "/rank-points"],
-    ["ua", ua, "/ua/rank-points"],
-  ])("sends %s readers to the guides and their language's RP page", (language, dictionary, rpPath) => {
+    ["en", en, "/rank-points", "/ranks"],
+    ["ua", ua, "/ua/rank-points", "/ua/ranks"],
+  ])("sends %s readers to the guides in their language", (language, dictionary, rpPath, ranksPath) => {
     renderIntro(language);
     const copy = dictionary.pages.main.about;
-    expect(screen.getByRole("link", { name: copy.ranksLink })).toHaveAttribute("href", "/ranks");
+    expect(screen.getByRole("link", { name: copy.ranksLink })).toHaveAttribute("href", ranksPath);
     expect(screen.getByRole("link", { name: copy.leaderboardsLink })).toHaveAttribute(
       "href",
       "/leaderboards",

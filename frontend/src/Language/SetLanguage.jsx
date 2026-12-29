@@ -1,67 +1,73 @@
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Dropdown } from "antd";
 import { DownOutlined } from "@ant-design/icons";
-import {
-  setTranslations,
-  setDefaultLanguage,
-  setLanguage,
-  translate,
-} from 'react-switch-lang';
+import { getLanguage, translate } from "react-switch-lang";
 import { useLocation, useNavigate } from "react-router-dom";
-import en from "./en.json"
-import ua from "./ua.json"
-import { chooseLanguage, DEFAULT_LANGUAGE } from "./chooseLanguage";
+import { applyLanguage, languageAt, loadDictionary } from "./dictionary";
 import { translationFor } from "../helpers/routeMeta";
-import { readStoredItem, writeStoredItem } from "../helpers/browserStorage";
+import { writeStoredItem } from "../helpers/browserStorage";
 
-setTranslations({ en, ua });
-setDefaultLanguage(DEFAULT_LANGUAGE);
-
-const SetLanguage = () => {
-  const [currentLang, setCurrentLang] = useState(DEFAULT_LANGUAGE);
+const SetLanguage = ({ t }) => {
+  const currentLang = getLanguage();
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef(null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  // Runs on every navigation, not once: walking from /ranks to /ua/ranks has to
-  // change the language the same way arriving on it does.
-  useEffect(() => {
-    const chosen = chooseLanguage({ pathname, stored: readStoredItem("lang") });
-    setLanguage(chosen);
-    setCurrentLang(chosen);
-  }, [pathname]);
-
-  const handleSetLanguage = (key) => () => {
-    setLanguage(key);
+  const handleSetLanguage = (key) => (info) => {
     writeStoredItem("lang", key);
-    setCurrentLang(key);
     // On a page that exists in both languages the URL carries the language, so
     // switching in place would leave the address and the text disagreeing --
     // and the address is what gets shared.
     const target = translationFor(pathname, key);
     if (target) navigate(target);
+    // Asked again when the words are here: another page may be open by then.
+    else loadDictionary(key).then(() => applyLanguage(languageAt(window.location.pathname)));
+    // Without this the Enter that chose the language also presses the button.
+    info?.domEvent?.preventDefault();
+    buttonRef.current?.focus();
   };
 
   const items = [
     {
-      key: "eng",
+      key: "en",
       label: "EN",
-      className: currentLang === "en" ? "dropdown-lang-active" : "",
+      "aria-current": currentLang === "en",
       onClick: handleSetLanguage("en"),
     },
     {
       key: "ua",
       label: "UA",
-      className: currentLang === "ua" ? "dropdown-lang-active" : "",
+      "aria-current": currentLang === "ua",
       onClick: handleSetLanguage("ua"),
     },
   ];
 
   return (
-    <Dropdown menu={{ items }} className="dropdown-lang">
-      <span>
-        {currentLang.toUpperCase()} <DownOutlined />
-      </span>
+    <Dropdown
+      menu={{ items, selectedKeys: [currentLang] }}
+      className="dropdown-lang"
+      trigger={["click"]}
+      autoFocus
+      onOpenChange={(next) => {
+        setOpen(next);
+        // The words are usually here by the time a language is picked.
+        if (next) loadDictionary("ua");
+      }}
+    >
+      <button
+        type="button"
+        ref={buttonRef}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${t("menu.language")}: ${currentLang.toUpperCase()}`}
+      >
+        <span>
+          {currentLang.toUpperCase()}
+          <DownOutlined />
+        </span>
+      </button>
     </Dropdown>
   );
 };
@@ -71,4 +77,3 @@ SetLanguage.propTypes = {
 };
 
 export default translate(SetLanguage);
-

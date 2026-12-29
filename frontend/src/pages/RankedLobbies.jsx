@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getRankDistribution } from "../api/census";
 import { CENSUS_SNAPSHOT, lobbyMixRows } from "../helpers/censusSnapshot";
+import { localisedPath } from "../helpers/localisedPath";
 import LobbyMixTable from "../component/lobbies/LobbyMixTable";
 
 // Section key -> how many paragraphs it has. Spelled out rather than derived, so
@@ -39,7 +40,6 @@ const OtherLanguage = () => {
 // arrives while the free API instance is still cold-starting.
 const RankedLobbies = ({ t, load = getRankDistribution, days = 7, snapshot = CENSUS_SNAPSHOT }) => {
   const { pathname } = useLocation();
-  const statsByRankHref = pathname === "/ua/ranked-lobbies" ? "/ua/stats-by-rank" : "/stats-by-rank";
   const [data, setData] = useState(snapshot ?? null);
 
   useEffect(() => {
@@ -100,13 +100,13 @@ const RankedLobbies = ({ t, load = getRankDistribution, days = 7, snapshot = CEN
       ))}
 
       <p className="ranked-lobbies__outro">
-        <Link to="/ranks">{t("pages.rankedLobbies.seeRanks")}</Link>
+        <Link to={localisedPath("/ranks", pathname)}>{t("pages.rankedLobbies.seeRanks")}</Link>
       </p>
       <p className="ranked-lobbies__outro">
-        <Link to="/rank-points">{t("pages.rankedLobbies.seeRankPoints")}</Link>
+        <Link to={localisedPath("/rank-points", pathname)}>{t("pages.rankedLobbies.seeRankPoints")}</Link>
       </p>
       <p className="ranked-lobbies__outro">
-        <Link to={statsByRankHref}>{t("pages.rankedLobbies.seeStatsByRank")}</Link>
+        <Link to={localisedPath("/stats-by-rank", pathname)}>{t("pages.rankedLobbies.seeStatsByRank")}</Link>
       </p>
     </div>
   );

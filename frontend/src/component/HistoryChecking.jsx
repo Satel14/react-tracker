@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { m } from "framer-motion";
 import { Link } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getRecentSearches } from "../api/player";
@@ -210,41 +209,21 @@ const HistoryChecking = ({ t }) => {
   return (
     <>
       <div>
-        <m.div
-          className="titlehistory"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-        >
+        <div className="titlehistory fade-in" style={{ animationDelay: "0.3s" }}>
           {t("other.words.yourHistory")}
-        </m.div>
-        <m.div
-          className="historycheck"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-        >
+        </div>
+        <div className="historycheck fade-in" style={{ animationDelay: "0.3s" }}>
           <HistoryBlocks items={historyList} t={t} />
-        </m.div>
+        </div>
       </div>
 
       <div>
-        <m.div
-          className="titlehistory"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.35 }}
-        >
+        <div className="titlehistory fade-in" style={{ animationDelay: "0.35s" }}>
           {t("other.words.recentSearched")}
-        </m.div>
-        <m.div
-          className="historycheck"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.35 }}
-        >
+        </div>
+        <div className="historycheck fade-in" style={{ animationDelay: "0.35s" }}>
           <HistoryBlocks items={recentList} t={t} loading={recentLoading} />
-        </m.div>
+        </div>
       </div>
     </>
   );
