@@ -186,3 +186,39 @@ test("clicking a menu item's icon still navigates", () => {
 
   expect(seen.size).toBe(before + 1);
 });
+
+// /ranks is the English page, so a Ukrainian reader sent there watched the
+// whole site turn English.
+describe("the menu of a Ukrainian reader", () => {
+  const speakUkrainian = () => {
+    setTranslations({ en, ua });
+    setDefaultLanguage("en");
+    setLanguage("ua");
+  };
+
+  test.each([["desktop", 1024], ["phone", 400]])("leads to the Ukrainian guide (%s)", (_layout, width) => {
+    speakUkrainian();
+    const restore = setViewport(width);
+    try {
+      const { container } = render(<MemoryRouter><Navbar /></MemoryRouter>);
+      expect(hrefsIn(container)).toContain("/ua/ranks");
+      expect(hrefsIn(container)).not.toContain("/ranks");
+    } finally {
+      restore();
+    }
+  });
+
+  test("its icon leads there too", () => {
+    speakUkrainian();
+    const Path = () => <output>{useLocation().pathname}</output>;
+    const { container } = render(<MemoryRouter><Navbar /><Path /></MemoryRouter>);
+    fireEvent.click(container.querySelector(".right-menu .anticon-crown"));
+    expect(screen.getByText("/ua/ranks")).toBeInTheDocument();
+  });
+
+  test("marks the guide as the open page", () => {
+    speakUkrainian();
+    const { container } = render(<MemoryRouter initialEntries={["/ua/ranks"]}><Navbar /></MemoryRouter>);
+    expect(container.querySelector(".ant-menu-item-selected")).toHaveTextContent(ua.menu.ranks);
+  });
+});

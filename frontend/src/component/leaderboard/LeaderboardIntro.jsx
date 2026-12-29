@@ -4,6 +4,7 @@ import { translate } from "react-switch-lang";
 // Extension spelled out: the build renders this file into leaderboards.html
 // through prerenderBody, where extensionless relative specifiers do not resolve.
 import LeaderboardReserve from "./LeaderboardReserve.jsx";
+import { localisedPath } from "../../helpers/localisedPath.js";
 
 // The two halves of /leaderboards that are words rather than data.
 //
@@ -37,7 +38,7 @@ export const LeaderboardHeading = translate(({ t }) => (
     <h1>{t("pages.leaderboards.title")}</h1>
     <p>{t("pages.leaderboards.subtitle")}</p>
     <p className="leaderboard-page__explainer">
-      <Link to="/ranks">{t("pages.leaderboards.ranksLink")}</Link>
+      <Link to={localisedPath("/ranks")}>{t("pages.leaderboards.ranksLink")}</Link>
     </p>
   </div>
 ));
@@ -61,7 +62,7 @@ export const LeaderboardIntro = translate(({ t }) => (
     {/* The one page that answers the question this one cannot, and the only
         internal link out of here that a crawler with no JavaScript can find. */}
     <p className="leaderboard-intro__link">
-      <Link to="/ranks">{t("pages.leaderboards.about.distributionLink")}</Link>
+      <Link to={localisedPath("/ranks")}>{t("pages.leaderboards.about.distributionLink")}</Link>
     </p>
   </section>
 ));

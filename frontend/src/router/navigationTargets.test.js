@@ -32,7 +32,7 @@ const REVIEWED = [
   {
     file: "component/Navbar.jsx",
     target: "path",
-    why: 'Destructured from navItems/rightNavItems, module-scope arrays of hard-coded literal paths ("/", "/favorites", "/help", "/leaderboards", "/ranks"). Nothing user-supplied reaches them.',
+    why: 'Destructured from navItems/rightNavItems, module-scope arrays of hard-coded literal paths ("/", "/favorites", "/help", "/leaderboards", "/ranks"), each passed through localisedPath, which returns a path from the ROUTE_META table or the literal itself. Nothing user-supplied reaches them.',
   },
   {
     file: "Language/SetLanguage.jsx",
@@ -73,36 +73,6 @@ const REVIEWED = [
     file: "pages/MatchReplayPage.jsx",
     target: "backTo",
     why: 'Ternary over `/player/${platform}/${encodeURIComponent(...)}` and "/", so both branches are literal-rooted.',
-  },
-  {
-    file: "pages/Ranks.jsx",
-    target: "statsByRankHref",
-    why: 'Ternary over "/ua/stats-by-rank" and "/stats-by-rank" keyed on pathname === "/ua/ranks", both literal-rooted; nothing user-supplied reaches it.',
-  },
-  {
-    file: "pages/RankPoints.jsx",
-    target: "statsByRankHref",
-    why: 'Ternary over "/ua/stats-by-rank" and "/stats-by-rank" keyed on pathname === "/ua/rank-points", both literal-rooted; nothing user-supplied reaches it.',
-  },
-  {
-    file: "pages/RankedLobbies.jsx",
-    target: "statsByRankHref",
-    why: 'Ternary over "/ua/stats-by-rank" and "/stats-by-rank" keyed on pathname === "/ua/ranked-lobbies", both literal-rooted; nothing user-supplied reaches it.',
-  },
-  {
-    file: "pages/StatsByRank.jsx",
-    target: "ranksHref",
-    why: 'Ternary over "/ua/ranks" and "/ranks" keyed on pathname === "/ua/stats-by-rank", both literal-rooted; nothing user-supplied reaches it.',
-  },
-  {
-    file: "pages/StatsByRank.jsx",
-    target: "rankedLobbiesHref",
-    why: 'Ternary over "/ua/ranked-lobbies" and "/ranked-lobbies" keyed on pathname === "/ua/stats-by-rank", both literal-rooted; nothing user-supplied reaches it.',
-  },
-  {
-    file: "pages/StatsByRank.jsx",
-    target: "rankPointsHref",
-    why: 'Ternary over "/ua/rank-points" and "/rank-points" keyed on pathname === "/ua/stats-by-rank", both literal-rooted; nothing user-supplied reaches it.',
   },
 ];
 
@@ -170,6 +140,9 @@ const targetsIn = (source) => {
 // Rooted in a literal "/" written here in the source -- the one shape the
 // backslash bypass cannot reach, whatever gets interpolated further along.
 const isLiteralRooted = (target) => /^["'`]\//.test(target);
+// The same path or its twin in the other language, both written in the route
+// table: localisedPath.test.js holds the helper to that.
+const isLocalisedLiteral = (target) => /^localisedPath\("\/[^"]*"(, pathname)?\)$/.test(target);
 // navigate(-1) walks the history stack and takes no URL at all.
 const isHistoryStep = (target) => /^-?\d+$/.test(target);
 const isBareIdentifier = (target) => /^[A-Za-z_$][\w$]*$/.test(target);
@@ -187,6 +160,7 @@ describe("navigation targets", () => {
     const unrooted = scanned.filter(
       ({ file, target }) =>
         !isLiteralRooted(target) &&
+        !isLocalisedLiteral(target) &&
         !isHistoryStep(target) &&
         !REVIEWED.some((r) => r.file === file && r.target === target)
     );

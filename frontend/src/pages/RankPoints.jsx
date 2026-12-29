@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getRankDistribution } from "../api/census";
 import { CENSUS_SNAPSHOT, rpTable } from "../helpers/censusSnapshot";
+import { localisedPath } from "../helpers/localisedPath";
 import RankPointsTable from "../component/rankPoints/RankPointsTable";
 import RankPointsLookup from "../component/rankPoints/RankPointsLookup";
 
@@ -40,7 +41,6 @@ const OtherLanguage = () => {
 // arrives while the free API instance is still cold-starting.
 const RankPoints = ({ t, load = getRankDistribution, days = 7, snapshot = CENSUS_SNAPSHOT }) => {
   const { pathname } = useLocation();
-  const statsByRankHref = pathname === "/ua/rank-points" ? "/ua/stats-by-rank" : "/stats-by-rank";
   const [data, setData] = useState(snapshot ?? null);
 
   useEffect(() => {
@@ -102,10 +102,10 @@ const RankPoints = ({ t, load = getRankDistribution, days = 7, snapshot = CENSUS
       ))}
 
       <p className="rank-points__outro">
-        <Link to="/ranks">{t("pages.rankPoints.seeRanks")}</Link>
+        <Link to={localisedPath("/ranks", pathname)}>{t("pages.rankPoints.seeRanks")}</Link>
       </p>
       <p className="rank-points__outro">
-        <Link to={statsByRankHref}>{t("pages.rankPoints.seeStatsByRank")}</Link>
+        <Link to={localisedPath("/stats-by-rank", pathname)}>{t("pages.rankPoints.seeStatsByRank")}</Link>
       </p>
       <p className="rank-points__outro">
         <Link to="/leaderboards">{t("pages.rankPoints.seeLeaderboards")}</Link>

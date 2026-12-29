@@ -13,6 +13,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getLanguage } from "react-switch-lang";
 import { getRankDistribution } from "../../api/census";
+import { localisedPath } from "../../helpers/localisedPath";
 import { rpPercentile } from "../../helpers/rankPercentile";
 import { normalizePlatform } from "../../helpers/playerIdentity";
 
@@ -80,7 +81,7 @@ const RankPercentile = ({ t, rankPoint, seasonId, platform, load = getRankDistri
             /rank-points is the page that answers it at length. It used to point
             at /ranks#distribution, which answers the neighbouring question about
             tier shares. */}
-        <Link to="/rank-points" title={detail}>
+        <Link to={localisedPath("/rank-points")} title={detail}>
           {t("pages.player.percentile.line", { n: below })}
           {/* The same measurement from the other end, for readers who already
               think in "top n%". Second, and quieter: it is the framing that
@@ -98,7 +99,7 @@ const RankPercentile = ({ t, rankPoint, seasonId, platform, load = getRankDistri
           noindex, so this is also how the ranked-lobbies page picks up
           equity from every profile that renders it. */}
       <p className="player-rank-percentile__lobby">
-        <Link to="/ranked-lobbies">{t("pages.player.percentile.lobbyLink")}</Link>
+        <Link to={localisedPath("/ranked-lobbies")}>{t("pages.player.percentile.lobbyLink")}</Link>
       </p>
     </>
   );

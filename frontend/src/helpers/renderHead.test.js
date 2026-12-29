@@ -164,7 +164,9 @@ describe("crawlable navigation", () => {
 
   it.each(ROUTE_META.map((r) => r.path))("puts the nav into %s", (path) => {
     const html = renderHead(shell, ROUTE_META.find((r) => r.path === path));
-    expect(navOf(html)).toEqual(["/", "/leaderboards", "/ranks", "/help"]);
+    // A Ukrainian article links to the Ukrainian guide, not to its English twin.
+    const ranks = path.startsWith("/ua/") ? "/ua/ranks" : "/ranks";
+    expect(navOf(html)).toEqual(["/", "/leaderboards", ranks, "/help"]);
   });
 
   // A nav is site furniture rather than content, so it goes into every shell,

@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
 import { translate } from "react-switch-lang";
+import { localisedPath } from "../helpers/localisedPath";
 import { RANK_LADDER, SURVIVOR_SLOTS, DIVISION_PIPS } from "../helpers/rankLadder";
 import TierDistribution from "../component/ranks/TierDistribution";
 
@@ -145,7 +146,6 @@ const OtherLanguage = () => {
 
 const Ranks = ({ t }) => {
   const { pathname } = useLocation();
-  const statsByRankHref = pathname === "/ua/ranks" ? "/ua/stats-by-rank" : "/stats-by-rank";
 
   return (
     <div className="content ranks-page">
@@ -190,12 +190,12 @@ const Ranks = ({ t }) => {
                   being linked carries the same caveats. */}
               {section.distribution && (
                 <p className="ranks-page__outro">
-                  <Link to="/rank-points">{t("pages.ranks.distribution.seeRankPoints")}</Link>
+                  <Link to={localisedPath("/rank-points", pathname)}>{t("pages.ranks.distribution.seeRankPoints")}</Link>
                 </p>
               )}
               {section.distribution && (
                 <p className="ranks-page__outro">
-                  <Link to="/ranked-lobbies">{t("pages.ranks.distribution.seeRankedLobbies")}</Link>
+                  <Link to={localisedPath("/ranked-lobbies", pathname)}>{t("pages.ranks.distribution.seeRankedLobbies")}</Link>
                 </p>
               )}
               {/* After the prose, not before it: p4 is the sentence that hands
@@ -205,7 +205,7 @@ const Ranks = ({ t }) => {
           ))}
 
           <p className="ranks-page__outro">
-            <Link to={statsByRankHref}>{t("pages.ranks.seeStatsByRank")}</Link>
+            <Link to={localisedPath("/stats-by-rank", pathname)}>{t("pages.ranks.seeStatsByRank")}</Link>
           </p>
           <p className="ranks-page__outro">
             <Link to="/leaderboards">{t("pages.ranks.seeLeaderboards")}</Link>

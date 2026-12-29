@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { translate, getLanguage } from "react-switch-lang";
 import { getRankDistribution } from "../api/census";
 import { CENSUS_SNAPSHOT, benchmarkRows, gatedBenchmarkRows } from "../helpers/censusSnapshot";
+import { localisedPath } from "../helpers/localisedPath";
 import BenchmarkTable from "../component/benchmarks/BenchmarkTable";
 import DamageLookup from "../component/benchmarks/DamageLookup";
 
@@ -83,15 +84,7 @@ const OtherLanguage = () => {
 // that: a build-time render, which is all a crawler ever sees, and a visitor
 // who arrives while the free API instance is still cold-starting.
 const StatsByRank = ({ t, load = getRankDistribution, days = 7, snapshot = CENSUS_SNAPSHOT }) => {
-  // The same signal OtherLanguage uses to pick its own target, reused here
-  // rather than a second mechanism: the outro links shipped English-only
-  // (commit 804244a) and sent a reader on the Ukrainian twin back to the
-  // English /ranks and /ranked-lobbies regardless of which one they were on.
   const { pathname } = useLocation();
-  const isUkrainian = pathname === "/ua/stats-by-rank";
-  const ranksHref = isUkrainian ? "/ua/ranks" : "/ranks";
-  const rankedLobbiesHref = isUkrainian ? "/ua/ranked-lobbies" : "/ranked-lobbies";
-  const rankPointsHref = isUkrainian ? "/ua/rank-points" : "/rank-points";
   const [data, setData] = useState(snapshot ?? null);
 
   useEffect(() => {
@@ -198,13 +191,13 @@ const StatsByRank = ({ t, load = getRankDistribution, days = 7, snapshot = CENSU
       ))}
 
       <p className="stats-by-rank__outro">
-        <Link to={ranksHref}>{t("pages.statsByRank.seeRanks")}</Link>
+        <Link to={localisedPath("/ranks", pathname)}>{t("pages.statsByRank.seeRanks")}</Link>
       </p>
       <p className="stats-by-rank__outro">
-        <Link to={rankedLobbiesHref}>{t("pages.statsByRank.seeRankedLobbies")}</Link>
+        <Link to={localisedPath("/ranked-lobbies", pathname)}>{t("pages.statsByRank.seeRankedLobbies")}</Link>
       </p>
       <p className="stats-by-rank__outro">
-        <Link to={rankPointsHref}>{t("pages.statsByRank.seeRankPoints")}</Link>
+        <Link to={localisedPath("/rank-points", pathname)}>{t("pages.statsByRank.seeRankPoints")}</Link>
       </p>
     </div>
   );

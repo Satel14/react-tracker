@@ -15,6 +15,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import SetLanguage from "../Language/SetLanguage";
 import SetTheme from './SetTheme';
 import { FAVORITES_UPDATED_EVENT, getFavoritesCount } from "../cookie/store";
+import { localisedPath } from "../helpers/localisedPath";
+import { routeMetaFor } from "../helpers/routeMeta";
 
 // One descriptor per destination. The desktop menus, the phone drawer and the
 // selected-key effect all read from these, so a path cannot drift between the
@@ -31,6 +33,8 @@ const rightNavItems = [
 ];
 
 const allNavItems = [...navItems, ...rightNavItems];
+
+const localised = (item) => ({ ...item, path: localisedPath(item.path) });
 
 const MOBILE_BREAKPOINT = 960;
 
@@ -52,7 +56,9 @@ const Navbar = ({ t }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const match = allNavItems.find((item) => item.path === location.pathname);
+    // The Ukrainian guide is the same menu entry as the English one.
+    const page = routeMetaFor(location.pathname)?.translationOf || location.pathname;
+    const match = allNavItems.find((item) => item.path === page);
     setCurrent(match ? match.key : "");
     setMobileOpen(false);
   }, [location]);
@@ -137,8 +143,8 @@ const Navbar = ({ t }) => {
     },
   });
 
-  const items = navItems.map(toMenuItem);
-  const rightItems = rightNavItems.map(toMenuItem);
+  const items = navItems.map(localised).map(toMenuItem);
+  const rightItems = rightNavItems.map(localised).map(toMenuItem);
 
   return (
     <div className="navbar">
@@ -210,7 +216,7 @@ const Navbar = ({ t }) => {
           >
             <div className="navbar__mobile-drawer">
               <div className="navbar__mobile-items">
-                {allNavItems.map(({ key, path, icon }) => (
+                {allNavItems.map(localised).map(({ key, path, icon }) => (
                   <Link
                     key={key}
                     to={path}

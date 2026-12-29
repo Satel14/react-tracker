@@ -134,6 +134,7 @@ export const ROUTE_META = [
   // is uk because that is the ISO code, and hreflang accepts no other spelling.
   {
     path: "/ua/ranks",
+    nav: "Як влаштовані ранги PUBG",
     file: "ua/ranks.html",
     lang: "uk",
     translations: "ua",
