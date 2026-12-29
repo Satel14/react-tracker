@@ -62,6 +62,8 @@ export const contentPolicy = ({ pages, apiUrl }) => {
       "https://*.google-analytics.com",
       "https://*.analytics.google.com",
       "https://analytics.google.com",
+      // Where Google's script turns when google-analytics.com does not answer.
+      "https://www.google.com/g/collect",
       "https://www.googletagmanager.com",
       "https://cloudflareinsights.com",
     ]),
