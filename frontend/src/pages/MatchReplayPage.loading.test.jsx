@@ -194,10 +194,21 @@ describe("when an answer does not come", () => {
     expect(getMatchReplay).toHaveBeenCalledTimes(2);
   });
 
-  it("offers no Retry for a match PUBG has deleted", async () => {
-    getMatchReplay.mockResolvedValue({ status: 200, message: "Match not found", code: "not_found" });
+  it("shows the placeholder instead of the old failure while it asks again", async () => {
+    getMatchReplay.mockRejectedValueOnce(new Error("Failed to fetch")).mockReturnValue(new Promise(() => {}));
     show(at("replay"));
-    await screen.findByText("pages.match.failure.not_found");
+    fireEvent.click(await screen.findByRole("button", { name: "pages.playerError.retry" }));
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["a match PUBG has deleted", "Match not found", "not_found"],
+    ["a map that has no replay", "No replay for this mode", "no_replay"],
+  ])("offers no Retry for %s", async (_name, message, kind) => {
+    getMatchReplay.mockResolvedValue({ status: 200, message, code: "not_found" });
+    show(at("replay"));
+    await screen.findByText(`pages.match.failure.${kind}`);
     expect(screen.queryByRole("button", { name: "pages.playerError.retry" })).toBeNull();
   });
 
