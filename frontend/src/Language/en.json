@@ -112,6 +112,13 @@
         "matches": "PUBG did not answer, so the recent matches did not load. Press Update in a couple of minutes.",
         "someMatches": "Not all recent matches are here: PUBG did not answer about {count} of them."
       },
+      "scope": {
+        "lifetime": "Normal matches, all seasons. Ranked matches are counted separately.",
+        "normalOnly": "Normal matches only",
+        "normalCount": "Normal matches only: {count}",
+        "normalHint": "PUBG does not count these for ranked matches.",
+        "normalShort": "normal matches"
+      },
       "seasonRewardLevel": "Season Reward Level",
       "stats": {
         "matchesPlayed": "Matches",

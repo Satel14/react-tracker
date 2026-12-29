@@ -27,9 +27,10 @@ const StatCard = ({ overviewTiles, advancedTiles }) => (
 );
 
 // Wears the page's own classes so the hero card, the grids and the tiles come
-// out the size they will be once the data lands. The tile counts come from the
-// page for the same reason: they set the placeholder's height.
-const PlayerPageSkeleton = ({ label, overviewTiles = 8, advancedTiles = 15, statCards = 1 }) => (
+// out the size they will be once the data lands. The tile counts and the line
+// above the quick stats come from the page for the same reason: they set the
+// placeholder's height.
+const PlayerPageSkeleton = ({ label, overviewTiles = 8, advancedTiles = 15, statCards = 1, quickScope = null }) => (
   <SkeletonFrame className="playerpage playerpage--compact" label={label}>
     <div className="playerpage-buttons">
       {Array.from({ length: 4 }, (_, index) => <Tile key={index} variant="button" />)}
@@ -61,13 +62,16 @@ const PlayerPageSkeleton = ({ label, overviewTiles = 8, advancedTiles = 15, stat
           </div>
         </div>
 
-        <div className="player-quick-grid">
-          {Array.from({ length: 5 }, (_, index) => (
-            <div className="player-quick-stat" key={index}>
-              <Tile variant="label" />
-              <Tile variant="heading" />
-            </div>
-          ))}
+        <div className="player-quick">
+          {quickScope ? <p className="player-quick__scope">{quickScope}</p> : null}
+          <div className="player-quick-grid">
+            {Array.from({ length: 5 }, (_, index) => (
+              <div className="player-quick-stat" key={index}>
+                <Tile variant="label" />
+                <Tile variant="heading" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>

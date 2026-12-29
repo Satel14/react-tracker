@@ -83,7 +83,7 @@ const ProgressBars = ({ items, t }) => (
     {items.map((item) => (
       <div className="player-chart-bar" key={item.key}>
         <div className="player-chart-bar__head">
-          <span>{t(item.labelKey)}</span>
+          <span>{t(item.labelKey)}{item.normalOnly ? ` (${t("pages.player.scope.normalShort")})` : ""}</span>
           <strong>{item.displayValue}</strong>
         </div>
         <div className="player-chart-bar__track">
@@ -93,6 +93,21 @@ const ProgressBars = ({ items, t }) => (
     ))}
   </div>
 );
+
+const StatTiles = ({ items, stats, dense = false, t }) => (
+  <div className={`player-stat-grid${dense ? " player-stat-grid--dense" : ""}`}>
+    {items.map((item) => (
+      <div key={item.key} className="player-stat-tile">
+        <span className="player-stat-tile__label">{t(item.labelKey)}</span>
+        <span className="player-stat-tile__value">{getDisplay(stats, item.key, item.fallback)}</span>
+      </div>
+    ))}
+  </div>
+);
+
+// The season adds normal and ranked matches up, but for some numbers PUBG
+// reports nothing about ranked, and those cover the normal ones alone.
+const isNormalOnly = (stats, key) => stats?.[key]?.scope === "normal";
 
 const OVERVIEW_ITEMS = [
   { key: "matchesPlayed", labelKey: "pages.player.stats.matchesPlayed", fallback: "0" },
@@ -705,6 +720,7 @@ const PlayerPage = ({ t }) => {
         label={t("pages.player.loading")}
         overviewTiles={OVERVIEW_ITEMS.length}
         advancedTiles={ADVANCED_ITEMS.length}
+        quickScope={t("pages.player.scope.lifetime")}
       />
     );
   }
@@ -875,25 +891,9 @@ const PlayerPage = ({ t }) => {
         {subtitle ? <span>{subtitle}</span> : null}
       </div>
 
-      <div className="player-stat-grid">
-        {OVERVIEW_ITEMS.map((item) => (
-          <div key={item.key} className="player-stat-tile">
-            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-            <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
-          </div>
-        ))}
-      </div>
-
+      <StatTiles items={OVERVIEW_ITEMS} stats={sourceStats} t={t} />
       <div className="player-card__divider" />
-
-      <div className="player-stat-grid player-stat-grid--dense">
-        {ADVANCED_ITEMS.map((item) => (
-          <div key={item.key} className="player-stat-tile">
-            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-            <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
-          </div>
-        ))}
-      </div>
+      <StatTiles items={ADVANCED_ITEMS} stats={sourceStats} dense t={t} />
     </section>
   );
 
@@ -923,6 +923,8 @@ const PlayerPage = ({ t }) => {
     const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank, t);
     // Tier, RP and this average all come from the one mode the badge headlines,
     // so the hint names that mode instead of claiming every ranked match.
+    const sharedItems = (items) => items.filter((item) => !isNormalOnly(seasonStats, item.key));
+    const normalOnlyItems = [...OVERVIEW_ITEMS, ...ADVANCED_ITEMS].filter((item) => isNormalOnly(seasonStats, item.key));
     const rankedAvgPlacementHint = rankedInfo?.mode
       ? t("pages.player.rank.avgPlaceModeHint", { mode: translateModeLabel(rankedInfo.mode, t) })
       : t("pages.player.rank.avgPlaceHint");
@@ -987,31 +989,25 @@ const PlayerPage = ({ t }) => {
         {seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
 
         <div className="player-card__divider" />
-
-        <div className="player-stat-grid">
-          {OVERVIEW_ITEMS.map((item) => (
-            <div key={item.key} className="player-stat-tile">
-              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-              <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
-            </div>
-          ))}
-        </div>
-
+        <StatTiles items={sharedItems(OVERVIEW_ITEMS)} stats={seasonStats} t={t} />
         <div className="player-card__divider" />
+        <StatTiles items={sharedItems(ADVANCED_ITEMS)} stats={seasonStats} dense t={t} />
 
-        <div className="player-stat-grid player-stat-grid--dense">
-          {ADVANCED_ITEMS.map((item) => (
-            <div key={item.key} className="player-stat-tile">
-              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-              <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
+        {normalOnlyItems.length ? (
+          <>
+            <div className="player-card__divider" />
+            <div className="player-stat-group">
+              <h4>{t("pages.player.scope.normalCount", { count: unrankedMatches })}</h4>
+              <span>{t("pages.player.scope.normalHint")}</span>
             </div>
-          ))}
-        </div>
+            <StatTiles items={normalOnlyItems} stats={seasonStats} dense t={t} />
+          </>
+        ) : null}
       </section>
     );
   };
 
-  const renderModeSection = (title, modes) => {
+  const renderModeSection = (title, modes, subtitle = null) => {
     const availableModeKeys = MODE_ORDER.filter((modeKey) => {
       const modeStats = modes?.[modeKey]?.stats;
       return modeStats && Number(modeStats.matchesPlayed?.value || 0) > 0;
@@ -1023,6 +1019,7 @@ const PlayerPage = ({ t }) => {
       <section className="player-card">
         <div className="player-card__head">
           <h3>{title}</h3>
+          {subtitle ? <span>{subtitle}</span> : null}
         </div>
         <div className="player-mode-grid">
           {availableModeKeys.map((modeKey) => {
@@ -1225,6 +1222,7 @@ const PlayerPage = ({ t }) => {
         labelKey: "pages.player.charts.headshotRate",
         value: getStatValue(chartStats, "headshotRate"),
         displayValue: getDisplay(chartStats, "headshotRate", "0%"),
+        normalOnly: isNormalOnly(chartStats, "headshotRate"),
         max: 60,
       },
     ];
@@ -1516,7 +1514,11 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const modeLifetimeSection = renderModeSection(t("pages.player.cards.byModePeriod", { period: t("pages.player.seasons.lifetime") }), lifetimeModes);
+  const modeLifetimeSection = renderModeSection(
+    t("pages.player.cards.byModePeriod", { period: t("pages.player.seasons.lifetime") }),
+    lifetimeModes,
+    t("pages.player.scope.normalOnly")
+  );
   const modeSeasonSection = season ? renderModeSection(t("pages.player.cards.byModePeriod", { period: seasonLabel }), seasonModes) : null;
   const reportSummary = reportsData?.summary || {};
   const reportItems = Array.isArray(reportsData?.encounters) ? reportsData.encounters : [];
@@ -1645,7 +1647,7 @@ const PlayerPage = ({ t }) => {
             platform={data?.platformInfo?.platformSlug || platform}
             onOpenSeason={(id) => fetchData(id)}
           />
-          {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats)}
+          {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats, t("pages.player.scope.normalOnly"))}
         </>
       ),
     },
@@ -1842,13 +1844,16 @@ const PlayerPage = ({ t }) => {
             </div>
           </div>
 
-          <div className="player-quick-grid">
-            {quickStats.map((item) => (
-              <div key={item.key} className="player-quick-stat">
-                <span className="player-quick-stat__label">{t(item.labelKey)}</span>
-                <span className="player-quick-stat__value">{item.value}</span>
-              </div>
-            ))}
+          <div className="player-quick">
+            <p className="player-quick__scope">{t("pages.player.scope.lifetime")}</p>
+            <div className="player-quick-grid">
+              {quickStats.map((item) => (
+                <div key={item.key} className="player-quick-stat">
+                  <span className="player-quick-stat__label">{t(item.labelKey)}</span>
+                  <span className="player-quick-stat__value">{item.value}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
