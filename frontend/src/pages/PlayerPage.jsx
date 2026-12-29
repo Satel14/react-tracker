@@ -1223,7 +1223,7 @@ const PlayerPage = ({ t }) => {
                       {t("pages.squad.overlap", {
                         shared: overlapByAccount.get(mate.accountId).sharedMatches,
                         total: overlapByAccount.get(mate.accountId).theirMatches,
-                        percent: overlapByAccount.get(mate.accountId).sharePct,
+                        percent: overlapByAccount.get(mate.accountId).sharePct.toLocaleString(getCurrentLocale()),
                       })}
                     </small>
                   ) : null}
