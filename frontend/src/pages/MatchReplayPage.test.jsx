@@ -131,10 +131,10 @@ test("clicking a roster row toggles its selection", async () => {
   expect(row.className).toMatch(/is-selected/);
 });
 
-test("shows a back-to-profile link pointing at the player page", () => {
+test("leads back to the match list the match was opened from", () => {
   renderAt("/match/steam/m1/replay?playerName=Me&accountId=account.me");
   const back = screen.getByRole("link", { name: "pages.replay.back" });
-  expect(back).toHaveAttribute("href", "/player/steam/Me");
+  expect(back).toHaveAttribute("href", "/player/steam/Me?tab=matches");
 });
 
 test("switching to the Scoreboard tab loads and renders it", async () => {

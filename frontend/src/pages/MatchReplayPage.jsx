@@ -68,7 +68,7 @@ const MatchReplayPage = ({ t }) => {
   const playerName = search.get("playerName");
   const backTo =
     playerName || accountId
-      ? `/player/${platform}/${encodeURIComponent(playerName || accountId)}`
+      ? `/player/${platform}/${encodeURIComponent(playerName || accountId)}?tab=matches`
       : "/";
   const [focusedAccountId, setFocusedAccountId] = useState(null);
   const urlTab = search.get("tab");
