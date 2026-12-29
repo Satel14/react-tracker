@@ -1,9 +1,25 @@
-import React, { useState } from "react";
+import React, { lazy, Suspense, useState } from "react";
 import { Select } from "antd";
 import { translate } from "react-switch-lang";
-import AggregateHeatmap from "../component/charts/AggregateHeatmap";
 import EmptyState from "../component/EmptyState";
+import { SkeletonTile } from "../component/Skeleton";
 import { MAP_META } from "../helpers/mapMeta";
+
+// Most visitors of a profile never open this tab.
+const AggregateHeatmap = lazy(() => import("../component/charts/AggregateHeatmap"));
+
+// The heatmap's own boxes, so the map does not move when the code arrives.
+const HeatmapPlaceholder = () => (
+  <div className="aggregate-heatmap" aria-hidden="true">
+    <div className="aggregate-heatmap__controls">
+      <SkeletonTile variant="chip" />
+      <SkeletonTile variant="chip" />
+      <SkeletonTile variant="chip" />
+      <span className="aggregate-heatmap__count">&nbsp;</span>
+    </div>
+    <div className="map-stage"><span className="skeleton map-stage__bg" /></div>
+  </div>
+);
 
 const MapsTab = ({ matches = [], shard, accountId, playerName, t }) => {
   // An arena or a brand-new map has no picture here to draw on.
@@ -27,15 +43,17 @@ const MapsTab = ({ matches = [], shard, accountId, playerName, t }) => {
             <Select className="maps-tab__select" value={selectedMap} onChange={setPicked} options={playedMaps} />
           </div>
 
-          <AggregateHeatmap
-            key={`${shard}:${accountId || playerName}`}
-            rawMapName={selectedMap}
-            matches={matches}
-            shard={shard}
-            accountId={accountId}
-            playerName={playerName}
-            t={t}
-          />
+          <Suspense fallback={<HeatmapPlaceholder />}>
+            <AggregateHeatmap
+              key={`${shard}:${accountId || playerName}`}
+              rawMapName={selectedMap}
+              matches={matches}
+              shard={shard}
+              accountId={accountId}
+              playerName={playerName}
+              t={t}
+            />
+          </Suspense>
         </>
       ) : (
         <EmptyState>{t("pages.maps.noMatches")}</EmptyState>
