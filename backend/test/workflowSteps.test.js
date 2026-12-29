@@ -515,7 +515,7 @@ describe("the health watch reads the committed census", { skip }, () => {
   test("a missing day fails while a run by hand can still bring it back", () => {
     const run = judge({ windows: 6, missingDays: [daysAgo(4)] });
     assert.equal(run.code, 1);
-    assert.match(run.log, new RegExp(`::error::${daysAgo(4)} is missing.*Run the Tier census workflow`));
+    assert.match(run.log, new RegExp(`::error::${daysAgo(4)} is missing.*Run the Tier census workflow.*refused`));
   });
 
   test("a day nobody can fetch any more is only a warning", () => {

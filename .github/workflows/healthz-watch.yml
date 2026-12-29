@@ -267,7 +267,7 @@ jobs:
           # closes it. After that there is nothing left to do but know.
           for day in $(jq -r '(.missingDays // [])[]' "$SNAPSHOT"); do
             if [ "$current" = "true" ] && [ $(( (now - $(date -u -d "$day" +%s)) / 86400 )) -le 4 ]; then
-              echo "::error::$day is missing from the census and can still be collected. Run the Tier census workflow today."
+              echo "::error::$day is missing from the census and can still be collected. Run the Tier census workflow today. If it refused that day, do what its error says first."
               failed=1
             else
               echo "::warning::$day is missing from the census for good; the published week holds $windows days"
