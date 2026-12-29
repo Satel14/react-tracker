@@ -6,9 +6,11 @@ const WORKER_FILE = path.join(__dirname, "matchWorker.js");
 // here, and one far beyond that ends the worker instead of the whole API.
 const WORKER_LIMITS = { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 24 };
 // The page gives up after 45 s: a longer line would only be work for nobody.
-const MAX_WAITING = 5;
-// A download may take a minute, so whoever is silent for longer is stuck.
-const JOB_LIMIT_MS = 90 * 1000;
+const MAX_WAITING = 4;
+// Somebody who opens match after match leaves room for the others.
+const MAX_PER_VISITOR = 2;
+// A download gives up after 30 s, so whoever is silent for much longer is stuck.
+const JOB_LIMIT_MS = 45 * 1000;
 // How long the tabs of the last match open without another download.
 const IDLE_MS = 5 * 60 * 1000;
 
@@ -110,16 +112,20 @@ function wakeWorker() {
   rest();
 }
 
+const isFull = (visitor) =>
+  line.length >= MAX_WAITING ||
+  (visitor !== null && line.filter((job) => job.visitor === visitor).length >= MAX_PER_VISITOR);
+
 // task: { kind, match, focal }, see matchWorker.js. `wanted` tells whether
-// somebody still waits for the answer.
-function runMatchJob(task, wanted = () => true) {
+// somebody still waits for the answer, `visitor` who asked for it first.
+function runMatchJob(task, { wanted = () => true, visitor = null } = {}) {
   return new Promise((resolve, reject) => {
     dropAbandoned();
-    if (running && line.length >= MAX_WAITING) {
+    if (running && isFull(visitor)) {
       reject(failure("Too many matches are being prepared right now. Please try again in a minute.", { status: 503, busy: true }));
       return;
     }
-    line.push({ task, wanted, resolve, reject });
+    line.push({ task, wanted, visitor, resolve, reject });
     next();
   });
 }
@@ -129,4 +135,4 @@ function __setWorker(factory) {
   dismiss();
 }
 
-module.exports = { runMatchJob, wakeWorker, MAX_WAITING, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker };
+module.exports = { runMatchJob, wakeWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker };

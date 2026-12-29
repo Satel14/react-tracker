@@ -379,13 +379,13 @@ function replayFor({ bytes, flags, players }, { accountId = null, playerName = n
   return Buffer.concat(parts);
 }
 
-async function getMatchReplay({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+async function getMatchReplay({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
   if (!matchId) throw new Error("matchId is required");
   const who = { accountId, playerName };
   const packed = await matchAnswer(`replay:${REPLAY_FORMAT}:${matchKey({ shard, matchId })}`, signal, async (wanted) => {
     wakeWorker();
     const record = await getMatchRecord({ shard, matchId });
-    return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, wanted);
+    return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, { wanted, visitor });
   });
   return replayFor(packed, who);
 }

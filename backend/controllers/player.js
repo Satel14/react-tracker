@@ -12,6 +12,7 @@ const { getMatchReplay } = require("../modules/getMatchReplay");
 const { getMatchAnalysis } = require("../modules/getMatchAnalysis");
 const { getMatchScoreboard } = require("../modules/matchRecord");
 const { logMatchFailure } = require("../modules/matchLog");
+const { clientKey } = require("../modules/clientKey");
 const { getMapMeta } = require("../modules/mapMeta");
 const { aggregateKey, getAggregate } = require("../modules/heatmapAggregate");
 const { getPlayerCard } = require("../modules/getPlayerCard");
@@ -237,11 +238,11 @@ module.exports.getPlayerCard = async (req, res) => {
   }
 };
 
-// Aborts when the visitor leaves before the answer is ready.
-const departure = (res) => {
+// Who waits for a match: the signal aborts when they leave before the answer.
+const askerOf = (req, res) => {
   const gone = new AbortController();
   res.on("close", () => { if (!res.writableEnded) gone.abort(); });
-  return gone.signal;
+  return { visitor: clientKey(req), signal: gone.signal };
 };
 
 const failMatch = (res, what, matchId, error) => {
@@ -264,7 +265,7 @@ const matchPage = (what, load) => async (req, res) => {
       return res.status(400).json({ status: 400, message: "matchId is required" });
     }
     const who = { shard: shard || "steam", matchId, accountId: accountId || null, playerName: playerName || null };
-    const data = await load(who, departure(res));
+    const data = await load(who, askerOf(req, res));
     // A finished match does not change, and the answer depends on the address alone.
     res.set("Cache-Control", "public, max-age=86400");
     if (!Buffer.isBuffer(data)) return res.status(200).json({ status: 200, data });
@@ -297,7 +298,7 @@ module.exports.getPlayerHeatmapAggregate = async (req, res) => {
       return res.status(400).json({ status: 400, message: "map is required" });
     }
 
-    const { failed } = await warmHeatmapMatches({ shard, matchIds, accountId, playerName }, { signal: departure(res) });
+    const { failed } = await warmHeatmapMatches({ shard, matchIds, accountId, playerName }, askerOf(req, res));
 
     const key = aggregateKey({ shard: shardForMatch(shard), accountId, playerName, rawMapName: map });
     const aggregate = await getAggregate({ key });
@@ -324,9 +325,9 @@ const shortText = (chain, max = NAME_LENGTH) =>
   chain.isString().bail().trim().isLength({ min: 1, max }).not().matches(/\p{Cc}/u);
 const optionalText = (chain) =>
   chain.optional({ nullable: true }).isString().bail().trim().isLength({ max: NAME_LENGTH }).not().matches(/\p{Cc}/u);
-// Without the request-level bail the item checks still walk the whole list.
 // PUBG names a match by a UUID. Anything else is not worth a question to it.
 const matchId = (chain) => chain.isString().bail().matches(/^[0-9a-f-]{36}$/i);
+// Without the request-level bail the item checks still walk the whole list.
 const shortList = (chain, limits) => chain.isArray(limits).bail({ level: "request" });
 
 module.exports.validate = (method) => {

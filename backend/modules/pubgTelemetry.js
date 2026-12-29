@@ -136,6 +136,7 @@ function findTelemetryUrl(matchPayload) {
 }
 
 module.exports = {
+  TELEMETRY_TIMEOUT_MS,
   shardForMatch,
   fetchPubgJson,
   fetchTelemetryEvents,

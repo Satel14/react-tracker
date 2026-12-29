@@ -1,7 +1,8 @@
 const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { runMatchJob, wakeWorker, MAX_WAITING, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker } = require("./matchJobs");
+const { runMatchJob, wakeWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker } = require("./matchJobs");
+const { TELEMETRY_TIMEOUT_MS } = require("./pubgTelemetry");
 const { failureCode } = require("./failure");
 
 // The line and the life of the worker, with a worker that answers when told to.
@@ -24,7 +25,7 @@ class FakeWorker extends EventEmitter {
 
 let workers;
 const current = () => workers.at(-1);
-const ask = (matchId, wanted) => runMatchJob({ kind: "replay", match: { matchId } }, wanted);
+const ask = (matchId, asker) => runMatchJob({ kind: "replay", match: { matchId } }, asker);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
@@ -61,7 +62,21 @@ test("a full line turns the next match away at once, and only until it moves", a
   const retried = ask("late");
   for (let i = 0; i <= MAX_WAITING; i += 1) current().answer("done");
   await Promise.all([...accepted, retried]);
-  assert.equal(MAX_WAITING, 5, "with four seconds a match, all of them answer before the page gives up");
+  assert.equal(MAX_WAITING, 4, "even at nine seconds a match, the last one answers before the page gives up");
+});
+
+test("one visitor takes a part of the line, and only while it is waiting", async () => {
+  const mine = { visitor: "a" };
+  const accepted = [ask("m0", mine)];
+  for (let i = 1; i <= MAX_PER_VISITOR; i += 1) accepted.push(ask(`m${i}`, mine));
+  await assert.rejects(ask("one too many", mine), (e) => failureCode(e) === "busy");
+  accepted.push(ask("another visitor", { visitor: "b" }), ask("nobody in particular"));
+
+  current().answer("done");
+  accepted.push(ask("retried", mine));
+  for (let i = 0; i < accepted.length; i += 1) current().answer("done");
+  await Promise.all(accepted);
+  assert.ok(MAX_PER_VISITOR < MAX_WAITING, "there is always a place for somebody else");
 });
 
 test("a match that fails gives its place to the next one and keeps its details", async () => {
@@ -76,7 +91,7 @@ test("a match that fails gives its place to the next one and keeps its details",
 test("visitors who left give up their places, and do not cost a build", async () => {
   let here = true;
   const first = ask("m0");
-  const left = Array.from({ length: MAX_WAITING }, (_, i) => ask(`left${i}`, () => here).catch((e) => e.message));
+  const left = Array.from({ length: MAX_WAITING }, (_, i) => ask(`left${i}`, { wanted: () => here }).catch((e) => e.message));
   here = false;
   const stayed = ask("stayed");
   current().answer("done");
@@ -88,7 +103,7 @@ test("visitors who left give up their places, and do not cost a build", async ()
 
 test("a match already in preparation is finished even if the visitor left", async () => {
   let here = true;
-  const only = ask("m1", () => here);
+  const only = ask("m1", { wanted: () => here });
   here = false;
   const other = ask("m2");
   current().answer("m1");
@@ -131,6 +146,10 @@ test("a worker that never answers is replaced", async () => {
   assert.equal(workers.length, 2);
   mock.timers.tick(JOB_LIMIT_MS);
   assert.equal(current().alive, true, "a finished job leaves no clock behind");
+});
+
+test("a slow download is given up on by the download, not by ending the worker", () => {
+  assert.ok(JOB_LIMIT_MS >= TELEMETRY_TIMEOUT_MS + 10_000);
 });
 
 test("an idle worker lets the process end, and goes after a while", async () => {

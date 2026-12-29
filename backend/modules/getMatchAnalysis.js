@@ -321,12 +321,12 @@ function analyseTelemetry(telemetry, { accountId = null, playerName = null } = {
   };
 }
 
-async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
   const record = await getMatchRecord({ shard, matchId });
   const focal = playerIn(record, { accountId, playerName });
   const viewer = focal ? focal.accountId ?? focal.name : "-";
   const { bytes } = await matchAnswer(`analysis:${record.key}:${viewer}`, signal, (wanted) =>
-    runMatchJob({ kind: "analysis", match: telemetryOf(record), focal }, wanted));
+    runMatchJob({ kind: "analysis", match: telemetryOf(record), focal }, { wanted, visitor }));
   const head = JSON.stringify(matchHeader(record, focal));
   return Buffer.concat([Buffer.from(`${head.slice(0, -1)},`), bytes.subarray(1)]);
 }

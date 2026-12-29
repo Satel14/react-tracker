@@ -100,24 +100,24 @@ function heatPoints(telemetry, { createdAt } = {}, who = {}) {
   return points;
 }
 
-async function getMatchPoints({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+async function getMatchPoints({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
   const record = await getMatchRecord({ shard, matchId });
   const focal = playerIn(record, { accountId, playerName });
   if (!focal) return { rawMapName: record.attributes.mapName, points: null };
   const points = await matchAnswer(`points:${record.key}:${focal.accountId ?? focal.name}`, signal, (wanted) =>
-    runMatchJob({ kind: "points", match: telemetryOf(record), focal }, wanted));
+    runMatchJob({ kind: "points", match: telemetryOf(record), focal }, { wanted, visitor }));
   return { rawMapName: record.attributes.mapName, points };
 }
 
 // Adds the points of these matches to the player's maps, and says how many of the
 // matches could not be read.
-async function warmHeatmapMatches({ shard, matchIds, accountId = null, playerName = null }, { signal = null, readOne = getMatchPoints, store = addMatchPoints } = {}) {
+async function warmHeatmapMatches({ shard, matchIds, accountId = null, playerName = null }, { signal = null, visitor = null, readOne = getMatchPoints, store = addMatchPoints } = {}) {
   const read = [];
   let failed = 0;
   for (const matchId of (Array.isArray(matchIds) ? matchIds : []).slice(0, MAX_MATCHES_PER_REQUEST)) {
     if (signal?.aborted) break;
     try {
-      const { rawMapName, points } = await readOne({ shard, matchId, accountId, playerName }, signal);
+      const { rawMapName, points } = await readOne({ shard, matchId, accountId, playerName }, { signal, visitor });
       const key = aggregateKey({ shard: shardForMatch(shard), accountId, playerName, rawMapName });
       if (rawMapName && points) read.push({ key, matchId, points });
     } catch (error) {

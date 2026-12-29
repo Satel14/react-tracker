@@ -200,6 +200,38 @@ test("a visitor who leaves the line costs no download", async () => {
   assert.deepEqual(downloads(), [`telemetry ${running}`, `telemetry ${next}`]);
 });
 
+test("a full line says so without being remembered, and leaves room for other visitors", { timeout: 20_000 }, async () => {
+  let release;
+  hold = new Promise((resolve) => { release = resolve; });
+  const open = (visitor, page = "replay") => get(`/api/match/${fresh()}/${page}`, { headers: { "cf-connecting-ip": visitor } });
+  const waiting = [open("203.0.113.1")];
+  while (!downloads().length) await new Promise((resolve) => setTimeout(resolve, 5));
+
+  // Of three at once two find a place, so the first answer is the refusal.
+  const openThree = (visitor) => {
+    const three = [open(visitor), open(visitor), open(visitor)];
+    waiting.push(...three);
+    return Promise.race(three);
+  };
+  const { status, cache, body } = await openThree("203.0.113.1");
+  assert.deepEqual([status, cache, body.status, body.code], [503, "no-store", 503, "busy"]);
+  assert.equal((await open("203.0.113.1", "analysis")).status, 503);
+  const maps = await get("/api/player/heatmap/aggregate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "cf-connecting-ip": "203.0.113.1" },
+    body: JSON.stringify({ accountId: "account.alice", map: "Baltic_Main", matchIds: [fresh()] }),
+  });
+  assert.deepEqual([maps.status, maps.body.data.failed], [200, 1], "the maps say what is missing instead of \"no matches\"");
+
+  assert.equal((await openThree("203.0.113.2")).status, 503);
+  assert.equal((await open("203.0.113.3")).status, 503, "nobody waits behind four others");
+  assert.equal((await open("203.0.113.3", "scoreboard")).status, 200, "what needs no telemetry does not wait");
+
+  release();
+  const answers = await Promise.all(waiting);
+  assert.equal(answers.filter((answer) => answer.status === 200).length, 5);
+});
+
 test("the maps read landings and kills, and say what could not be read", async (t) => {
   t.mock.method(console, "log", () => {});
   t.mock.method(require("node:fs/promises"), "writeFile", async () => {});
