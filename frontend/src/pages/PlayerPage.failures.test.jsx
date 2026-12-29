@@ -234,3 +234,21 @@ test("the reasons are said in Ukrainian too", async () => {
     "error", ua.pages.player.refresh.failed, ua.pages.playerError.unavailable.description
   ));
 });
+
+test("the numbers say how old they are, and an older copy says that it is one", async () => {
+  const at = (overrides) => () => found(profileOf("PlayerA", overrides));
+  const MINUTE = 60 * 1000;
+  const api = stubApi({ rank: at({ asOf: T0 - 12 * MINUTE, nextUpdateAt: T0 + 18 * MINUTE }) });
+  await openProfile();
+  expect(screen.getByText("Updated 12 minutes ago. New numbers in 18 minutes.")).toBeInTheDocument();
+
+  api.answers.rank = at({ asOf: T0 - 40 * MINUTE, nextUpdateAt: T0 + 2 * MINUTE, stale: true });
+  pressUpdate();
+  expect(await screen.findByText(/^These are older numbers, from 40 minutes ago/)).toBeInTheDocument();
+});
+
+test("an answer of an older server simply has no such line", async () => {
+  stubApi();
+  await openProfile();
+  expect(document.querySelector(".profile-age")).toBeNull();
+});

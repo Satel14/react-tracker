@@ -94,6 +94,12 @@ test("coming back to the page keeps clan, mastery, weapons, party and regions on
   second.open(refusal());
   await settle();
   everythingShown();
+
+  // A failure is not the end of it: the next return asks again.
+  api.answers.extras = () => extras({ party, matchRegions: { m1: "eu" } });
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("extras")).toHaveLength(3));
+  everythingShown();
 });
 
 test("a part PUBG did not answer keeps what the page already had", async () => {

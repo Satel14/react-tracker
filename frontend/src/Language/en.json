@@ -119,6 +119,13 @@
         "normalHint": "PUBG does not count these for ranked matches.",
         "normalShort": "normal matches"
       },
+      "age": {
+        "updated": "Updated {when}.",
+        "justNow": "just now",
+        "next": "New numbers {when}.",
+        "ready": "Press Update for new numbers.",
+        "stale": "These are older numbers, from {when}: PUBG did not answer just now."
+      },
       "seasonRewardLevel": "Season Reward Level",
       "stats": {
         "matchesPlayed": "Matches",

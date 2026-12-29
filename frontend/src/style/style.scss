@@ -2868,6 +2868,18 @@ body {
   }
 }
 
+// Shares a row with the buttons, and takes one of its own where they wrap.
+.profile-age {
+  margin: 0 auto 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+
+  @media (max-width: 760px) {
+    flex: 1 0 100%;
+  }
+}
+
 .since-last-visit {
   margin: 0 0 14px;
   padding: 10px 14px;

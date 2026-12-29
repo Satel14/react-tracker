@@ -33,6 +33,7 @@ const StatCard = ({ overviewTiles, advancedTiles }) => (
 const PlayerPageSkeleton = ({ label, overviewTiles = 8, advancedTiles = 15, statCards = 1, quickScope = null }) => (
   <SkeletonFrame className="playerpage playerpage--compact" label={label}>
     <div className="playerpage-buttons">
+      <p className="profile-age"><Tile variant="label" /></p>
       {Array.from({ length: 4 }, (_, index) => <Tile key={index} variant="button" />)}
     </div>
 

@@ -40,6 +40,7 @@ import PlayerElsewhere from "../component/player/PlayerElsewhere";
 import SeasonRecap from "../component/player/SeasonRecap";
 import PcLauncherHint from "../component/player/PcLauncherHint";
 import SinceLastVisit from "../component/player/SinceLastVisit";
+import ProfileAge from "../component/player/ProfileAge";
 import MapsTab from "./MapsTab";
 
 const MapPerformanceChart = lazy(() =>
@@ -1721,6 +1722,7 @@ const PlayerPage = ({ t }) => {
   return (
     <div className="playerpage playerpage--compact">
       <div className="playerpage-buttons">
+        <ProfileAge asOf={data?.asOf} nextUpdateAt={data?.nextUpdateAt} stale={data?.stale === true} />
         <Button type="link" icon={<SyncOutlined />} size="small" onClick={handleUpdate}>
           {t("other.words.update")}
         </Button>
