@@ -197,10 +197,13 @@ describe("the nightly job judges what the run reported", { skip }, () => {
     assert.deepEqual(run.outputs, {});
   });
 
-  test("a refused day fails the job and says where the date is", () => {
+  // A wrong date is one cause and PUBG sending no ranks is the other. The day
+  // stays closed either way, so the message has to say how to open it.
+  test("a refused day fails the job and names both causes and what to do", () => {
     const run = judge(result({ skipped: true, refused: true, stored: 0, finished: false, skipReason: "most of its players have no tier" }));
     assert.equal(run.code, 1);
     assert.match(run.log, /::error::.*no tier.*season-dates\.json/);
+    assert.ok(run.log.includes(`DELETE FROM tier_census_days WHERE refused AND window_date = '${daysAgo(2)}';`), run.log);
   });
 
   // The workflow and the API deploy separately.

@@ -125,10 +125,10 @@ jobs:
             exit 1
           fi
 
-          # The sample contradicts the season it would be filed under, and only a
-          # person can correct the date.
+          # Most of the sample has no tier, and only a person can say why. Until
+          # then the day stays closed for that season.
           if [ "$(field refused)" = "true" ]; then
-            echo "::error::$window was not stored: $(field skipReason). Check the season dates in backend/json/season-dates.json."
+            echo "::error::$window was not stored: $(field skipReason). Check the season dates in backend/json/season-dates.json. If they are right, PUBG was sending no ranks: run DELETE FROM tier_census_days WHERE refused AND window_date = '$window'; in Neon and start this workflow again. PUBG serves a day until it is four days old."
             exit 1
           fi
 
