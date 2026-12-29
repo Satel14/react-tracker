@@ -6680,8 +6680,11 @@ body {
     margin-bottom: 12px;
   }
 
+  // antd moves the strip itself; a browser that also took the swipe went back a
+  // page.
   .ant-tabs-nav-wrap {
     padding-bottom: 10px;
+    touch-action: pan-y;
   }
 
   .ant-tabs-nav-list {
