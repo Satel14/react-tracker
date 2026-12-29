@@ -262,6 +262,7 @@ describe("when the visitor says no", () => {
       trackEvent("player_lookup", { result: "found" });
       expect(startCounting()).toBe(true);
       expect(window[OFF_SWITCH]).toBe(false);
+      expect(window.dataLayer.filter(([command]) => command === "config")).toHaveLength(1);
       expect(reported().map(({ name }) => name)).toEqual(["page_view", "page_view"]);
       expect(views()).toEqual(["/", "/ranks"]);
     });

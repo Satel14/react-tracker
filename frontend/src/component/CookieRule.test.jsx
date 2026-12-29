@@ -46,9 +46,9 @@ describe("a visitor who has to be asked", () => {
     expect(document.cookie).toBe("");
   });
 
-  // That button belonged to a text about search history and favourites.
-  test("is asked again when they only accepted the old text", () => {
-    localStorage.setItem("cookierulebro", "1");
+  // The old button belonged to a text about search history and favourites.
+  test.each(["cookierulebro", KEY])("is asked again when all that is stored is a 1 under %s", (key) => {
+    localStorage.setItem(key, "1");
     open();
     expect(banner()).toBeInTheDocument();
   });
@@ -232,6 +232,26 @@ test("an answer given in another tab holds here as well", async () => {
   act(() => { window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "denied" })); });
   await waitFor(() => expect(window.gtag).toBeUndefined());
   expect(banner()).toBeNull();
+});
+
+test.each([["granted", true], ["denied", false]])("a question that is open closes when another tab has answered: %s", (said, isCounted) => {
+  edgeSays(MUST_ASK);
+  open();
+  expect(banner()).toBeInTheDocument();
+  localStorage.setItem(KEY, said);
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: said })); });
+  expect(banner()).toBeNull();
+  expect(Boolean(window.gtag)).toBe(isCounted);
+});
+
+test("the question is back when the whole storage was wiped in another tab", () => {
+  edgeSays(MUST_ASK);
+  localStorage.setItem(KEY, "granted");
+  open();
+  localStorage.clear();
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: null })); });
+  expect(banner()).toBeInTheDocument();
+  expect(window.gtag).toBeUndefined();
 });
 
 // Back shows it again as it was. Chrome tells it then what was stored meanwhile,

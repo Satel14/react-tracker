@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MUST_ASK } from "../helpers/consentRule";
 
 const ORIGIN = window.location.origin;
 let RouterLayout, Router;
@@ -64,6 +65,16 @@ test("every page is one view, the first and those opened inside the app", async 
     "/", "/player/steam/:name", "/player/steam/:name", "/player/steam/:name?tab=squad", "/player/steam/:name",
   ]);
   expect(JSON.stringify(window.dataLayer)).not.toContain("Nick");
+});
+
+// At the end of the page a keyboard would reach it last.
+test("the question comes before the navigation", () => {
+  localStorage.clear();
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ serverTiming: [{ name: MUST_ASK }] }]);
+  const { container } = open("/");
+  const [first, second] = container.querySelectorAll(".site-cookie, nav");
+  expect(first).toHaveClass("site-cookie");
+  expect(second.tagName).toBe("NAV");
 });
 
 // It is a source in OBS that runs for hours, not somebody visiting the site.

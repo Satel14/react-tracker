@@ -424,6 +424,12 @@ describe("the ranked lobbies pages", () => {
   });
 });
 
+describe("the privacy pages", () => {
+  it.each([["/privacy", en], ["/ua/privacy", ua]])("%s opens in its own language", (path, dictionary) => {
+    expect(decode(prerenderBody(path))).toContain(`<h1>${dictionary.pages.privacy.title}</h1>`);
+  });
+});
+
 describe("the stats by rank pages", () => {
   const page = (path) => prerenderBody(path);
 
