@@ -566,18 +566,17 @@ export const drawScene = (ctx, frame) => {
   const labels = [];
   const zoomed = [];
   const labelAll = cam.zoom >= SCREEN.labelAllZoom;
-  for (let i = 0; i < tracks.count; i += 1) {
+  const paintPlayer = (i) => {
     const state = tracks.outState[i];
-    if (state === STATE.ABSENT) continue;
     const meta = tracks.meta[i];
     const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
-    if (p.x < -20 || p.y < -20 || p.x > vw + 20 || p.y > vh + 20) continue;
+    if (p.x < -20 || p.y < -20 || p.x > vw + 20 || p.y > vh + 20) return;
 
     // A corpse fades out; the living never do.
     let markerAlpha = 1;
-    if (state === STATE.DEAD && meta.deathTime !== null) {
-      const since = frameT - meta.deathTime;
-      if (since > SCREEN.deadFadeEnd) continue;
+    if (state === STATE.DEAD) {
+      const since = frameT - tracks.outDied[i];
+      if (since > SCREEN.deadFadeEnd) return;
       if (since > SCREEN.deadFadeStart) {
         markerAlpha = 1 - (since - SCREEN.deadFadeStart) / (SCREEN.deadFadeEnd - SCREEN.deadFadeStart);
       }
@@ -639,35 +638,46 @@ export const drawScene = (ctx, frame) => {
     }
 
     const named = meta.isFocal || selected || i === hoveredIndex;
-    if (named) labels.push({ name: meta.name, x: p.x, y: p.y });
-    else if (labelAll) zoomed.push({ name: meta.name, x: p.x, y: p.y });
+    if (named) labels.push({ name: meta.name, x: p.x, y: p.y, alpha: markerAlpha });
+    else if (labelAll && state === STATE.ALIVE) zoomed.push({ name: meta.name, x: p.x, y: p.y, alpha: 1 });
+  };
+  // Bodies first: a player looting one must not end up under it.
+  for (const pass of [STATE.DEAD, STATE.ALIVE]) {
+    for (let i = 0; i < tracks.count; i += 1) if (tracks.outState[i] === pass) paintPlayer(i);
   }
-  ctx.globalAlpha = 1;
 
   ctx.font = SCREEN.labelFont;
   ctx.fillStyle = colors.label;
   const shown = labels.concat(zoomed);
   for (let i = 0; i < Math.min(shown.length, labelCap); i += 1) {
     const l = shown[i];
+    ctx.globalAlpha = l.alpha;
     ctx.fillText(l.name, l.x + SCREEN.labelOffset, l.y - SCREEN.labelOffset);
   }
+  ctx.globalAlpha = 1;
 
   if (on("damage")) paintDamage(ctx, { cam, vw, vh, tracks, damage, t: frameT, colors });
 };
 
+// The nearest marker within reach. Anybody alive beats any body, and a body that
+// has faded off the map is not there to be clicked.
 export const pickIndex = (tracks, cam, vw, vh, sx, sy, radius = 12) => {
-  let best = -1;
-  let bestD = radius * radius;
-  for (let i = 0; i < tracks.count; i += 1) {
-    if (tracks.outState[i] === STATE.ABSENT) continue;
-    const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
-    const dx = p.x - sx;
-    const dy = p.y - sy;
-    const d = dx * dx + dy * dy;
-    if (d <= bestD) {
-      bestD = d;
-      best = i;
+  for (const wanted of [STATE.ALIVE, STATE.DEAD]) {
+    let best = -1;
+    let bestD = radius * radius;
+    for (let i = 0; i < tracks.count; i += 1) {
+      if (tracks.outState[i] !== wanted) continue;
+      if (wanted === STATE.DEAD && tracks.lastT - tracks.outDied[i] > SCREEN.deadFadeEnd) continue;
+      const p = worldToScreen(cam, vw, vh, tracks.outX[i], tracks.outY[i]);
+      const dx = p.x - sx;
+      const dy = p.y - sy;
+      const d = dx * dx + dy * dy;
+      if (d <= bestD) {
+        bestD = d;
+        best = i;
+      }
     }
+    if (best >= 0) return best;
   }
-  return best;
+  return -1;
 };
