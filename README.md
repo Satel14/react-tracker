@@ -25,8 +25,8 @@ The sample comes from PUBG's own match list on the **PC (Steam)** shard: fifteen
 players drawn from each sampled ranked match, every account counted once at its
 most recent reading, pooled over a rolling week. Intervals are widened for lobby
 clustering — players in one match are alike because matchmaking put them there —
-and a tier whose own sample is too thin carries `publishable: false` instead of
-a number.
+and a tier whose own sample is too thin is marked `publishable: false`: its row is
+there, but its share should not be quoted.
 
 Because the sample is drawn from **matches** rather than from a list of
 accounts, a share answers *where a random ranked lobby seat sits*, not what
@@ -43,22 +43,23 @@ in this data, because KRAFTON has never published any.
 
 ## Run locally
 
-Requires **Node 22.12+** and npm.
+Requires **Node 24** and npm.
 
 ```bash
 # 1. Install deps
 cd frontend && npm install
 cd ../backend && npm install
 
-# 2. Create backend/.env with a PUBG API key
-echo "PUBG_API_KEY=your_key_here" > backend/.env
+# 2. Still in backend/, create .env with a PUBG API key
+echo "PUBG_API_KEY=your_key_here" > .env
 
-# 3. Run (in two terminals)
-cd backend && node server.js          # port 3003
-cd frontend && npm start              # Vite picks the first free port
+# 3. Run both, each from the repository root in its own terminal
+cd backend && npm start               # port 3003
+cd frontend && npm start              # port 3000, or the next free one
 ```
 
-Get a PUBG key at [developer.pubg.com](https://developer.pubg.com).
+Get a PUBG key at [developer.pubg.com](https://developer.pubg.com). The other
+settings are optional and listed in [AGENTS.md](AGENTS.md).
 
 ## Production build
 

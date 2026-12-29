@@ -208,6 +208,14 @@ test("a knock nobody made still names what did it", () => {
   assert.equal(knocks[0].w, "Blue Zone");
 });
 
+test("a knock by a fall is not a punch", () => {
+  const { knocks } = extractKnocks(
+    [knock({ attacker: null, damageCauserName: "PlayerMale_A_C", damageTypeCategory: "Damage_Instant_Fall" })],
+    clock,
+  );
+  assert.deepEqual([knocks[0].w, knocks[0].wi], ["Falling", null]);
+});
+
 // The feed draws a silhouette, not the gun's name, so the record has to say
 // which silhouette. Resolved here for the same reason the name is: the
 // frontend has no copy of the weapon table.

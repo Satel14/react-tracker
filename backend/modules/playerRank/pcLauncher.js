@@ -6,24 +6,18 @@ const { isStrictAccountId } = require("../pubgUrlSafety");
 // through. An empty profile on one may be a full one on the other.
 const OTHER_LAUNCHER = { steam: "kakao", kakao: "steam" };
 
-const matchCount = (record) => {
-  const matches = record?.relationships?.matches?.data;
-  return Array.isArray(matches) ? matches.length : 0;
-};
-
 function createPcLauncherCheck({ getPlayerProfile, isRateLimited }) {
   return async function checkPcLauncher(platform, accountId) {
     const other = OTHER_LAUNCHER[normalizePlatform(platform)];
     if (!other || !isStrictAccountId(accountId) || isRateLimited()) return null;
 
-    let record = null;
+    let matches = 0;
     try {
-      record = await getPlayerProfile(other, accountId);
+      matches = (await getPlayerProfile(other, accountId)).matchIds.length;
     } catch {
       return null;
     }
 
-    const matches = matchCount(record);
     return matches > 0 ? { platform: other, matches } : null;
   };
 }

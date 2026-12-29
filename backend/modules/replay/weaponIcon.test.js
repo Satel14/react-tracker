@@ -110,13 +110,44 @@ test("collapses the aliases that are one gun under two keys", () => {
 });
 
 test("has no icon for a gun the game has since removed", () => {
-  // The SCAR-L and the M9 are gone from PUBG, so its own replay CDN carries no
-  // icon for them. They fall through to the drawn class silhouette rather than
-  // borrowing a picture of some other gun.
+  // The SCAR-L is gone from PUBG, so its own replay CDN carries no icon for it.
+  // It falls through to the drawn class silhouette rather than borrowing a
+  // picture of some other gun.
   assert.equal(weaponIconKey("Item_Weapon_SCAR-L_C"), null);
-  assert.equal(weaponIconKey("Item_Weapon_M9_C"), null);
   assert.equal(weaponIcon("Item_Weapon_SCAR-L_C"), "ar");
-  assert.equal(weaponIcon("Item_Weapon_M9_C"), "pistol");
+});
+
+test("the sidearms get their own pictures under the ids the game uses", () => {
+  assert.equal(weaponIconKey("WeapM9_C"), "p92");
+  assert.equal(weaponIconKey("WeapG18_C"), "p18c");
+  assert.equal(weaponIconKey("WeapRhino_C"), "r45");
+  assert.equal(weaponIcon("WeapM9_C"), "pistol");
+});
+
+test("a grenade named after the zone is drawn as a grenade", () => {
+  assert.equal(weaponIconKey("Bluezonebomb_EffectActor_C"), "bluezonegrenade");
+  assert.equal(weaponIcon("Bluezonebomb_EffectActor_C"), "explosive");
+});
+
+test("the repeating crossbow is a bow and borrows no picture", () => {
+  assert.equal(weaponIcon("WeapRevo7_C"), "crossbow");
+  assert.equal(weaponIconKey("WeapRevo7_C"), null);
+});
+
+test("draws a car for vehicles only", () => {
+  for (const id of ["Dacia_A_04_v2_C", "Uaz_B_01_C", "Buggy_A_01_C", "Boat_PG117_C", "PG117_A_01_C", "AquaRail_A_01_C", "BP_PickupTruck_B_02_C", "BP_M_Rony_A_01_C"]) {
+    assert.equal(weaponIcon(id), "vehicle", id);
+  }
+  for (const id of ["BP_FireEffectController_JerryCan_C", "BP_Spiketrap_C", "BP_TslGasPump_C", "BP_DronePackage_Projectile_C"]) {
+    assert.equal(weaponIcon(id), null, id);
+  }
+  assert.equal(weaponIcon("BP_NextPatchCar_A_01_C", "Damage_VehicleHit"), "vehicle", "the damage says what it was");
+});
+
+test("a body as the cause is a fist only when it was a punch", () => {
+  assert.equal(weaponIcon("PlayerMale_A_C", "Damage_Punch"), "fists");
+  assert.equal(weaponIcon("UltAIPawn_Base_Male_C", "Damage_Punch"), "fists");
+  assert.equal(weaponIcon("PlayerMale_A_C", "Damage_Instant_Fall"), null);
 });
 
 test("has no icon for a vehicle, fists or an unknown causer", () => {
@@ -165,6 +196,7 @@ test("knows the blue zone under the second name the game gives it", () => {
   assert.equal(weaponIconKey("TslGameModeBase_BattleRoyaleBP_C"), "bluezone");
   assert.equal(weaponIconKey("TslGameModeBase_Something_C"), "bluezone");
   assert.equal(weaponIcon("TslGameModeBase_BattleRoyaleBP_C"), null);
+  assert.equal(weaponIconKey("BattleRoyaleModeController_Tiger_C"), "bluezone");
 });
 
 test("treats the string the engine writes for an empty name as no causer", () => {

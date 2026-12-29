@@ -13,7 +13,6 @@ const MALFORMED_ID = "Bad\uD800";
 
 const { parsePlayerRank, resolvePlayerBatch } = createParsePlayerRank({
   pubgApiKey: "test-key",
-  steamApiKey: null,
 });
 
 test("a batch resolve that throws before its first await leaves no in-flight entry", async () => {

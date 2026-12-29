@@ -5,6 +5,9 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
+import { getCurrentLocale } from "../helpers/locale";
+import { RANK_LADDER } from "../helpers/rankLadder";
+import { smallRankIcon } from "../helpers/rankIcons";
 import { LeaderboardHeading, LeaderboardIntro } from "../component/leaderboard/LeaderboardIntro";
 import LeaderboardSkeleton from "../component/skeletons/LeaderboardSkeleton";
 import { PAGE_SIZE } from "../component/leaderboard/leaderboardLayout";
@@ -21,15 +24,28 @@ const GAME_MODES = ["solo", "solo-fpp", "duo", "duo-fpp", "squad", "squad-fpp"];
 const DEFAULT_PLATFORM = "pc-eu";
 const DEFAULT_MODE = "squad-fpp";
 const MAX_COMPARE = 3;
+// PUBG has regional boards from Season 7 on; an older season can only fail.
+const FIRST_REGIONAL_SEASON = 7;
+// PUBG sends a division for every tier, also for the two that have none.
+const SINGLE_RANK_TIERS = new Set(RANK_LADDER.filter(({ divisions }) => divisions === 1).map(({ key }) => key));
 // Re-exported, not defined here: the reserved box and the Suspense fallback
 // need the same number and cannot import this file, which carries antd's Table.
 // Leaderboard.test.jsx pins the table's page size and the skeleton's row count
 // to it from this side.
 export { PAGE_SIZE };
 
-const pct = (ratio) => `${(Number(ratio || 0) * 100).toFixed(1)}%`;
+const pct = (ratio) => (ratio == null ? "—" : `${(Number(ratio) * 100).toFixed(1)}%`);
 const round = (n) => Math.round(Number(n || 0));
-const dec1 = (n) => Number(n || 0).toFixed(1);
+const dec1 = (n) => (n == null ? "—" : Number(n).toFixed(1));
+
+const NO_ENTRIES = [];
+
+const fetchedLabel = (ms) => {
+  const date = new Date(ms);
+  const clock = { hour: "2-digit", minute: "2-digit" };
+  const isToday = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString(getCurrentLocale(), isToday ? clock : { day: "numeric", month: "short", ...clock });
+};
 
 const Leaderboard = ({ t }) => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -41,15 +57,16 @@ const Leaderboard = ({ t }) => {
   const [seasons, setSeasons] = useState([]);
   const [currentSeasonId, setCurrentSeasonId] = useState(null);
   const season = seasonParam || currentSeasonId;
-  const [entries, setEntries] = useState([]);
-  // True from the first render, not from the effect that follows it. The page
-  // always fetches on mount, so starting at false meant one painted frame of an
-  // empty table -- about 100px where 2,950px of standings belong -- and the
-  // explainer below it jumped from 602px to 3,500px. That single frame was the
-  // whole of this page's remaining 0.23 CLS.
+  // Kept with the selection it answers for: no rows under another region's
+  // selectors, and a refresh leaves them in place. Without an answer the skeleton
+  // stands in from the first render on, or everything below the table jumps.
+  const boardKey = [platform, gameMode, seasonParam || ""].join("|");
+  const [board, setBoard] = useState(null);
+  const [failedKey, setFailedKey] = useState(null);
+  const shown = board?.key === boardKey ? board : null;
+  const failed = failedKey === boardKey;
+  const entries = shown ? shown.entries : NO_ENTRIES;
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [updatedAt, setUpdatedAt] = useState(null);
   const [searchInput, setSearchInput] = useState("");
   const [nameFilter, setNameFilter] = useState("");
   const [selected, setSelected] = useState([]);
@@ -74,7 +91,7 @@ const Leaderboard = ({ t }) => {
     [searchParams, setSearchParams]
   );
 
-  // Load the season catalog whenever the platform changes.
+  // The season list, for the selector.
   useEffect(() => {
     let cancelled = false;
     getSeasons(platform)
@@ -90,29 +107,29 @@ const Leaderboard = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [platform, seasonParam]);
+  }, [platform]);
 
-  // Load the leaderboard whenever platform / mode / season / manual reload changes.
+  // No season in the address means the current one, and the server knows which
+  // that is. Waiting for the season list here would ask for the same board twice.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setError(null);
-    getLeaderboard(platform, gameMode, season)
+    setFailedKey(null);
+    getLeaderboard(platform, gameMode, seasonParam)
       .then((res) => {
         if (cancelled) return;
-        if (res?.data?.entries) {
-          setEntries(res.data.entries);
-          setUpdatedAt(new Date());
+        // PUBG has no such board: that is an empty one, not a failure.
+        const rows = res?.data?.entries || (res?.code === "not_found" ? NO_ENTRIES : null);
+        if (rows) {
+          setBoard({ key: boardKey, entries: rows, fetchedAt: res.data?.fetchedAt, stale: res.data?.stale });
+          // A picked player who has left the board has no row to untick.
+          setSelected((picked) => picked.filter((key) => rows.some((row) => rowKeyOf(row) === key)));
         } else {
-          setEntries([]);
-          if (res?.message) setError(t("pages.leaderboards.error"));
+          setFailedKey(boardKey);
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          setEntries([]);
-          setError(t("pages.leaderboards.error"));
-        }
+        if (!cancelled) setFailedKey(boardKey);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -120,12 +137,12 @@ const Leaderboard = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [platform, gameMode, season, reloadToken, t]);
+  }, [platform, gameMode, seasonParam, boardKey, reloadToken]);
 
   // Clear selection when the dataset changes.
   useEffect(() => {
     setSelected([]);
-  }, [platform, gameMode, season]);
+  }, [platform, gameMode, seasonParam]);
 
   const filtered = useMemo(() => {
     const q = nameFilter.trim().toLowerCase();
@@ -149,13 +166,13 @@ const Leaderboard = ({ t }) => {
         responsive: ["md"],
         render: (tier, row) => {
           if (!tier) return <span className="leaderboard-page__tier-empty">—</span>;
-          const label = `${tier}${row.subTier ? ` ${row.subTier}` : ""}`;
+          const label = row.subTier && !SINGLE_RANK_TIERS.has(tier.toLowerCase()) ? `${tier} ${row.subTier}` : tier;
           return (
             <span className="leaderboard-page__tier">
               <img
                 className="leaderboard-page__tier-icon"
-                src={row.tierIconUrl || row.tierIconFallbackUrl || "/images/ranks/opgg/unranked.webp"}
-                alt={label}
+                src={smallRankIcon(row.tierIconUrl || row.tierIconFallbackUrl || "/images/ranks/opgg/unranked.webp")}
+                alt=""
                 loading="lazy"
                 onError={(e) => {
                   if (row.tierIconFallbackUrl && e.currentTarget.src.indexOf(row.tierIconFallbackUrl) === -1) {
@@ -186,6 +203,8 @@ const Leaderboard = ({ t }) => {
 
   const rowSelection = {
     selectedRowKeys: selected,
+    // A search hides rows; without this antd forgets the ones already picked.
+    preserveSelectedRowKeys: true,
     // No select-all: Compare takes at most MAX_COMPARE players.
     hideSelectAll: true,
     onChange: (keys) => {
@@ -193,6 +212,7 @@ const Leaderboard = ({ t }) => {
       setSelected(keys.slice(-MAX_COMPARE));
     },
     getCheckboxProps: (row) => ({
+      "aria-label": t("pages.leaderboards.pick", { name: row.name }),
       disabled: !selected.includes(rowKeyOf(row)) && selectionFull,
     }),
     renderCell: (checked, row, index, node) => {
@@ -220,6 +240,10 @@ const Leaderboard = ({ t }) => {
     navigate(`/compare?${params.toString()}`);
   };
 
+  const seasonOptions = seasons
+    .filter((s) => s.seasonNumber >= FIRST_REGIONAL_SEASON)
+    .map((s) => ({ value: s.id, label: t("pages.leaderboards.seasonOption", { number: s.seasonNumber }) }));
+
   return (
     <div className="content leaderboard-page">
       {/* Shared with the static shell rather than written twice: the build
@@ -230,11 +254,14 @@ const Leaderboard = ({ t }) => {
         <Select
           className="leaderboard-page__platform"
           popupClassName="leaderboard-page__dropdown"
+          aria-label={t("pages.leaderboards.region")}
           value={platform}
           onChange={(value) => patchParams({ platform: value })}
           options={REGIONS}
         />
         <Radio.Group
+          role="radiogroup"
+          aria-label={t("pages.leaderboards.mode")}
           value={gameMode}
           onChange={(e) => patchParams({ mode: e.target.value })}
           optionType="button"
@@ -244,12 +271,15 @@ const Leaderboard = ({ t }) => {
         <Select
           className="leaderboard-page__season"
           popupClassName="leaderboard-page__dropdown"
-          value={season || undefined}
+          aria-label={t("pages.leaderboards.season")}
+          placeholder={t("pages.leaderboards.season")}
+          value={seasonOptions.some((s) => s.value === season) ? season : undefined}
           onChange={(value) => patchParams({ season: value })}
-          options={seasons.map((s) => ({ value: s.id, label: s.label || s.id }))}
+          options={seasonOptions}
         />
         <Input
           className="leaderboard-page__search"
+          aria-label={t("pages.leaderboards.search")}
           placeholder={t("pages.leaderboards.search")}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -267,17 +297,22 @@ const Leaderboard = ({ t }) => {
       </div>
 
       <div className="leaderboard-page__meta">
-        <span className="leaderboard-page__count">
-          {t("pages.leaderboards.showing", { count: filtered.length, total: entries.length })}
-        </span>
-        {updatedAt ? (
-          <span className="leaderboard-page__updated">
-            {t("pages.leaderboards.updated", { time: updatedAt.toLocaleTimeString() })}
+        {entries.length ? (
+          <span className="leaderboard-page__count">
+            {t("pages.leaderboards.showing", { count: filtered.length, total: entries.length })}
           </span>
+        ) : null}
+        {shown?.fetchedAt ? (
+          <span className="leaderboard-page__updated">
+            {t("pages.leaderboards.updated", { time: fetchedLabel(shown.fetchedAt) })}
+          </span>
+        ) : null}
+        {shown?.stale ? (
+          <span className="leaderboard-page__stale">{t("pages.leaderboards.stale")}</span>
         ) : null}
         {selected.length >= 2 ? (
           <Button
-            className="leaderboard-page__compare-btn"
+            className="leaderboard-page__compare-btn brand-btn"
             type="primary"
             size="small"
             icon={<SwapOutlined />}
@@ -288,11 +323,20 @@ const Leaderboard = ({ t }) => {
         ) : null}
       </div>
 
-      {error ? <Alert type="error" message={error} showIcon /> : null}
+      {failed ? (
+        <Alert
+          className="leaderboard-page__error"
+          type="error"
+          message={t(shown ? "pages.leaderboards.notUpdated" : "pages.leaderboards.error")}
+          showIcon
+        />
+      ) : null}
 
-      {loading ? (
+      {!shown && !failed ? (
         <LeaderboardSkeleton label={t("pages.leaderboards.loading")} columns={columns} rows={PAGE_SIZE} />
-      ) : (
+      ) : null}
+
+      {shown ? (
         <Table
           className="leaderboard-page__table"
           rowKey={rowKeyOf}
@@ -300,11 +344,11 @@ const Leaderboard = ({ t }) => {
           columns={columns}
           dataSource={filtered}
           pagination={{ pageSize: PAGE_SIZE, showSizeChanger: false }}
-          locale={{ emptyText: t("pages.leaderboards.empty") }}
+          locale={{ emptyText: t(entries.length ? "pages.leaderboards.noMatch" : "pages.leaderboards.empty") }}
           scroll={{ x: 720 }}
           size="middle"
         />
-      )}
+      ) : null}
 
       {/* Below the standings, and the same component the build writes into the
           static file. Until it existed this page carried 43 crawlable words and

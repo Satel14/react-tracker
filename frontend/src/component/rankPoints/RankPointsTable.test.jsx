@@ -51,6 +51,11 @@ describe("RankPointsTable", () => {
     expect(screen.queryByText(/top \d+%/i)).toBeNull();
   });
 
+  it("names the season it describes", () => {
+    render(<RankPointsTable t={t} data={payload()} />);
+    expect(screen.getByRole("table", { name: "Season 43: rank points at each cut" })).toBeInTheDocument();
+  });
+
   it("leads with the median", () => {
     render(<RankPointsTable t={t} data={payload()} />);
     // index 50 of the table above

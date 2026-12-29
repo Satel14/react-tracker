@@ -15,6 +15,7 @@
 const OUTCOMES = ["fresh", "cached", "stale", "coalesced"];
 
 let rankLookups;
+let incompleteLookups;
 let rateLimit;
 let rankPointReadings;
 
@@ -22,6 +23,7 @@ const tally = () => ({ count: 0, lastAt: 0 });
 
 function __resetRuntimeStats() {
   rankLookups = { fresh: 0, cached: 0, stale: 0, coalesced: 0 };
+  incompleteLookups = tally();
   rateLimit = tally();
   rankPointReadings = tally();
 }
@@ -41,6 +43,11 @@ const report = (counter) => ({
 function recordRankLookup(outcome) {
   if (!OUTCOMES.includes(outcome)) return;
   rankLookups[outcome] += 1;
+}
+
+// A lookup PUBG answered only in part: refused, failing and silent alike.
+function recordIncompleteLookup() {
+  bump(incompleteLookups);
 }
 
 function recordRateLimit() {
@@ -72,6 +79,7 @@ function getRuntimeStats() {
         ? Math.round(((total - rankLookups.fresh) / total) * 100)
         : null,
     },
+    incompleteLookups: report(incompleteLookups),
     rateLimit: report(rateLimit),
     rankPointReadings: report(rankPointReadings),
   };
@@ -79,6 +87,7 @@ function getRuntimeStats() {
 
 module.exports = {
   recordRankLookup,
+  recordIncompleteLookup,
   recordRateLimit,
   recordRankPointReading,
   getRuntimeStats,

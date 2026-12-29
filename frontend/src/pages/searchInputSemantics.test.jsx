@@ -43,7 +43,7 @@ const searchBox = (container) => {
 // Google Search Console flagged this site for "possible phishing during user
 // login" -- a false positive, because there is no login here at all. The likely
 // trigger is someone typing their Steam password into a box whose placeholder
-// mentions a Steam URL, which Chrome reports as password reuse.
+// mentioned a Steam URL at the time, which Chrome reports as password reuse.
 //
 // Nothing here can stop a person pasting a password into a text field. What it
 // can do is stop the field looking like a credential field to the browser: a

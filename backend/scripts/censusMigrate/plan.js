@@ -12,19 +12,7 @@
 // not a correctness measure -- worth having anyway, since reading rows out of a
 // database that just ran out of transfer allowance is the whole problem.
 
-// Column order is load-bearing: it has to match the INSERT in migrate.js, which
-// in turn matches the collector's own INSERT in modules/tierCensus/pgStore.js.
-const COLUMNS = [
-  "shard",
-  "season_id",
-  "window_date",
-  "match_id",
-  "account_id",
-  "tier",
-  "sub_tier",
-  "rank_point",
-  "observed_at",
-];
+const COLUMNS = require("../../modules/tierCensus/columns").COLUMNS.map(({ name }) => name);
 
 // `id` is deliberately absent. It is a BIGSERIAL the target generates for
 // itself; carrying the source's values across would collide with rows the

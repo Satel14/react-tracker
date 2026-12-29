@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import { Link } from "react-router-dom";
 import { profilePath } from "../../helpers/profileLink";
 import { formatClock as fmtSurvival } from "../../helpers/formatClock";
@@ -63,4 +63,4 @@ const MatchScoreboard = ({ scoreboard, platform, t }) => {
   );
 };
 
-export default MatchScoreboard;
+export default memo(MatchScoreboard);

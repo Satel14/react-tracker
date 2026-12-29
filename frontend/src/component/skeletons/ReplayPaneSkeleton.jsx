@@ -13,13 +13,12 @@ const ReplayPaneSkeleton = ({ label, teams = 8 }) => (
         </div>
         <p className="match-replay__hint"><Tile variant="label" /></p>
       </div>
-    </div>
-
-    <div className="match-replay__controls">
-      <Tile variant="button" />
-      <Tile variant="text" />
-      <Tile variant="label" />
-      <Tile variant="button" />
+      <div className="match-replay__controls">
+        <Tile variant="button" />
+        <Tile variant="text" />
+        <Tile variant="label" />
+        <Tile variant="button" />
+      </div>
     </div>
 
     <div className="replay-roster">

@@ -196,3 +196,17 @@ test("keeps a name's own colour when it becomes a link", () => {
     expect(a.className).toContain("profile-link");
   }
 });
+
+test("does not render again while nothing about the players changed", () => {
+  // The page renders ten times a second while the match plays; the roster changes once a second.
+  const spy = vi.fn(t);
+  const rows = [row({ name: "Me", accountId: "a.me" })];
+  const onSelect = () => {};
+  const ui = (list) => <ReplayRoster rows={list} focusedAccountId={null} onSelect={onSelect} platform="steam" t={spy} />;
+  const { rerender } = render(ui(rows));
+  const calls = spy.mock.calls.length;
+  rerender(ui(rows));
+  expect(spy.mock.calls.length).toBe(calls);
+  rerender(ui([...rows]));
+  expect(spy.mock.calls.length).toBeGreaterThan(calls);
+});

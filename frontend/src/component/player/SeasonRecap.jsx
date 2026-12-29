@@ -9,7 +9,8 @@ import { recapFigures } from "../../helpers/seasonRecapCard";
 
 const OUT_OF = 100;
 
-const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, loadDistribution = getRankDistribution }) => {
+// `unanswered`: PUBG did not say how the ranked season went.
+const SeasonRecap = ({ t, season, seasons, playerName, platform, unanswered = false, onOpenSeason, loadDistribution = getRankDistribution }) => {
   const recap = seasonRecap(season);
   const previous = season?.isCurrentSeason ? previousSeason(season.id, seasons) : null;
   // From any past season, one click back to the one being played.
@@ -46,8 +47,8 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
     };
   }, [seasonId, rankPoint, shard, loadDistribution]);
 
-  const finishedWithoutRanked = !recap && season && !season.isCurrentSeason;
-  if (!recap && !previous && !finishedWithoutRanked) return null;
+  const withoutRanked = !recap && season && (unanswered || !season.isCurrentSeason);
+  if (!recap && !previous && !withoutRanked) return null;
 
   const language = getLanguage();
   const label = (key, values) => t(`pages.player.recap.${key}`, values);
@@ -80,14 +81,14 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
   ) : null;
 
   // Reached by "Season N recap →", so it must answer rather than vanish.
-  if (finishedWithoutRanked) {
+  if (withoutRanked) {
     return (
       <section className="player-card season-recap season-recap--empty">
         <div className="player-card__head">
-          <h3>{label("titleFinal", { season: seasonNumberOf(season.id) })}</h3>
-          {backLink}
+          <h3>{label(season.isCurrentSeason ? "titleSoFar" : "titleFinal", { season: seasonNumberOf(season.id) })}</h3>
+          {previousLink || backLink}
         </div>
-        <p className="season-recap__empty">{label("noRanked")}</p>
+        <p className="season-recap__empty">{unanswered ? t("pages.player.unanswered.recap") : label("noRanked")}</p>
       </section>
     );
   }
@@ -96,6 +97,9 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
     return <div className="season-recap season-recap--link-only">{previousLink}</div>;
   }
 
+  // The census samples Steam and, but for the first days after a reset, the
+  // season being played.
+  const awaitsStanding = shard === "steam" && !recap.finished && rankPoint !== null;
   const title = label(recap.finished ? "titleFinal" : "titleSoFar", { season: recap.season });
   const figures = recapFigures(recap, { language });
 
@@ -113,8 +117,10 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, onOpenSeason, l
           <span className="season-recap__peak">{label("peak", { rp: figures.peakRankPoint })}</span>
         ) : null}
       </div>
-      {percentile !== null ? (
-        <p className="season-recap__percentile">{t("pages.player.percentile.line", { n: percentile })}</p>
+      {percentile !== null || awaitsStanding ? (
+        <p className="season-recap__percentile">
+          {percentile !== null ? t("pages.player.percentile.line", { n: percentile }) : null}
+        </p>
       ) : null}
 
       <ul className="season-recap__stats" aria-label={title}>

@@ -27,6 +27,8 @@
   --zone-storm: #c8a25a;
   // Electric violet: the "unnatural" hazard, and nothing else on the map is purple.
   --zone-emp: #8f6bff;
+  // The ring of the blue zone. The next safe circle is --text-strong, as in the game.
+  --zone-blue: #5ab4ff;
   // Magenta is the last unclaimed high-chroma hue; a loot pin must not read as a zone.
   --crate: #ff3ec8;
   // Sky cyan, the brightest of the six, so a hairline path survives the gas overlay.

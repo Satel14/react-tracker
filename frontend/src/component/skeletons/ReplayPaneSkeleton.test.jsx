@@ -27,7 +27,8 @@ describe("ReplayPaneSkeleton", () => {
 
   it("reserves the controls row below the stage", () => {
     const { container } = renderSkeleton();
-    const controls = container.querySelector(".match-replay__controls");
+    // Inside the layout block, as on the page: the bar sticks within it.
+    const controls = container.querySelector(".match-replay__layout .match-replay__controls");
     expect(controls).not.toBeNull();
     expect(controls.querySelectorAll(".skeleton").length).toBeGreaterThan(1);
   });

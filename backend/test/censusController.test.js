@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const { createCensusController } = require("../controllers/census");
-const { recordDbError, __resetDbHealth } = require("../modules/db/health");
+const { recordDbError, recordDbOk, __resetDbHealth } = require("../modules/db/health");
 const { ROW_MIN_LOBBIES } = require("../modules/tierCensus/lobbyMix");
 const { __setPool } = require("../modules/db/pool");
 const { __resetTierCensusStore } = require("../modules/tierCensus/pgStore");
@@ -47,6 +47,10 @@ const build = (over = {}) => createCensusController({
   readCoverage: async () => coverage(),
   readLatestSeason: async () => null,
   readRankPoints: async () => [],
+  readLobbyCounts: async () => [],
+  readLobbyTiers: async () => [],
+  readClosedDays: async () => [],
+  closeDay: async () => true,
   currentSeason: async () => SEASON,
   // Stubbed in the shared builder rather than per test: the real ones reach
   // PUBG's catalog and the season-dates file, and no unit test here wants
@@ -242,32 +246,127 @@ test("a thin sample is not published as if it were a measurement", async () => {
   assert.equal(res.body.data.tiers[0].publishable, false);
 });
 
-// --- not spending an hour on a day we already have ---
+// --- going on with a day that was cut short ---
 
-test("the run hands the collector a way to check the window against the store", async () => {
+test("the run hands the collector a way to ask how much of each lobby is stored", async () => {
   let options = null;
   const asked = [];
   const controller = build({
     collect: async (o) => { options = o; return collected(); },
-    windowCollected: async (q) => { asked.push(q); return true; },
+    readLobbyCounts: async (q) => { asked.push(q); return [{ matchId: "m1", players: 15 }]; },
   });
 
   await controller.runCensus(authed, makeRes());
   await controller.__idle();
 
-  assert.equal(typeof options.windowCollected, "function", "no guard was passed down");
-  assert.equal(await options.windowCollected("2026-08-30"), true);
+  // The season is the one the collector settled on for that day, which is not
+  // always the one the run opened with.
+  assert.deepEqual(await options.lobbiesHeld("2026-09-08", "division.bro.official.pc-2018-41"), [{ matchId: "m1", players: 15 }]);
   assert.deepEqual(asked, [{
     shard: "steam",
-    seasonId: "division.bro.official.pc-2018-42",
-    windowDate: "2026-08-30",
-  }], "the guard has to name the shard and season it is asking about");
+    seasonId: "division.bro.official.pc-2018-41",
+    windowDate: "2026-09-08",
+  }]);
+});
 
-  // And when the window turns out to belong to the season before, the guard
-  // has to ask about that one -- otherwise it answers about a day nobody is
-  // going to write.
-  await options.windowCollected("2026-09-08", "division.bro.official.pc-2018-41");
-  assert.equal(asked[1].seasonId, "division.bro.official.pc-2018-41");
+test("the run hands the collector the ledger to read and to write", async () => {
+  let options = null;
+  const asked = [];
+  const written = [];
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    readClosedDays: async (q) => { asked.push(q); return [{ windowDate: "2026-08-30", seasonId: SEASON, refused: false }]; },
+    closeDay: async (day) => { written.push(day); return true; },
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.deepEqual(await options.closedDays(["2026-08-29", "2026-08-30"]), ["2026-08-30"]);
+  assert.deepEqual(asked, [{ shard: "steam", days: ["2026-08-29", "2026-08-30"] }]);
+
+  await options.closeDay({ windowDate: "2026-08-31", seasonId: SEASON, lobbies: 126 });
+  assert.deepEqual(written, [{ shard: "steam", windowDate: "2026-08-31", seasonId: SEASON, lobbies: 126 }]);
+});
+
+test("with every day in the ledger a real run asks PUBG for nothing", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => { asked.push(url); throw new Error("no network in tests"); });
+  const controller = build({
+    collect: undefined,
+    readClosedDays: async ({ days }) => days.map((windowDate) => ({ windowDate, seasonId: SEASON, refused: false })),
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.skipped, true);
+  assert.match(res.body.data.result.skipReason, /nothing in reach/);
+  assert.deepEqual(asked, []);
+});
+
+// A day finished under the old season stays finished when the calendar moves
+// on, or the same lobbies would be stored a second time under the new one.
+test("a finished day is closed whichever season it was filed under", async () => {
+  let options = null;
+  const controller = acrossTheReset({
+    collect: async (o) => { options = o; return collected(); },
+    readClosedDays: async () => [{ windowDate: "2026-09-12", seasonId: "division.bro.official.pc-2018-42", refused: false }],
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2026-09-12"), "division.bro.official.pc-2018-43");
+  assert.deepEqual(await options.closedDays(["2026-09-12"]), ["2026-09-12"]);
+});
+
+// Once the owner corrects the date, the rule names another season for the same
+// day, and then it has to be collected after all.
+test("a refused day is closed only for the season it was refused under", async () => {
+  const closedUnder = async (refusedSeason) => {
+    let options = null;
+    const controller = acrossTheReset({
+      collect: async (o) => { options = o; return collected(); },
+      readClosedDays: async () => [{ windowDate: "2026-09-08", seasonId: refusedSeason, refused: true }],
+    });
+    await controller.runCensus(authed, makeRes());
+    await controller.__idle();
+    return options.closedDays(["2026-09-08"]);
+  };
+
+  // The rule files 8 September under Season 42.
+  assert.deepEqual(await closedUnder("division.bro.official.pc-2018-42"), ["2026-09-08"]);
+  assert.deepEqual(await closedUnder("division.bro.official.pc-2018-43"), []);
+});
+
+test("status says when a day was refused", async () => {
+  const controller = build({
+    collect: async () => collected({ stored: 0, skipped: true, refused: true, skipReason: "most players have no tier" }),
+  });
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.refused, true);
+  assert.equal(res.body.data.result.skipReason, "most players have no tier");
+});
+
+test("status says how far the day got", async () => {
+  const controller = build({
+    collect: async () => collected({ seasonId: SEASON, lobbies: 67, finished: false }),
+  });
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  const res = makeRes();
+  await controller.getStatus(authed, res);
+  assert.equal(res.body.data.result.seasonId, SEASON);
+  assert.equal(res.body.data.result.lobbies, 67);
+  assert.equal(res.body.data.result.finished, false);
 });
 
 // The only path an observation has into Postgres. Nothing else in the run
@@ -334,6 +433,53 @@ test("an ordinary run is not reported as skipped", async () => {
   const res = makeRes();
   await controller.getStatus(authed, res);
   assert.equal(res.body.data.result.skipped, false);
+});
+
+// --- one day as a file ---
+
+const ONE_DAY = { day: "2026-12-27", season: "division.bro.official.pc-2018-44" };
+
+test("hands the job one day as tier counts per lobby", async () => {
+  const asked = [];
+  const controller = build({ readLobbyTiers: async (q) => { asked.push(q); return [{ gold: 9, silver: 6 }]; } });
+  const res = makeRes();
+
+  await controller.getLobbies({ ...authed, query: ONE_DAY }, res);
+
+  assert.deepEqual(asked, [{ shard: "steam", seasonId: ONE_DAY.season, windowDate: ONE_DAY.day }]);
+  assert.deepEqual(res.body, {
+    status: 200,
+    data: {
+      shard: "steam", seasonId: ONE_DAY.season, windowDate: ONE_DAY.day, perMatch: 15,
+      lobbies: [{ gold: 9, silver: 6 }],
+    },
+  });
+});
+
+// It reads a day of rows on every call, so it is not for the public.
+test("one day's lobbies are not public, and a malformed question never reaches the database", async () => {
+  let asked = 0;
+  const controller = build({ readLobbyTiers: async () => { asked += 1; return []; } });
+
+  const stranger = makeRes();
+  await controller.getLobbies({ headers: {}, query: ONE_DAY }, stranger);
+  assert.equal(stranger.statusCode, 404);
+
+  for (const query of [{}, { ...ONE_DAY, day: "yesterday" }, { ...ONE_DAY, season: "44" }, { ...ONE_DAY, day: ["2026-12-27"] }]) {
+    const res = makeRes();
+    await controller.getLobbies({ ...authed, query }, res);
+    assert.equal(res.statusCode, 422);
+  }
+  assert.equal(asked, 0);
+});
+
+test("the routes the nightly job calls exist", () => {
+  const routes = [];
+  const add = (method) => (route, handler) => { assert.equal(typeof handler, "function", route); routes.push(`${method} ${route}`); };
+  require("../routes/census")({ get: add("GET"), post: add("POST") });
+  assert.deepEqual(routes.sort(), [
+    "GET /api/census/distribution", "GET /api/census/lobbies", "GET /api/census/status", "POST /api/census/run",
+  ]);
 });
 
 // --- which season the census is about ---
@@ -519,6 +665,43 @@ test("the last-resort season is the newest one the dates file knows about", asyn
   assert.equal(options.seasonId, newest);
 });
 
+// Between a reset and the deploy that raises it, the last-resort season is the
+// one that has just ended. Its table is closed: a day of the new season stored
+// there would change final numbers and be lost to the new one.
+test("the last-resort season takes no day after its own end", async () => {
+  let options = null;
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    currentSeason: async () => { throw new Error("PUBG API error: 503"); },
+    startDateOf: () => "2026-11-04T08:30:00Z",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2027-01-05"), options.seasonId);
+  assert.equal(options.seasonFor("2027-01-06"), null);
+  assert.equal(options.seasonFor("2027-01-07"), null);
+});
+
+// PUBG has the last word on which season is running. If it keeps one open past
+// the date in the file, those days are real days of it.
+test("a season PUBG still calls current keeps its days past the recorded end", async () => {
+  let options = null;
+  const controller = build({
+    collect: async (o) => { options = o; return collected(); },
+    currentSeason: async () => "division.bro.official.pc-2018-44",
+    startDateOf: () => "2026-11-04T08:30:00Z",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  });
+
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+
+  assert.equal(options.seasonFor("2027-01-09"), "division.bro.official.pc-2018-44");
+});
+
 test("asks the catalog once for the run, not once per player", async () => {
   let asked = 0;
   const controller = build({
@@ -619,6 +802,46 @@ test("does not fall back onto the season it is already serving", async () => {
   assert.equal(res.body.data.seasonId, SEASON);
   assert.equal(res.body.data.current, true);
   assert.equal(coverageCalls, 1, "the same season must not be read twice");
+});
+
+// --- how old the season was when it was measured ---
+
+const measuredTo = (lastDate, over = {}) => build({
+  currentSeason: async () => "division.bro.official.pc-2018-45",
+  readCoverage: async () => coverage({ windows: 7, matches: 900, firstDate: "2027-01-07", lastDate }),
+  ...over,
+});
+
+test("says how many days into the season the newest sample is", async () => {
+  const body = await bodyOf(measuredTo("2027-01-13", { startDateOf: () => "2027-01-06T08:30:00Z" }));
+  // Of the sample, not of today: a number that moved by itself would make the
+  // nightly job commit an unchanged reading every day.
+  assert.equal(body.data.seasonDay, 7);
+});
+
+test("counts a new season nobody has recorded yet from the old one's end", async () => {
+  const body = await bodyOf(measuredTo("2027-01-13", {
+    previousSeason: async () => "division.bro.official.pc-2018-44",
+    endDateOf: (id) => (id === "division.bro.official.pc-2018-44" ? "2027-01-06T00:00:00Z" : null),
+  }));
+  assert.equal(body.data.seasonDay, 7);
+});
+
+test("leaves the season's age out rather than guess it", async () => {
+  assert.equal((await bodyOf(measuredTo("2027-01-13"))).data.seasonDay, null);
+  assert.equal((await bodyOf(measuredTo("2027-01-13", {
+    previousSeason: async () => { throw new Error("PUBG API error: 503"); },
+  }))).data.seasonDay, null);
+
+  // An older season on the page: the season below the current one is this one.
+  const body = await bodyOf(measuredTo("2027-01-05", {
+    readCoverage: async ({ seasonId }) => (seasonId.endsWith("45") ? coverage({ windows: 1 }) : coverage({ windows: 7, lastDate: "2027-01-05" })),
+    readLatestSeason: async () => "division.bro.official.pc-2018-44",
+    previousSeason: async () => "division.bro.official.pc-2018-44",
+    endDateOf: () => "2027-01-06T00:00:00Z",
+  }));
+  assert.equal(body.data.current, false);
+  assert.equal(body.data.seasonDay, null);
 });
 
 // --- the RP table the player page reads ---
@@ -753,6 +976,100 @@ test("a payload built while the database is failing is not cacheable downstream"
   assert.equal(res.body.data.accounts, 0);
 });
 
+// Which season is current was a guess, so "current: true" is one too. It may
+// stand in for a minute, not for six hours and not in anybody else's cache.
+test("a result built on the last-resort season is held for a minute and not cached downstream", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let catalogIsDown = true;
+  const controller = build({
+    currentSeason: async () => { if (catalogIsDown) throw new Error("PUBG API error: 503"); return "division.bro.official.pc-2018-45"; },
+    readCoverage: async () => coverage({ windows: 7, matches: 900 }),
+  });
+
+  const guessed = makeRes();
+  await controller.getDistribution({ query: {} }, guessed);
+  assert.equal(guessed.headers["Cache-Control"], "no-store");
+
+  catalogIsDown = false;
+  at += 61_000;
+  const known = makeRes();
+  await controller.getDistribution({ query: {} }, known);
+  assert.equal(known.body.data.seasonId, "division.bro.official.pc-2018-45");
+  assert.match(known.headers["Cache-Control"], /^public, max-age=/);
+});
+
+// PUBG can be away for days while Postgres is fine, and every build reads all the
+// rows of the week: about a megabyte of Neon transfer.
+test("while the season stays a guess the rows are read once in six hours, not every minute", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let reads = 0;
+  let asked = 0;
+  const controller = build({
+    currentSeason: async () => { asked += 1; throw new Error("PUBG API error: 503"); },
+    readCoverage: async () => coverage({ windows: 7, matches: 900 }),
+    readWindow: async () => { reads += 1; return [{ matchId: 1, tier: "gold" }]; },
+  });
+  const visit = async () => {
+    const res = makeRes();
+    await controller.getDistribution({ query: {} }, res);
+    return res;
+  };
+
+  const first = await visit();
+  for (let minute = 1; minute <= 60; minute += 1) {
+    at += 61_000;
+    await visit();
+    const later = await visit();
+    assert.deepEqual(later.body, first.body);
+    assert.equal(later.headers["Cache-Control"], "no-store");
+  }
+  assert.equal(reads, 1);
+  assert.equal(asked, 61, "PUBG is asked once a minute, so that the guess ends with the outage");
+
+  at += 5 * 3600_000;
+  await visit();
+  assert.equal(reads, 2);
+});
+
+test("a guess built without its rows is built again a minute later", async (t) => {
+  let at = 1_000_000;
+  t.mock.method(Date, "now", () => at);
+  let databaseIsDown = true;
+  const controller = build({
+    currentSeason: async () => { throw new Error("PUBG API error: 503"); },
+    readWindow: async () => {
+      if (databaseIsDown) { recordDbError("census", "query timeout"); return []; }
+      recordDbOk("census");
+      return [{ matchId: 1, tier: "gold" }];
+    },
+  });
+
+  assert.equal((await bodyOf(controller)).data.accounts, 0);
+  databaseIsDown = false;
+  at += 61_000;
+  assert.equal((await bodyOf(controller)).data.accounts, 1);
+});
+
+// A failed coverage read reports no windows, which is also what a season on its
+// first day reports. Only the second one may put the old season on the page.
+test("a coverage read that failed does not bring back the season before", async () => {
+  let askedForOlder = 0;
+  const controller = build({
+    currentSeason: async () => "division.bro.official.pc-2018-43",
+    readCoverage: async () => { recordDbError("census", "query timeout"); return coverage(); },
+    readLatestSeason: async () => { askedForOlder += 1; return "division.bro.official.pc-2018-42"; },
+  });
+
+  const res = makeRes();
+  await controller.getDistribution({ query: {} }, res);
+
+  assert.equal(res.body.data.seasonId, "division.bro.official.pc-2018-43");
+  assert.equal(askedForOlder, 0);
+  assert.equal(res.headers["Cache-Control"], "no-store");
+});
+
 // The census tables answered; something else did not. Treating that as a census
 // outage costs every visitor a fresh ~12k-row rebuild -- roughly a megabyte of
 // Neon transfer a minute, which is the blowout the six-hour cache prevents.
@@ -825,6 +1142,39 @@ test("a finished run drops the cached result rather than waiting out its TTL", a
 
   await controller.getDistribution({ query: {} }, makeRes());
   assert.equal(reads, 2, "new observations mean the published figure moved");
+});
+
+// The second daily run usually finds nothing to do, and a cold rebuild reads
+// every row of the week.
+test("a run that stored nothing leaves the published result cached", async () => {
+  let reads = 0;
+  const controller = build({
+    readWindow: async () => { reads += 1; return []; },
+    collect: async () => collected({ observations: [], stored: 0, skipped: true }),
+  });
+
+  await controller.getDistribution({ query: {} }, makeRes());
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+  await controller.getDistribution({ query: {} }, makeRes());
+
+  assert.equal(reads, 1);
+});
+
+// Batches land while the run goes, so a run that then broke has stored rows.
+test("a run that failed half way drops the cached result", async () => {
+  let reads = 0;
+  const controller = build({
+    readWindow: async () => { reads += 1; return []; },
+    collect: async () => { throw new Error("boom"); },
+  });
+
+  await controller.getDistribution({ query: {} }, makeRes());
+  await controller.runCensus(authed, makeRes());
+  await controller.__idle();
+  await controller.getDistribution({ query: {} }, makeRes());
+
+  assert.equal(reads, 2);
 });
 
 // The clear races the build. A distribution already in flight when the run
@@ -989,6 +1339,16 @@ test("the payload reports how many windows carry the benchmark columns", async (
   // Beside `windows`, and deliberately not the same number: `windows` counts
   // days collected, this counts days that can carry a benchmark.
   assert.equal(body.data.windows, 7);
+});
+
+// One day of 2026-12 was never collected, and nothing outside the database could
+// tell: the reading counted six windows and named none of them.
+test("the payload names the days missing from its window", async () => {
+  const controller = build({
+    readCoverage: async () => coverage({ windows: 6, firstDate: "2026-11-28", lastDate: "2026-12-04", missingDays: ["2026-12-01"] }),
+  });
+  assert.deepEqual((await bodyOf(controller)).data.missingDays, ["2026-12-01"]);
+  assert.deepEqual((await bodyOf(build())).data.missingDays, []);
 });
 
 // Absence is unknown, and unknown reads as zero here rather than as undefined:

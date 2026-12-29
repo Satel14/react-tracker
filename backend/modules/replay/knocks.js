@@ -50,8 +50,8 @@ function extractKnocks(telemetry, clock) {
       // weapon table, and one gun has to read the same in a knock line as in
       // the kill line under it. A knock the zone or a fall made has no
       // attacker, and then this names what did it.
-      w: ev.damageCauserName ? telemetryWeaponName(ev.damageCauserName) : null,
-      wi: weaponIcon(ev.damageCauserName),
+      w: ev.damageCauserName ? telemetryWeaponName(ev.damageCauserName, ev.damageTypeCategory) : null,
+      wi: weaponIcon(ev.damageCauserName, ev.damageTypeCategory),
       wk: weaponIconKey(ev.damageCauserName),
       r: ev.damageReason || null,
       dist: distanceMetres(ev.distance),

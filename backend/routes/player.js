@@ -12,7 +12,10 @@ const {
   replayLimiter,
   analysisLimiter,
   readLimiter,
+  createApiLimiter,
 } = require("../modules/apiRateLimiters");
+
+const scoreboardLimiter = createApiLimiter({ limit: 60 });
 
 module.exports = (app) => {
   const router = asyncRoutes(app);
@@ -74,6 +77,12 @@ module.exports = (app) => {
     replayLimiter,
     PlayerController.validate("getMatchReplay"),
     PlayerController.getMatchReplay
+  );
+  router.get(
+    "/api/match/:matchId/scoreboard",
+    scoreboardLimiter,
+    PlayerController.validate("getMatchScoreboard"),
+    PlayerController.getMatchScoreboard
   );
   router.get(
     "/api/match/:matchId/analysis",

@@ -34,9 +34,8 @@ const diamond = {
 const t = (key, params) =>
   params ? `${key}:${Object.values(params).join("|")}` : key;
 
-// The median, not the average. An average of per-match damage is dragged up by
-// the few enormous games, and the question the page is read with -- "is this
-// normal for Gold" -- is a question about the typical player.
+// The median is the large number. An average of per-match damage is dragged up by
+// the few enormous games.
 it("draws a row per tier with the tier's median", () => {
   render(<BenchmarkTable rows={[gold, diamond]} t={t} />);
   expect(screen.getAllByRole("row")).toHaveLength(3); // header + two tiers
@@ -55,6 +54,18 @@ it("prints the middle 50% under the median, in the column's own units", () => {
   expect(screen.getByText("94 – 271")).toBeInTheDocument();
   expect(screen.getByText("8.2 – 21.7")).toBeInTheDocument();
   expect(screen.getByText("27% – 86%")).toBeInTheDocument();
+});
+
+// The profile page shows averages, so that is what a visitor arrives with. Hidden
+// in a hover title it left them comparing it with the median, two tiers too low.
+it("prints the tier's average in the cell, in the column's own units", () => {
+  render(<BenchmarkTable rows={[gold]} t={t} />);
+  const damage = screen.getByText("168").closest("td");
+  expect(damage.querySelector(".stats-by-rank__average")).toHaveTextContent("pages.statsByRank.table.average:204");
+  for (const value of ["1.4", "15.1", "55%"]) {
+    expect(screen.getByText(`pages.statsByRank.table.average:${value}`)).toBeInTheDocument();
+  }
+  expect(screen.getByText("38%").querySelector(".stats-by-rank__average")).toBeNull();
 });
 
 // Direction in words, no arithmetic for the reader: "beats 58% of teams", not

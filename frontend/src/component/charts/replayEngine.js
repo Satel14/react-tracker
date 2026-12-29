@@ -1,3 +1,5 @@
+import { backSince, diedAt } from "../../helpers/replayLives";
+
 export const advanceClock = (t, dtMs, speed, duration) => {
   const next = t + (dtMs / 1000) * speed;
   if (next >= duration) return { t: duration, playing: false };
@@ -51,11 +53,12 @@ const heldIndex = (positions, t) => {
 };
 
 // Health and the flag mask step-hold. A 10 s health snapshot interpolated
-// would report a reading the telemetry never made.
-const heldSample = (positions, t) => {
+// would report a reading the telemetry never made. A reading from before `since`
+// belongs to an earlier life.
+const heldSample = (positions, t, since) => {
   const list = Array.isArray(positions) ? positions : [];
   const i = list.length === 0 ? -1 : heldIndex(list, t);
-  if (i < 0) return { h: 100, f: 0 };
+  if (i < 0 || list[i].t < since) return { h: 100, f: 0 };
   const sample = list[i];
   // A legacy payload carries neither, so an absent reading means "unhurt, on
   // foot" rather than zero health and no flags.
@@ -77,8 +80,8 @@ export const rosterAt = (players, kills, t) => {
   }
   return (players || [])
     .map((p) => {
-      const alive = p.deathTime == null || t <= p.deathTime;
-      const { h, f } = heldSample(p.positions, t);
+      const alive = diedAt(p, t) === null;
+      const { h, f } = heldSample(p.positions, t, backSince(p, t));
       return {
         name: p.name,
         accountId: p.accountId,

@@ -73,6 +73,14 @@ test("decodes a two-player format-2 payload to exact hand-computed samples", () 
   expect(out.players[1].positions).toEqual([{ t: 45, x: -200, y: 0, h: 88, f: 2 }]);
 });
 
+test("reads the times a player was out of the match, and none from an older payload", () => {
+  const payload = wire();
+  payload.players[0].out = [[60, 90], [20, 40], [70, null]];
+  const [a, b] = decodeReplay(payload).players;
+  expect(a.out).toEqual([[20, 40], [60, 90]]);
+  expect(b.out).toEqual([]);
+});
+
 test("keeps every other player field exactly as received", () => {
   const [a, b] = decodeReplay(wire()).players;
   expect(a.name).toBe("A");

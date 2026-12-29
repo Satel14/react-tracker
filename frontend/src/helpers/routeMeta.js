@@ -122,7 +122,7 @@ export const ROUTE_META = [
       "Average damage, kills, minutes alive and finishing position for each PUBG ranked tier, measured from a daily sample of ranked lobbies.",
     h1: "What does a PUBG player of your rank actually do?",
     intro:
-      "Damage, kills, minutes alive and finishing position for a typical player of each ranked tier — measured from a daily random sample of ranked lobbies, not estimated.",
+      "What players of each ranked tier do in a single match: damage, kills, minutes alive and teams beaten, measured from a daily random sample of ranked lobbies.",
     sitemap: true,
     body: true,
   },
@@ -190,7 +190,7 @@ export const ROUTE_META = [
       "Середня шкода, вбивства, хвилини життя і місце у фініші для кожного рейтингового тіру PUBG, виміряно з добової вибірки рейтингових лобі.",
     h1: "Що насправді робить у матчі гравець твого рангу?",
     intro:
-      "Шкода, вбивства, хвилини життя і місце у фініші для типового гравця кожного рейтингового тіру — виміряно з добової випадкової вибірки рейтингових лобі, а не оцінено.",
+      "Що гравці кожного рейтингового тіру роблять за один матч: шкода, вбивства, хвилини життя і скільки команд обійшли. Виміряно з добової випадкової вибірки рейтингових лобі.",
     sitemap: true,
     body: true,
   },

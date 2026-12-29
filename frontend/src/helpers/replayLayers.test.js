@@ -50,6 +50,16 @@ test("lifetimeSeconds is honoured", () => {
   expect(win.activeAt(11.5, [])[0].age).toBeCloseTo(0.5, 10);
 });
 
+test("a stretched window keeps shots and throws up longer and ages them slower", () => {
+  const shots = createShotWindow(packShots([shot(10, 500)]));
+  expect(shots.activeAt(12, [])).toHaveLength(0);
+  expect(shots.activeAt(12, [], 4)[0].age).toBeCloseTo(2 / 6, 10);
+  expect(shots.activeAt(16, [], 4)).toHaveLength(0);
+  const throws = createThrowWindow([{ t: 10, k: 0, ax: 1, ay: 1, vx: null, vy: null }], []);
+  expect(throws.activeAt(15, [])).toHaveLength(0);
+  expect(throws.activeAt(15, [], 2)[0].age).toBeCloseTo(5 / 8, 10);
+});
+
 test("the cap keeps the newest shots when more than cap are live", () => {
   const rows = Array.from({ length: 200 }, (_, i) => shot(500 + i * 0.001, i));
   const out = createShotWindow(packShots(rows)).activeAt(500.5, []);

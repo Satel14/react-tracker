@@ -24,6 +24,17 @@ test("renders the weapon breakdown", () => {
   expect(screen.getByText("M416")).toBeInTheDocument();
 });
 
+test("puts a dash where PUBG named no weapon", () => {
+  const { container } = render(
+    <DamageBreakdown
+      damage={{ ...damage, dealtByWeapon: [{ weapon: null, weaponKey: "Something_New_C", damage: 40, hits: 1 }] }}
+      focalPresent
+      t={t}
+    />
+  );
+  expect(container.querySelector(".damage__weapon-name").textContent).toBe("—");
+});
+
 describe("weapon share bars", () => {
   const fills = (container) =>
     [...container.querySelectorAll(".damage__weapon-fill")].map((el) => el.style.width);

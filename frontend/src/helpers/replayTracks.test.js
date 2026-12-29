@@ -265,3 +265,115 @@ test("a payload with no landing time never reports a canopy", () => {
     expect(tracks.outFalling[0]).toBe(0);
   }
 });
+
+// --- deaths a player comes back from ----------------------------------------
+
+const recalled = (over = {}) => ({
+  name: "R", accountId: "a.r", teamId: 1, isFocal: false,
+  positions: [
+    { t: 0, x: 0, y: 0, h: 100, f: 0 },
+    { t: 10, x: 100, y: 0, h: 80, f: 0 },
+    { t: 14, x: 140, y: 0, h: 0, f: 0 },
+    { t: 60, x: 5000, y: 3000, h: 100, f: 0 },
+    { t: 70, x: 5000, y: 3100, h: 90, f: 0 },
+    { t: 75, x: 5000, y: 3150, h: 0, f: 0 },
+  ],
+  out: [[14, 55]], deathTime: 75, dropTime: null, ...over,
+});
+
+test("a recalled player lies where he fell until he is back, then plays on", () => {
+  const tracks = buildTracks([recalled()]);
+  const at = (t) => {
+    sampleTracks(tracks, t);
+    return [tracks.outState[0], tracks.outX[0], tracks.outY[0]];
+  };
+  expect(at(12)).toEqual([STATE.ALIVE, 120, 0]);
+  expect(at(14)).toEqual([STATE.DEAD, 140, 0]);
+  expect(at(40)).toEqual([STATE.DEAD, 140, 0]);
+  expect(at(54.9)).toEqual([STATE.DEAD, 140, 0]);
+  // Back at 55, first seen at 60: he waits at that spot rather than gliding to it.
+  expect(at(55)).toEqual([STATE.ALIVE, 5000, 3000]);
+  expect(at(65)).toEqual([STATE.ALIVE, 5000, 3050]);
+  expect(at(75)).toEqual([STATE.DEAD, 5000, 3150]);
+  expect(at(900)).toEqual([STATE.DEAD, 5000, 3150]);
+  // Scrubbing back gives the same answers as playing through.
+  expect(at(40)).toEqual([STATE.DEAD, 140, 0]);
+  expect(at(5)).toEqual([STATE.ALIVE, 50, 0]);
+});
+
+test("a recalled player who survives is alive to the end", () => {
+  const positions = recalled().positions.slice(0, 5);
+  const tracks = sampleTracks(buildTracks([recalled({ positions, deathTime: null })]), 900);
+  expect(tracks.outState[0]).toBe(STATE.ALIVE);
+  expect([tracks.outX[0], tracks.outY[0]]).toEqual([5000, 3100]);
+});
+
+test("says which death a body on the map belongs to", () => {
+  const tracks = buildTracks([recalled()]);
+  const died = (t) => { sampleTracks(tracks, t); return tracks.outDied[0]; };
+  expect(died(5)).toBeNaN();
+  expect(died(30)).toBe(14);
+  expect(died(60)).toBeNaN();
+  expect(died(80)).toBe(75);
+});
+
+test("health and heading never reach across the time a player was out", () => {
+  const tracks = buildTracks([recalled()]);
+  sampleTracks(tracks, 57);
+  expect(tracks.outH[0]).toBe(100);
+  // South, the way he goes once he is back, and not towards the place he comes back to.
+  expect(tracks.outAngle[0]).toBeCloseTo(Math.PI / 2, 4);
+  const parked = [
+    { t: 0, x: 0, y: 0 }, { t: 10, x: 100, y: 0 },
+    { t: 60, x: 5000, y: 3000 }, { t: 70, x: 5000, y: 3000 },
+  ];
+  const still = sampleTracks(buildTracks([recalled({ positions: parked, out: [[10, 60]], deathTime: null })]), 65);
+  expect(still.outMoving[0]).toBe(0);
+  expect(still.outAngle[0]).toBeCloseTo(0, 4);
+});
+
+test("samples sent while a player was out are ignored", () => {
+  const noisy = recalled();
+  noisy.positions.splice(3, 0, { t: 24, x: 140, y: 0, h: 0, f: 0 }, { t: 34, x: 900, y: 900, h: 0, f: 0 });
+  const tracks = buildTracks([noisy]);
+  sampleTracks(tracks, 40);
+  expect([tracks.outX[0], tracks.outY[0]]).toEqual([140, 0]);
+  sampleTracks(tracks, 56);
+  expect([tracks.outX[0], tracks.outY[0]]).toEqual([5000, 3000]);
+});
+
+test("a death with no sample of its own leaves him at the last place he was seen", () => {
+  const positions = recalled().positions.filter((p) => p.t !== 14);
+  const tracks = buildTracks([recalled({ positions })]);
+  for (const t of [12, 14, 40]) {
+    sampleTracks(tracks, t);
+    expect([tracks.outX[0], tracks.outY[0]]).toEqual([100, 0]);
+  }
+});
+
+test("two deaths in a row are two separate absences", () => {
+  const positions = [
+    { t: 0, x: 0, y: 0 }, { t: 10, x: 10, y: 0 },
+    { t: 40, x: 2000, y: 0 }, { t: 50, x: 2010, y: 0 },
+    { t: 90, x: 4000, y: 0 }, { t: 100, x: 4010, y: 0 },
+  ];
+  const tracks = buildTracks([recalled({ positions, out: [[10, 40], [50, 90]], deathTime: null })]);
+  const seen = [5, 20, 45, 60, 95].map((t) => { sampleTracks(tracks, t); return [tracks.outState[0], tracks.outX[0]]; });
+  expect(seen).toEqual([
+    [STATE.ALIVE, 5], [STATE.DEAD, 10], [STATE.ALIVE, 2005], [STATE.DEAD, 2010], [STATE.ALIVE, 4005],
+  ]);
+});
+
+test("a player who is back but not seen again yet is not drawn anywhere", () => {
+  const positions = recalled().positions.slice(0, 3);
+  const tracks = sampleTracks(buildTracks([recalled({ positions, deathTime: null })]), 56);
+  expect(tracks.outState[0]).toBe(STATE.ABSENT);
+});
+
+test("the second of the death already counts as dead", () => {
+  // The scrubber stops at the last event, so a kill in the last second would otherwise never show.
+  const tracks = sampleTracks(buildTracks([player({ deathTime: 10 })]), 10);
+  expect(tracks.outState[0]).toBe(STATE.DEAD);
+  sampleTracks(tracks, 9.9);
+  expect(tracks.outState[0]).toBe(STATE.ALIVE);
+});

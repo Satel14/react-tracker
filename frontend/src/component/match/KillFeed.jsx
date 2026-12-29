@@ -10,7 +10,7 @@ import EmptyState from "../EmptyState";
 const Who = ({ name, accountId, platform, className }) => {
   const label = name || "—";
   const to = name ? profilePath(platform, name, accountId) : null;
-  return <span className={className}>{to ? <Link to={to}>{label}</Link> : label}</span>;
+  return <span className={className}>{to ? <Link className="profile-link" to={to}>{label}</Link> : label}</span>;
 };
 
 // The list arrives already filtered, and `emptyLabel` says why it can be empty.
@@ -42,14 +42,18 @@ const KillFeed = ({ kills = [], platform, t, highlightId = null, onHighlight, em
             <Who className="kill-feed__killer" name={k.killerName} accountId={k.killerAccountId} platform={platform} />
             <span className="kill-feed__arrow">›</span>
             <Who className="kill-feed__victim" name={k.victimName} accountId={k.victimAccountId} platform={platform} />
-            <span className="kill-feed__weapon">{t("pages.match.killWith", { weapon: k.weapon })}</span>
-            {k.distance != null ? (
-              <span className="kill-feed__distance">{t("pages.match.killDistance", { distance: k.distance })}</span>
-            ) : null}
-            {/* Where the victim fell. Absent on roughly half of real kills --
-                a fight in the open between POIs has no name, and the row
-                simply carries none. */}
-            {k.victimPoi ? <span className="kill-feed__poi">{k.victimPoi}</span> : null}
+            <span className="kill-feed__how">
+              {k.weapon ? (
+                <span className="kill-feed__weapon">{t("pages.match.killWith", { weapon: k.weapon })}</span>
+              ) : null}
+              {k.distance != null ? (
+                <span className="kill-feed__distance">{t("pages.match.killDistance", { distance: k.distance })}</span>
+              ) : null}
+              {/* Where the victim fell. Absent on roughly half of real kills --
+                  a fight in the open between POIs has no name, and the row
+                  simply carries none. */}
+              {k.victimPoi ? <span className="kill-feed__poi">{k.victimPoi}</span> : null}
+            </span>
           </li>
         ))}
       </ul>

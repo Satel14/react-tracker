@@ -156,10 +156,10 @@ test("rosterAt never reports a dead player as knocked", () => {
     { name: "Gone", accountId: "a.gone", teamId: 1, isFocal: false, deathTime: 5,
       positions: [{ t: 0, x: 0, y: 0, h: 20, f: 2 }] },
   ];
-  const still = rosterAt(players, [], 5)[0];
+  const still = rosterAt(players, [], 4)[0];
   expect(still.alive).toBe(true);
   expect(still.knocked).toBe(true);
-  const dead = rosterAt(players, [], 6)[0];
+  const dead = rosterAt(players, [], 5)[0];
   expect(dead.alive).toBe(false);
   expect(dead.knocked).toBe(false);
 });
@@ -233,4 +233,33 @@ test("sorting is stable when isFocal is absent rather than false", () => {
   const backward = rosterAt([...rows].reverse().map((r) => ({ ...r, positions: [], deathTime: null })), [], 5).map((r) => r.name);
   expect(forward).toEqual(backward);
   expect(forward).toEqual(["A", "B"]);
+});
+
+test("rosterAt takes a recalled player off the living while he is out, and puts him back", () => {
+  const players = [
+    { name: "Back", accountId: "a.b", teamId: 1, isFocal: false, deathTime: null, out: [[14, 55]],
+      positions: [{ t: 0, x: 0, y: 0, h: 70, f: 0 }, { t: 14, x: 0, y: 0, h: 0, f: 2 }, { t: 60, x: 9, y: 9, h: 40, f: 0 }] },
+    { name: "Twice", accountId: "a.t", teamId: 2, isFocal: false, deathTime: 80, out: [[20, 50]], positions: [] },
+  ];
+  const alive = (t) => rosterAt(players, [], t).filter((r) => r.alive).map((r) => r.name);
+  expect(alive(10)).toEqual(["Back", "Twice"]);
+  expect(alive(14)).toEqual(["Twice"]);
+  expect(alive(30)).toEqual([]);
+  expect(alive(50)).toEqual(["Twice"]);
+  expect(alive(55)).toEqual(["Back", "Twice"]);
+  expect(alive(80)).toEqual(["Back"]);
+
+  // The reading taken at his death must not follow him back into the match.
+  const back = rosterAt(players, [], 57).find((r) => r.name === "Back");
+  expect([back.h, back.knocked]).toEqual([100, false]);
+  expect(rosterAt(players, [], 60).find((r) => r.name === "Back").h).toBe(40);
+});
+
+test("a recalled player's team counts as alive again", () => {
+  const players = [
+    { name: "A", accountId: "a", teamId: 7, isFocal: false, deathTime: null, out: [[10, 40]], positions: [] },
+    { name: "B", accountId: "b", teamId: 7, isFocal: false, deathTime: 12, positions: [] },
+  ];
+  const left = (t) => groupRosterIntoTeams(rosterAt(players, [], t))[0].aliveCount;
+  expect([left(5), left(11), left(20), left(40)]).toEqual([2, 1, 0, 1]);
 });

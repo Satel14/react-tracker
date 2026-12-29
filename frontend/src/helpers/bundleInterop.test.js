@@ -27,7 +27,7 @@ describe("commonjs interop", () => {
   // step could not import the ESM helpers without it. Vite bundles its own
   // config, so the prerender belongs there and the field stays gone.
   it("prerenders from the vite config, not a separate node process", () => {
-    expect(packageJson.scripts.build).toBe("vite build");
+    expect(packageJson.scripts.build).toBe("vite build --configLoader bundle");
     expect(viteConfig).toContain("prerenderHead");
   });
 });

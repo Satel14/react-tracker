@@ -235,6 +235,18 @@ test("gives a death nobody caused no killer side", () => {
   expect(line.querySelectorAll(".replay-feed__team")).toHaveLength(1);
 });
 
+test("keeps a line up long enough to read when the replay runs fast", () => {
+  const shownAt = (speed) => {
+    const { container, unmount } = renderOverlays({ feed: feedEvents, displayT: 110, speed });
+    const count = lines(container).length;
+    unmount();
+    return count;
+  };
+  // Fourteen and fifteen seconds of the match later: gone at normal speed.
+  expect(shownAt(1)).toBe(0);
+  expect(shownAt(4)).toBe(2);
+});
+
 test("ages a line out without being told the playhead moved backwards", () => {
   const { container, rerender } = render(
     <ReplayOverlays rows={rows} phases={phases} t={t} displayT={400} focalTeamId={1} feed={feedEvents} />

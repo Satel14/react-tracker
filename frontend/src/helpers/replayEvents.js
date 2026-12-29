@@ -1,3 +1,7 @@
+// Feed lines, damage numbers, shots, throws and knock rings live in replay seconds,
+// so faster playback would flash them past. From 2x on they stay up equally long.
+export const stretchFor = (speed) => Math.max(1, (Number(speed) || 1) / 2);
+
 export const lowerBound = (events, t) => {
   let lo = 0;
   let hi = events.length;

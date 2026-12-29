@@ -325,7 +325,7 @@ export const DEFAULT_COLOR_INDEX = 0;
 //   ~317      --crate                  loot pins
 //
 // Deliberately NOT guarded, and the one collision this palette accepts: the
-// cyan-to-blue band at ~193 (--flight), ~207 (the next-zone ring) and ~221
+// cyan-to-blue band at ~193 (--flight), ~207 (the blue zone's ring) and ~221
 // (the outside-the-circle wash), which three of the twelve hues land within
 // 1.5 degrees of. Blocking that band as well leaves 124 degrees for twelve
 // colours -- 10 degrees apart, which is not a palette. And the collision is

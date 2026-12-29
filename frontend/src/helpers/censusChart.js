@@ -43,6 +43,8 @@ export const censusChartSvg = (data, { t, language = "en" }) => {
   const locale = language === "ua" ? "uk-UA" : "en-US";
   const number = (value) => new Intl.NumberFormat(locale).format(value);
   const percent = (value) => `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value * 100)}%`;
+  // Seen, however rarely, so never drawn as zero.
+  const share = (value) => (value < 0.0005 ? `<${percent(0.001)}` : percent(value));
   const source = `https://www.pubgtracker.top/${language === "ua" ? "ua/" : ""}ranks#distribution`;
   const text = (x, y, value, attributes = "") =>
     `<text x="${x}" y="${y}" ${attributes}>${escapeXml(value)}</text>`;
@@ -72,7 +74,7 @@ export const censusChartSvg = (data, { t, language = "en" }) => {
     return `<g data-tier="${key}">${nameText}
       <rect x="${plotX}" y="${y - 14}" width="${x(row.share) - plotX}" height="28" rx="3" fill="${COLOURS[index]}" opacity="0.85" />
       <path d="M ${x(row.low)} ${y} H ${x(row.high)} M ${x(row.low)} ${y - 9} V ${y + 9} M ${x(row.high)} ${y - 9} V ${y + 9}" fill="none" stroke="#ffffff" stroke-width="3" />
-      ${text(1220, y + 7, percent(row.share), 'fill="#ffffff" font-size="24" font-weight="700" text-anchor="end"')}
+      ${text(1220, y + 7, share(row.share), 'fill="#ffffff" font-size="24" font-weight="700" text-anchor="end"')}
       ${text(1518, y + 7, `${percent(row.low)} – ${percent(row.high)}`, 'fill="#b7c5d8" font-size="21" text-anchor="end"')}
     </g>`;
   }).join("");
