@@ -9,6 +9,7 @@ import ua from "../Language/ua.json";
 
 const getPlayerSteamName = vi.fn();
 const openNotification = vi.fn();
+const profileCodeAsked = vi.fn();
 
 vi.mock("../api/player", () => ({
   getPlayerSteamName: (...args) => getPlayerSteamName(...args),
@@ -19,6 +20,11 @@ vi.mock("../api/player", () => ({
 vi.mock("../component/Notification", () => ({
   default: (...args) => openNotification(...args),
 }));
+
+vi.mock("./PlayerPage", () => {
+  profileCodeAsked();
+  return { default: () => null };
+});
 
 beforeEach(() => {
   getPlayerSteamName.mockReset();
@@ -143,12 +149,26 @@ describe.each([
   });
 });
 
+test("the profile's code is asked for as soon as the box is used", async () => {
+  renderAt("/", Main);
+  expect(profileCodeAsked).not.toHaveBeenCalled();
+  fireEvent.focus(box());
+  await vi.waitFor(() => expect(profileCodeAsked).toHaveBeenCalled());
+});
+
 const PAGES = [["the home page", "/", Main], ["the player page", "/player", Player]];
 
 describe.each(PAGES)("a search from %s", (_name, path, Page) => {
   test("opens the profile at once", () => {
     renderAt(path, Page);
     type("Neo");
+    pressEnter();
+    expect(place()).toBe("/player/steam/Neo");
+  });
+
+  test("leaves out the spaces a phone keyboard adds", () => {
+    renderAt(path, Page);
+    type(" Neo ");
     pressEnter();
     expect(place()).toBe("/player/steam/Neo");
   });
@@ -232,8 +252,11 @@ describe.each(PAGES)("a Steam link pasted on %s", (_name, path, Page) => {
     expect(isBusy()).toBe(false);
   });
 
-  test("with no profile behind it says so", async () => {
-    getPlayerSteamName.mockResolvedValue({ status: 200, data: null, steamId: null });
+  test.each([
+    ["the server found none", () => Promise.resolve({ status: 200, data: null, steamId: null })],
+    ["the server refused the text", () => Promise.reject(Object.assign(new Error("Invalid request"), { status: 422 }))],
+  ])("with no profile behind it says so: %s", async (_case, answer) => {
+    getPlayerSteamName.mockImplementation(answer);
     renderAt(path, Page);
     await search(LINK);
     expect(place()).toBe(path);
@@ -279,11 +302,26 @@ describe.each(PAGES)("a Steam link pasted on %s", (_name, path, Page) => {
     expect(openNotification).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["types another name", () => type("Neo")],
+    ["picks another platform", () => fireEvent.click(screen.getByRole("radio", { name: "Xbox" }))],
+  ])("is forgotten when the visitor %s before the answer", async (_case, change) => {
+    const answer = askSlowly();
+    renderAt(path, Page);
+    await search(LINK);
+    expect(isBusy()).toBe(true);
+    change();
+    expect(isBusy()).toBe(false);
+    await answer();
+    expect(place()).toBe(path);
+    expect(openNotification).not.toHaveBeenCalled();
+  });
+
   test("is read only for Steam", async () => {
     renderAt(path, Page);
     fireEvent.click(screen.getByRole("radio", { name: "Xbox" }));
-    await search("Neo");
-    expect(place()).toBe("/player/xbox/Neo");
+    await search(LINK);
+    expect(place()).toBe(`/player/xbox/${encodeURIComponent(LINK)}`);
     expect(getPlayerSteamName).not.toHaveBeenCalled();
   });
 });
