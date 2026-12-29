@@ -3,7 +3,9 @@ const { parsePlayerRank } = require("./getPlayerRank");
 
 const cardCache = new Map();
 const inFlight = new Map();
-const CARD_TTL = 5 * 60 * 1000;
+// As long as an answer with a part missing is kept, so that a card drawn without
+// the rank soon gets it.
+const CARD_TTL = 2 * 60 * 1000;
 const CACHE_LIMIT = 100;
 
 const TIER_COLOR = {
@@ -47,7 +49,8 @@ function buildSvg(player) {
 
   const nickname = escapeXml(platformInfo.platformUserHandle || "Unknown");
   const platform = escapeXml((platformInfo.platformSlug || "steam").toUpperCase());
-  const rankLabel = escapeXml(rankedInfo?.label || "Unranked");
+  const isRankKnown = rankedInfo || !player?.unanswered?.includes("ranked");
+  const rankLabel = isRankKnown ? escapeXml(rankedInfo?.label || "Unranked") : null;
   const tierKey = String(rankedInfo?.tier || "").toLowerCase();
   const tierColor = TIER_COLOR[tierKey] || "#78f7a8";
   const rp = Number(rankedInfo?.currentRankPoint);
@@ -85,7 +88,7 @@ function buildSvg(player) {
   </text>
 
   <text x="60" y="148" font-family="Arial, sans-serif" font-size="24" fill="${tierColor}" font-weight="700" letter-spacing="3">
-    ${platform} - ${rankLabel}${rpLabel ? ` - ${rpLabel} RP` : ""}
+    ${[platform, rankLabel, rpLabel && `${rpLabel} RP`].filter(Boolean).join(" - ")}
   </text>
 
   <line x1="60" y1="190" x2="${W - 60}" y2="190" stroke="${tierColor}" stroke-opacity="0.3" stroke-width="2" />

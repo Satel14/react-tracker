@@ -86,7 +86,7 @@ function stubPlayer({ name, idChar, delayMs = 10, failRanked = false }) {
 
 test("lifetime, season and ranked stats are fetched concurrently, not one after another", async () => {
   const meter = stubPlayer({ name: "ConcurrentNeo", idChar: "e" });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await parse("kakao", "ConcurrentNeo", {});
 
@@ -104,7 +104,7 @@ test("lifetime, season and ranked stats are fetched concurrently, not one after 
 
 test("a ranked leg that fails still yields a payload built from the other two", async () => {
   const meter = stubPlayer({ name: "PartialNeo", idChar: "f", failRanked: true });
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const payload = await parse("kakao", "PartialNeo", {});
 
