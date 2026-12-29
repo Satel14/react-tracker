@@ -1109,9 +1109,14 @@ const PlayerPage = ({ t }) => {
               {grouped[cat].map((weapon) => (
                 <div className="player-weapon-card" key={weapon.raw}>
                   <div className="player-weapon-card__head">
+                    {/* loading before src: set after it, Safari and Firefox
+                        have already asked for the picture. */}
                     <img
+                      loading="lazy"
                       src={`/images/weapons/${weapon.imageKey || weapon.raw}.webp`}
                       alt={weapon.name}
+                      width={64}
+                      height={32}
                       className="player-weapon-card__image"
                       onError={(e) => {
                         e.currentTarget.style.visibility = "hidden";

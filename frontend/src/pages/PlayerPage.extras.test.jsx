@@ -43,6 +43,14 @@ test("weapons that failed to load say so and can be asked for again", async () =
   }
 });
 
+test("weapon pictures wait until they are scrolled to, and their place does not", async () => {
+  stubApi({ extras: () => extras() });
+  await openProfile("/player/steam/PlayerA?tab=weapons");
+  const picture = await within(pane()).findByAltText("M416");
+  expect(picture).toHaveAttribute("loading", "lazy");
+  expect([picture.getAttribute("width"), picture.getAttribute("height")]).toEqual(["64", "32"]);
+});
+
 test("Update asks for the extras again after they failed", async () => {
   const api = stubApi({ extras: refusal });
   await openProfile();
