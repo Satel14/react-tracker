@@ -323,7 +323,7 @@ test("the numbers say how old they are, and an older copy says that it is one", 
 
   api.answers.rank = at({ asOf: T0 - 40 * MINUTE, nextUpdateAt: T0 + 2 * MINUTE, stale: true });
   pressUpdate();
-  expect(await screen.findByText(/^These are older numbers, from 40 minutes ago/)).toBeInTheDocument();
+  expect(await screen.findByText(/^These are older numbers, from 40 minutes ago.* Try again in 2 minutes\.$/)).toBeInTheDocument();
 });
 
 test("an answer of an older server simply has no such line", async () => {

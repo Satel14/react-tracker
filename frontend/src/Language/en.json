@@ -120,7 +120,9 @@
         "justNow": "just now",
         "next": "New numbers {when}.",
         "ready": "Press Update for new numbers.",
-        "stale": "These are older numbers, from {when}: PUBG did not answer just now."
+        "stale": "These are older numbers, from {when}: PUBG did not answer just now.",
+        "staleNext": "Try again {when}.",
+        "staleReady": "Press Update to try again."
       },
       "launcher": {
         "text": "This account plays through {platform}, so its matches are on that profile, not this one.",

@@ -36,10 +36,14 @@ test("says how old the numbers are and when they can change, in words that need 
   for (const [props, text] of cases) expect(line(props), text).toBe(text);
 });
 
-test("an older copy is called that, with the reason", () => {
-  expect(line({ asOf: NOW - 40 * MINUTE, nextUpdateAt: NOW + 2 * MINUTE, stale: true })).toBe(
-    "These are older numbers, from 40 minutes ago: PUBG did not answer just now."
-  );
+test("an older copy is called that, with the reason and the time to try again", () => {
+  const older = { asOf: NOW - 40 * MINUTE, stale: true };
+  const sentence = "These are older numbers, from 40 minutes ago: PUBG did not answer just now.";
+  expect(line({ ...older, nextUpdateAt: NOW + 2 * MINUTE })).toBe(`${sentence} Try again in 2 minutes.`);
+  expect(line({ ...older, nextUpdateAt: NOW + 15_000 })).toBe(`${sentence} Try again in 1 minute.`);
+  // Not every failure makes the server wait.
+  expect(line({ ...older, nextUpdateAt: NOW - 1000 })).toBe(`${sentence} Press Update to try again.`);
+  expect(line(older)).toBe(sentence);
 });
 
 // Update pressed in a pause right after the page opened: the copy is a repeat,
@@ -68,9 +72,10 @@ test("is written in Ukrainian as well", () => {
   expect(line({ asOf: NOW - 35 * MINUTE, nextUpdateAt: NOW - 1 }, "ua")).toBe(
     "Оновлено 35 хвилин тому. Натисніть «Оновити», щоб отримати нові числа."
   );
-  expect(line({ asOf: NOW - 40 * MINUTE, stale: true }, "ua")).toBe(
-    "Це давніші числа, оновлені 40 хвилин тому: щойно PUBG не відповів."
-  );
+  const older = { asOf: NOW - 40 * MINUTE, stale: true };
+  const sentence = "Це давніші числа, оновлені 40 хвилин тому: щойно PUBG не відповів.";
+  expect(line({ ...older, nextUpdateAt: NOW + 2 * MINUTE }, "ua")).toBe(`${sentence} Спробуйте ще раз через 2 хвилини.`);
+  expect(line({ ...older, nextUpdateAt: NOW - 1000 }, "ua")).toBe(`${sentence} Натисніть «Оновити», щоб спробувати ще раз.`);
 });
 
 test("the words follow the clock while the page stays open", () => {

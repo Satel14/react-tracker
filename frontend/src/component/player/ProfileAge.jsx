@@ -27,14 +27,14 @@ const ProfileAge = ({ t, asOf, nextUpdateAt, stale = false, now = Date.now }) =>
   const recent = age < MINUTE;
   const when = recent ? label("justNow") : timeAgo(age, language);
 
-  let text = label("updated", { when });
-  if (stale && !recent) {
-    text = label("stale", { when });
-  } else if (Number.isFinite(nextUpdateAt)) {
+  const older = stale && !recent;
+  let text = label(older ? "stale" : "updated", { when });
+  if (Number.isFinite(nextUpdateAt)) {
     // Both times are the server's. A visitor's clock that runs late must not
     // stretch the wait past what the server itself said.
     const wait = Math.min(nextUpdateAt - now(), nextUpdateAt - asOf);
-    text += ` ${wait > 0 ? label("next", { when: minutesFromNow(wait, language) }) : label("ready")}`;
+    const [waiting, ready] = older ? ["staleNext", "staleReady"] : ["next", "ready"];
+    text += ` ${wait > 0 ? label(waiting, { when: minutesFromNow(wait, language) }) : label(ready)}`;
   }
 
   return <p className="profile-age">{text}</p>;
