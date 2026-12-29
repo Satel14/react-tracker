@@ -139,6 +139,24 @@ describe("MapStage", () => {
     expect(stage.hasAttribute("data-zoomed")).toBe(false);
   });
 
+  it("takes two fingers from the browser, which would zoom the page with them", () => {
+    const { stage } = mount();
+    const taken = (fingers) => {
+      const e = Object.assign(new Event("touchstart", { bubbles: true, cancelable: true }), { touches: Array(fingers).fill({}) });
+      stage.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([1, 2].map(taken)).toEqual([false, true]);
+  });
+
+  it("gives one finger back to the page when another map opens at its fit", () => {
+    const { stage, rerender } = mount();
+    fireEvent.wheel(stage, { deltaY: -400, clientX: 300, clientY: 300 });
+    expect(stage.hasAttribute("data-zoomed")).toBe(true);
+    rerender(<MapStage rawMapName="Desert_Main" paint={() => {}} />);
+    expect(stage.hasAttribute("data-zoomed")).toBe(false);
+  });
+
   it("does not drag with any button but the main one", () => {
     const { stage, cams } = mount();
     fireEvent.wheel(stage, { deltaY: -400, clientX: 300, clientY: 300 });

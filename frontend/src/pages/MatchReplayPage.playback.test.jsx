@@ -34,6 +34,13 @@ vi.mock("../component/charts/ReplayStage", async () => {
   return { default: Stub };
 });
 
+// The real roster, with a note of what the page hands to it.
+const roster = { props: null };
+vi.mock("../component/charts/ReplayRoster", async (importOriginal) => {
+  const { default: Roster } = await importOriginal();
+  return { default: (props) => { roster.props = props; return <Roster {...props} />; } };
+});
+
 const open = async () => {
   render(
     <MemoryRouter initialEntries={["/match/steam/m1/replay?accountId=account.me"]}>
@@ -126,6 +133,15 @@ describe("moving through the match", () => {
     expect(playing()).toBe(true);
   });
 
+  it("goes on playing after a step", async () => {
+    await open();
+    press(window, "Space");
+    press(window, "ArrowRight");
+    press(window, "Period");
+    expect(at()).toBe(15);
+    expect(playing()).toBe(true);
+  });
+
   it("stops at the end instead of starting over when a step passes it", async () => {
     await open();
     for (let i = 0; i < 3; i += 1) press(window, "ArrowRight", { shiftKey: true });
@@ -165,13 +181,15 @@ describe("following", () => {
   });
 });
 
-it("takes the controls to fullscreen together with the map, and opens the layers inside it", async () => {
+it("takes the controls to fullscreen together with the map, and opens their popups inside it", async () => {
   await open();
   const player = stage.props.fullscreenRef.current;
   expect(player).toContainElement(screen.getByTestId("stage"));
   expect(player).toContainElement(slider());
   expect(player).toContainElement(screen.getByText("pages.replay.play"));
   expect(player.querySelector(".replay-roster")).toBeNull();
+  fireEvent.mouseEnter(slider());
+  expect(player).toContainElement(await screen.findByRole("tooltip"));
   fireEvent.click(screen.getByText("pages.replay.layers"));
   expect(player).toContainElement(await screen.findByText("pages.replay.layerShots"));
   // The only placement antd shifts back onto a narrow screen.
@@ -182,6 +200,14 @@ it("explains its own gestures and not the kill map's, where a double click fits 
   await open();
   expect(screen.getByText("pages.replay.stageHint")).toBeInTheDocument();
   expect(screen.queryByText("pages.replay.hint")).toBeNull();
+});
+
+it("hands the roster nothing new while only the clock moves", async () => {
+  await open();
+  const before = roster.props;
+  act(() => { stage.props.clockRef.current.seek(0.4); stage.props.publish(); });
+  expect(roster.props).not.toBe(before);
+  expect(Object.keys(before).filter((key) => roster.props[key] !== before[key])).toEqual([]);
 });
 
 it("tells the overlay how fast the match runs", async () => {

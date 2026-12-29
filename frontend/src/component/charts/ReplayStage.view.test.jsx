@@ -28,7 +28,7 @@ const context = () => {
   const ctx = { globalAlpha: 1 };
   for (const name of ["setTransform", "save", "restore", "clearRect", "fillRect", "beginPath", "closePath", "rect", "arc",
     "fill", "stroke", "moveTo", "lineTo", "fillText", "setLineDash", "translate", "rotate", "scale"]) ctx[name] = noop;
-  ctx.drawImage = (image, x, y, side) => { draws.map = { x, y, side }; };
+  ctx.drawImage = (image, x, y, side) => { draws.map = { image, x, y, side }; };
   ctx.fx = () => { draws.scene += 1; };
   return ctx;
 };
@@ -129,6 +129,39 @@ describe("drawing only when there is something new", () => {
     expect(redraws(() => wheel(-120))).toBe(1);
     expect(redraws(() => stageRef.current.resetView())).toBe(1);
     expect(redraws(() => images.at(-1).onload())).toBe(1);
+    expect(redraws(() => images.find((img) => img.src.includes("CarePackage")).onload())).toBe(1);
+    wheel(-120, 5);
+    const sharper = images.at(-1);
+    expect(sharper.src).toMatch(/2048/);
+    expect(redraws(() => sharper.onload())).toBe(1);
+    expect(draws.map.image).toBe(sharper);
+  });
+
+  it("draws the map again when its size changes while the replay is paused", () => {
+    let resized;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb) { resized = cb; } observe() {} disconnect() {} });
+    mount();
+    const before = draws.scene;
+    // Changing the size of a canvas also wipes it.
+    draws.map = null;
+    HTMLElement.prototype.getBoundingClientRect.mockReturnValue({ width: 600, height: 300, left: 0, top: 0, right: 600, bottom: 300 });
+    act(() => resized());
+    run();
+    expect(draws.map?.side).toBe(300);
+    expect(draws.scene).toBe(before + 1);
+  });
+
+  it("draws again when the theme changes while the replay is paused", async () => {
+    const { container } = render(
+      <div className="app red">
+        <ReplayStage data={data} clockRef={{ current: createClockCore({ duration: 1000 }) }} focusedAccountId={null} onSelect={() => {}} mapLabel="Erangel" />
+      </div>
+    );
+    run();
+    const before = draws.scene;
+    await act(async () => { container.firstChild.className = "app blue"; });
+    run();
+    expect(draws.scene).toBe(before + 1);
   });
 
   it("goes on until a kill line has faded, and then stops", () => {
@@ -338,12 +371,26 @@ describe("clicks on the map", () => {
 
   it("a press on a link in the feed is the link's own", () => {
     const capture = vi.fn();
-    const { container, stage, onSelect } = mount({ focusedAccountId: "a.me", children: <a href="#x"><b>Name</b></a> });
+    const { container, stage, onSelect, cam } = mount({ focusedAccountId: "a.me", children: <a href="#x"><b>Name</b></a> });
     stage.setPointerCapture = capture;
     fireEvent.pointerDown(container.querySelector("b"), { pointerId: 1, clientX: 5, clientY: 5 });
     fireEvent.pointerUp(container.querySelector("b"), { pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.doubleClick(container.querySelector("b"), { clientX: 5, clientY: 5 });
+    run();
     expect(capture).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
+    expect(cam().zoom).toBe(1);
+  });
+
+  it("two quick drags are not a double click", () => {
+    const { stage, wheel, drag, cam } = mount();
+    wheel(-120, 4);
+    const { zoom } = cam();
+    drag(60, 0);
+    drag(60, 0);
+    fireEvent.doubleClick(stage, { clientX: 460, clientY: 200 });
+    run();
+    expect(cam().zoom).toBe(zoom);
   });
 
   it("a press the browser turned into a page scroll is not a click", () => {
@@ -373,6 +420,16 @@ describe("sharing the page with the map", () => {
     expect(stage.hasAttribute("data-zoomed")).toBe(true);
     act(() => stageRef.current.resetView());
     expect(stage.hasAttribute("data-zoomed")).toBe(false);
+  });
+
+  it("takes two fingers from the browser, which would zoom the page with them", () => {
+    const { stage } = mount();
+    const taken = (fingers) => {
+      const e = Object.assign(new Event("touchstart", { bubbles: true, cancelable: true }), { touches: Array(fingers).fill({}) });
+      stage.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([1, 2].map(taken)).toEqual([false, true]);
   });
 });
 
@@ -431,8 +488,13 @@ it("takes the element it is given to fullscreen, not only itself", () => {
     Object.defineProperty(document, "fullscreenElement", { configurable: true, value: player });
     act(() => { document.dispatchEvent(new Event("fullscreenchange")); });
     expect(button.getAttribute("aria-label")).toBe("Exit");
+    document.exitFullscreen = vi.fn(() => Promise.resolve());
+    fireEvent.click(button);
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
   } finally {
     delete Element.prototype.requestFullscreen;
+    delete document.exitFullscreen;
     delete document.fullscreenElement;
   }
 });

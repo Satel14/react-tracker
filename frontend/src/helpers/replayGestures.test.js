@@ -1,5 +1,5 @@
 import { claimPinch, createGestures, wheelZoom } from "./replayGestures";
-import { clampCamera, fitCamera, scaleOf, screenToWorld, MIN_ZOOM } from "./replayCamera";
+import { clampCamera, fitCamera, scaleOf, screenToWorld, MAX_ZOOM, MIN_ZOOM } from "./replayCamera";
 
 const VIEW = { vw: 600, vh: 600 };
 const MAP = 6000;
@@ -32,6 +32,18 @@ test("a press that never moves away is a tap", () => {
   play(g, view, [[1, 12, 11]]);
   expect(g.up(1, view)).toBe(true);
   expect(g.up(1, view)).toBe(false);
+});
+
+test("a press after a drag is a tap again", () => {
+  const g = createGestures();
+  const view = viewAt(4);
+  g.down(1, { x: 300, y: 300 }, view);
+  play(g, view, [[1, 340, 300]]);
+  expect(g.up(1, view)).toBe(false);
+  const dragged = view.cam;
+  g.down(1, { x: 300, y: 300 }, view);
+  expect(play(g, view, [[1, 303, 300]])).toBe(dragged);
+  expect(g.up(1, view)).toBe(true);
 });
 
 test("a press the browser takes over is not a tap", () => {
@@ -103,6 +115,19 @@ test("two fingers zoom by their spread and keep the ground between them in place
   const moved = screenToWorld(view.cam, VIEW.vw, VIEW.vh, 250, 170);
   expect(moved.x).toBeCloseTo(ground.x, 6);
   expect(moved.y).toBeCloseTo(ground.y, 6);
+});
+
+test("a pinch stops at the smallest and at the largest zoom, and needs a spread to go by", () => {
+  const pinch = (zoom, from, to) => {
+    const g = createGestures();
+    const view = viewAt(zoom);
+    g.down(1, { x: 200, y: 300 }, view);
+    g.down(2, { x: 200 + from, y: 300 }, view);
+    return play(g, view, [[2, 200 + to, 300]]).zoom;
+  };
+  expect(pinch(2, 100, 20)).toBe(MIN_ZOOM);
+  expect(pinch(8, 100, 390)).toBe(MAX_ZOOM);
+  expect(pinch(2, 0, 100)).toBe(2);
 });
 
 test("the finger left over from a pinch goes on dragging, and is no tap when it lifts", () => {
