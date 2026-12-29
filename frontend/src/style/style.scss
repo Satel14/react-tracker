@@ -129,6 +129,11 @@ body {
     min-height: 75vh;
   }
 
+  // Takes focus after a navigation, for screen readers. Not a control: no ring.
+  > main {
+    outline: none;
+  }
+
   .content__loading {
     display: flex;
     justify-content: center;

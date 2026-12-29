@@ -13,6 +13,7 @@ import themes from "../component/config/themes";
 import { readStoredItem } from "../helpers/browserStorage";
 import { useAddressLanguage } from "../Language/useAddressLanguage";
 import { useDocumentTitle } from "./useDocumentTitle";
+import { usePageStart } from "./usePageStart";
 import "../style/style.scss";
 
 const DEFAULT_THEME = "green";
@@ -43,6 +44,7 @@ const RouterLayout = () => {
   const location = useLocation();
   const [currentTheme, setCurrentTheme] = useState(getInitialTheme);
   const languageReady = useAddressLanguage(location.pathname);
+  const mainRef = usePageStart();
   useDocumentTitle(location.pathname);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ const RouterLayout = () => {
       ) : (
         <div className={"app " + currentTheme}>
           <Navbar />
-          <main className="content">
+          <main className="content" ref={mainRef} tabIndex={-1}>
             {page}
           </main>
           <Footer />

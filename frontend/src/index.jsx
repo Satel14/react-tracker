@@ -9,7 +9,9 @@ const start = () => {
   const root = createRoot(document.getElementById('root'));
   root.render(
     <React.StrictMode>
-      <BrowserRouter>
+      {/* A transition swaps the page after the browser has already restored the
+          scroll position, so Back would land in the wrong place. */}
+      <BrowserRouter useTransitions={false}>
         <RouterLayout />
       </BrowserRouter>
     </React.StrictMode>

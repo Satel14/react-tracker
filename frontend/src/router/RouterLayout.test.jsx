@@ -5,6 +5,7 @@ import themes from "../component/config/themes";
 
 vi.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/" }),
+  useNavigationType: () => "POP",
   Routes: () => null,
   Route: () => null,
 }));

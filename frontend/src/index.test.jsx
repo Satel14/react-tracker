@@ -1,5 +1,7 @@
+import React from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
+import { BrowserRouter } from "react-router-dom";
 
 const render = vi.fn();
 vi.mock("react-dom/client", () => ({ createRoot: () => ({ render }) }));
@@ -23,4 +25,14 @@ test("a visitor who reads Ukrainian never gets an English first frame", async ()
 
   await import("./index");
   await waitFor(() => expect(shown).toEqual(["Допомога", "uk"]));
+});
+
+// jsdom restores no scroll positions, so the switch itself is what can be held
+// here: with transitions on, Back lands in the wrong place in a real browser.
+test("the router swaps pages at once, not in a transition", async () => {
+  await import("./index");
+  await waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+  const strict = render.mock.calls[0][0];
+  const router = React.Children.toArray(strict.props.children).find((child) => child.type === BrowserRouter);
+  expect(router.props.useTransitions).toBe(false);
 });
