@@ -121,3 +121,8 @@ test("a cache reports how full it is and what it is allowed to hold", () => {
 
   assert.deepEqual(getCacheSizes().statsCache, { size: 2, limit: statsCache.limit });
 });
+
+// Shorter, and every view of a board is a call to PUBG again.
+test("a leaderboard is kept for two hours", () => {
+  assert.equal(state.LEADERBOARD_CACHE_DURATION, 2 * 60 * 60 * 1000);
+});

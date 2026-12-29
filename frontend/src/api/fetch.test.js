@@ -35,17 +35,42 @@ describe("fetch helpers", () => {
     ["en", en, 500, "failed"],
     ["ua", ua, 502, "failed"],
     ["ua", ua, 422, "failed"],
-  ])("notifies in the visitor's language: %s", async (language, words, status, reason) => {
+    ["en", en, 503, "dailyLimit", "daily_limit"],
+    ["ua", ua, 503, "dailyLimit", "daily_limit"],
+  ])("notifies in the visitor's language: %s", async (language, words, status, reason, code) => {
     setTranslations({ en, ua });
     setDefaultLanguage("en");
     setLanguage(language);
     try {
-      global.fetch = vi.fn(async () => ({ ok: false, status, json: async () => ({ message: "Too many requests" }) }));
+      global.fetch = vi.fn(async () => ({ ok: false, status, json: async () => ({ message: "Too many requests", code }) }));
+      expect(words.other.request[reason]).toEqual(expect.any(String));
       await expect(get("/z", true)).rejects.toMatchObject({ message: "Too many requests", status });
       expect(openNotification).toHaveBeenCalledWith("error", words.other.request.title, words.other.request[reason]);
     } finally {
       setTranslations({});
     }
+  });
+});
+
+describe("a request the page gives up itself", () => {
+  const waits = (_url, { signal }) => new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+
+  it("ends at once, and is not taken for one that got no answer in time", async () => {
+    global.fetch = vi.fn(waits);
+    const visit = new AbortController();
+    const asked = get("/match", false, { signal: visit.signal }).catch((error) => error);
+    visit.abort();
+    const error = await asked;
+    expect(error.name).toBe("AbortError");
+    expect(error.timeout).toBeUndefined();
+  });
+
+  it("is not even sent when the page is gone by then", async () => {
+    global.fetch = vi.fn(waits);
+    await expect(get("/match", false, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 

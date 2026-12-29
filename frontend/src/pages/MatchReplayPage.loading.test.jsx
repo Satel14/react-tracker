@@ -91,7 +91,7 @@ describe("what each tab asks for", () => {
   it("opens a lobby link without asking for the replay or the analysis", async () => {
     show(at("scoreboard"));
     expect(await screen.findByText("BoardGuy")).toBeInTheDocument();
-    expect(getMatchScoreboard).toHaveBeenCalledWith("m1", "steam", "account.me", "Me");
+    expect(getMatchScoreboard).toHaveBeenCalledWith("m1", "steam", "account.me", "Me", expect.anything());
     expect(getMatchScoreboard).toHaveBeenCalledTimes(1);
     expect(getMatchReplay).not.toHaveBeenCalled();
     expect(getMatchAnalysis).not.toHaveBeenCalled();
@@ -141,6 +141,42 @@ describe("what each tab asks for", () => {
     await act(async () => { answerFirst(scoreboardAnswer("FirstGuy")); });
     expect(screen.getByText("SecondGuy")).toBeInTheDocument();
     expect(screen.queryByText("FirstGuy")).toBeNull();
+  });
+
+  // The server prepares one match at a time, and two in line for one visitor:
+  // without this the matches he has left keep the next one waiting.
+  it("lets go of a match the visitor has left, and only of that one", async () => {
+    const signals = [];
+    getMatchReplay.mockImplementation((...asked) => { signals.push(asked[4]); return new Promise(() => {}); });
+    const { unmount } = show(at("replay"));
+    expect(signals[0].aborted).toBe(false);
+    await openTab("Kills");
+    expect(signals[0].aborted).toBe(false);
+
+    await act(async () => { go(at("replay", "m2")); });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    unmount();
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  // As React does it in development: every effect runs, is taken back and runs again.
+  it("does not show a request it has taken back itself as a failure", async () => {
+    getMatchReplay.mockImplementation((...asked) => new Promise((resolve, reject) => {
+      asked[4].addEventListener("abort", () => reject(asked[4].reason));
+    }));
+    render(<React.StrictMode><MemoryRouter initialEntries={[at("replay")]}><Layout /></MemoryRouter></React.StrictMode>);
+    await act(async () => {});
+    expect(getMatchReplay).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no second try when the day's limit is used up", async () => {
+    getMatchReplay.mockRejectedValue(Object.assign(new Error("Too much"), { status: 503, payload: { status: 503, code: "daily_limit" } }));
+    show(at("replay"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("pages.match.failure.daily_limit");
+    expect(screen.queryByRole("button", { name: "pages.playerError.retry" })).toBeNull();
   });
 
   it("does not fill the scoreboard of a match from the analysis of the one before", async () => {

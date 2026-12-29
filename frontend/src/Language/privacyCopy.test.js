@@ -34,9 +34,11 @@ test("nothing is kept in the browser that the page does not name", () => {
     .filter((file) => /writeStoredItem\(|\.setItem\(|sessionStorage|indexedDB/.test(read(`frontend/src/${file}`)));
   expect(writers.sort(), "name it in pages.privacy.browser, then list the file here").toEqual([
     "Language/SetLanguage.jsx",
+    "Language/dictionary.js",
     "component/SetTheme.jsx",
     "component/player/SinceLastVisit.jsx",
     "cookie/store.js",
+    "helpers/codePreload.js",
     "helpers/cookieChoice.js",
     "helpers/replayPrefs.js",
   ]);
@@ -45,8 +47,6 @@ test("nothing is kept in the browser that the page does not name", () => {
 test("everybody the browser talks to is on the page", () => {
   const RECEIVERS = {
     "api.pubgtracker.top": "Render",
-    "fonts.googleapis.com": "Google Fonts",
-    "fonts.gstatic.com": "Google Fonts",
     "*.steamstatic.com": "Steam",
     "static.cloudflareinsights.com": "Cloudflare",
     "cloudflareinsights.com": "Cloudflare",

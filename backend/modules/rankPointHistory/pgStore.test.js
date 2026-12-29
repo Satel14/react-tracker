@@ -2,7 +2,7 @@ const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { __setPool } = require("../db/pool");
 const { loadSeries, recordReading, warm, SNAPSHOT_LIMIT, __resetRankPointStore } = require("./pgStore");
-const { isDbFailing, __resetDbHealth } = require("../db/health");
+const { isDbFailing, getDbHealth, __resetDbHealth } = require("../db/health");
 
 afterEach(() => {
   __setPool(null);
@@ -183,6 +183,18 @@ test("a failed read is reported to the health of its own store", async () => {
 
   assert.equal(isDbFailing("rank-point-history"), true);
   assert.equal(isDbFailing("census"), false, "one store's outage is not another's");
+});
+
+// No address answered: the driver gives a code and no text at all.
+const silentHost = Object.assign(new AggregateError([], ""), { code: "ECONNREFUSED" });
+
+test("a database nobody can reach is called that, by read and by write", async () => {
+  for (const attempt of [() => loadSeries(KEY).catch(() => {}), () => recordReading(KEY, READING, { now: 1000 })]) {
+    __resetDbHealth();
+    __setPool(createFakePool(async () => { throw silentHost; }));
+    await attempt();
+    assert.equal(getDbHealth().error, "unreachable");
+  }
 });
 
 // A player already in memory only writes, so no read comes to end the alarm.

@@ -471,12 +471,12 @@ test("the lifetime card shows travel, best game and pickups", async () => {
   act(() => setLanguage("ua"));
 
   const translatedTiles = [...container.querySelectorAll(".player-stat-tile")].map((tile) => tile.textContent);
-  expect(translatedTiles).toContain("Пішки1,727 km");
-  expect(translatedTiles).toContain("На транспорті2,419 km");
-  expect(translatedTiles).toContain("Уплав4.1 km");
+  expect(translatedTiles).toContain("Пішки1\u00a0727\u00a0км");
+  expect(translatedTiles).toContain("На транспорті2\u00a0419\u00a0км");
+  expect(translatedTiles).toContain("Уплав4,1\u00a0км");
   expect(translatedTiles).toContain("Рекорд вбивств23");
   expect(translatedTiles).toContain("Рекордна серія6");
-  expect(translatedTiles).toContain("Підібрано зброї9,238");
+  expect(translatedTiles).toContain("Підібрано зброї9\u00a0238");
   expect(screen.getByRole("tab", { name: "Огляд" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("heading", { name: "Статистика за весь час" })).toBeInTheDocument();
   expect(container.querySelector(".player-rank-progress__details")).toHaveTextContent("Немає даних про RP");

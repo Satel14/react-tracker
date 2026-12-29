@@ -1,6 +1,14 @@
-import { resolveRouteIdentifier } from "./playerIdentity";
+import { normalizeDisplayName, resolvePreferredPlayerName, resolveRouteIdentifier } from "./playerIdentity";
 
 const ACCOUNT_ID = "account.fa405e76bea343a59dc8bc4d3cece7a6";
+
+test("an account id is not shown as a name while there is one", () => {
+  expect(resolvePreferredPlayerName(ACCOUNT_ID, "Neo")).toBe("Neo");
+  expect(resolvePreferredPlayerName("Neo", ACCOUNT_ID)).toBe("Neo");
+  expect(resolvePreferredPlayerName(ACCOUNT_ID, ACCOUNT_ID)).toBe(ACCOUNT_ID);
+  expect(normalizeDisplayName(ACCOUNT_ID, "Neo", "steam")).toBe("Neo");
+  expect(normalizeDisplayName(ACCOUNT_ID, "steam:Neo", "steam")).toBe("Neo");
+});
 
 test("prefers the nickname when it is a proper handle", () => {
   expect(

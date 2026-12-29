@@ -7,7 +7,8 @@ const { MAX_RECENT_SEARCHES, normalizeRecentEntry } = require("./normalize");
 // instance still wrote while a deploy had both running.
 const RELOAD_AFTER_MS = 6 * 60 * 60 * 1000;
 const RETRY_AFTER_MS = 60 * 1000;
-const REWRITE_AFTER_MS = 10 * 60 * 1000;
+// An unchanged entry is written again this rarely: every write wakes Postgres.
+const REWRITE_AFTER_MS = 60 * 60 * 1000;
 const VISIBLE_FIELDS = ["nickname", "avatar", "rankIconUrl", "rankLabel", "rating"];
 
 let items; // newest first: { entry, storedAt }

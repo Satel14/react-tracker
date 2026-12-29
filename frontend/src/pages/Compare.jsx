@@ -11,6 +11,7 @@ import { getPlayerData, resolvePlayers } from "../api/player";
 import { isAccountIdentifier, resolvePreferredPlayerName, normalizePlatform } from "../helpers/playerIdentity";
 import { getPlatformAvatar } from "../helpers/other";
 import { statNumber, statDisplay } from "../helpers/playerStats";
+import { withKnownName } from "../helpers/knownName";
 import { classifyPlayerError } from "../helpers/playerError";
 import { buildCompareResolveBatches } from "../helpers/compareBatchResolve";
 import { SkeletonFrame } from "../component/Skeleton";
@@ -86,7 +87,7 @@ const Compare = ({ t }) => {
     try {
       // The column says what went wrong, a toast on top would say it twice.
       const response = await getPlayerData(slot.platform, slot.id, null, { notify: false });
-      const payload = response?.data?.data || response?.data || null;
+      const payload = withKnownName(response?.data?.data || response?.data || null, slot.platform);
       if (payload?.platformInfo) {
         profilesDispatch({ type: "success", slotKey, data: payload });
       } else {
@@ -280,7 +281,7 @@ const Compare = ({ t }) => {
                       }}
                     />
                     <div>
-                      <strong>{displayName}</strong>
+                      <strong>{isAccountIdentifier(displayName) ? t("pages.favorites.nameless") : displayName}</strong>
                       <span>{slot.platform.toUpperCase()}</span>
                     </div>
                     {rankUnknown ? null : (

@@ -68,20 +68,9 @@
       user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
     -->
   <link rel="manifest" href="/manifest.json" />
-  <!-- The API and the fonts live on other origins; open their connections while
-       the bundle is still downloading instead of after it runs. -->
+  <!-- The API lives on another origin; open its connection while the bundle is
+       still downloading instead of after it runs. -->
   <link rel="preconnect" href="https://api.pubgtracker.top" crossorigin />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- Preloaded rather than linked as a stylesheet: as a stylesheet it held the
-       first paint for 798 ms on a throttled phone, for one kilobyte of CSS.
-       display=swap was already on it, so text has always appeared in the
-       fallback stack first -- this only changes when the swap may begin. -->
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
-    onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" />
-  </noscript>
   <title>PUBG Tracker - Player Stats & Leaderboards</title>
 </head>
 

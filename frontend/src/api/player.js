@@ -15,11 +15,12 @@ const matchUrl = (part, matchId, shard, accountId, playerName) => {
 };
 
 // Shares a request that is under way and keeps good answers. No toast: the match
-// page says itself what went wrong.
+// page says itself what went wrong. With `signal` the page takes back a request
+// whose answer it no longer waits for.
 const matchLoader = (part) => {
   const requests = new Map();
 
-  return (matchId, shard, accountId, playerName) => {
+  return (matchId, shard, accountId, playerName, signal) => {
     const url = matchUrl(part, matchId, shard, accountId, playerName);
     const now = Date.now();
     const cached = requests.get(url);
@@ -39,7 +40,10 @@ const matchLoader = (part) => {
     const forget = () => {
       if (requests.get(url) === entry) requests.delete(url);
     };
-    entry.promise = get(url, false).then(
+    // At once, so that a visitor who comes straight back does not get the
+    // request he has just taken back.
+    signal?.addEventListener("abort", forget);
+    entry.promise = get(url, false, { signal }).finally(() => signal?.removeEventListener("abort", forget)).then(
       (response) => {
         // The API sends most failures as 200 with a message and no data.
         if (!response?.data) forget();

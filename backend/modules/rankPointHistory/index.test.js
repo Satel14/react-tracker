@@ -2,6 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createRankPointHistoryService, createNoopRankPointHistoryService, READ_TIMEOUT_MS } = require("./index");
 const { __resetRankPointStore } = require("./pgStore");
+const { applyReading } = require("./reading");
+const { attributeRankPoints } = require("./attribute");
 const { __setPool } = require("../db/pool");
 const { getRuntimeStats, __resetRuntimeStats } = require("../runtimeStats");
 
@@ -210,15 +212,13 @@ const readingAt = (rankPoint, roundsPlayed) => ({
 });
 
 // One page left open on a ranked player for an hour, two matches in it.
-async function hourOfReadings(service, clock) {
+async function hourOfReadings(ask, clock) {
   const answers = [];
   for (let minute = 0; minute < 60; minute += 1) {
     clock.now = T0 + minute * MINUTE;
     const stats = readingAt(3000 + (minute > 20 ? 25 : 0) - (minute > 45 ? 18 : 0), 50 + (minute > 20) + (minute > 45));
-    answers.push(await service.annotate({
-      ...KEY,
+    answers.push(await ask({
       rankedGameModeStats: stats,
-      rankedInfo: RANKED_INFO,
       matches: {
         summary: {},
         complete: true,
@@ -233,25 +233,44 @@ async function hourOfReadings(service, clock) {
   return answers;
 }
 
-test("an hour on one player's page reads his series once and answers the same as reading it every minute", async (t) => {
+// Postgres bills by the hour it is awake, and it falls asleep after five quiet
+// minutes: an overlay that stayed open kept it up day and night.
+test("an hour on one player's page asks Postgres only when something changed", async (t) => {
+  const table = fakeTable();
+  onTable(t, table);
   const clock = { now: T0 };
-  const run = async (options) => {
-    const table = fakeTable();
-    __setPool(table);
-    __resetRankPointStore();
-    return { table, answers: await hourOfReadings(createRankPointHistoryService({ now: () => clock.now, ...options }), clock) };
-  };
-  t.after(() => { __setPool(null); __resetRankPointStore(); });
+  const service = createRankPointHistoryService({ now: () => clock.now });
+  const answers = await hourOfReadings((asked) => service.annotate({ ...KEY, rankedInfo: RANKED_INFO, ...asked }), clock);
 
-  const everyMinute = await run({ seriesInMemory: 0 });
-  const once = await run({});
+  let series = [];
+  const everyReading = await hourOfReadings(({ rankedGameModeStats: { "squad-fpp": { currentRankPoint, roundsPlayed } }, matches }) => {
+    series = applyReading(series, { rankPoint: currentRankPoint, roundsPlayed, tier: "Gold" }, clock.now);
+    return attributeRankPoints({ series, matches });
+  }, clock);
 
-  assert.equal(everyMinute.table.count("SELECT"), 60);
-  assert.equal(once.table.count("SELECT"), 1);
-  assert.deepEqual(once.answers, everyMinute.answers);
-  assert.deepEqual(once.table.rows, everyMinute.table.rows, "and Postgres ends up holding the same");
-  assert.equal(once.table.rows.length, 3);
-  assert.equal(once.table.rows.at(-1).last_seen_at, T0 + 59 * MINUTE, "the last sighting is still written");
+  assert.deepEqual(answers, everyReading, "the answers are those of a series that saw every minute");
+  assert.equal(table.count("SELECT"), 1);
+  assert.equal(table.count("INSERT"), 3);
+  assert.equal(table.count("UPDATE"), 2, "each of the two older rows once, when the next one came");
+  assert.deepEqual(table.rows.map((row) => row.last_seen_at), [T0 + 20 * MINUTE, T0 + 45 * MINUTE, T0 + 46 * MINUTE]);
+
+  await service.flush();
+  assert.equal(table.rows.at(-1).last_seen_at, T0 + 59 * MINUTE, "the last sighting is written before the process goes");
+  await service.flush();
+  assert.equal(table.count("UPDATE"), 3);
+});
+
+test("a repeated reading counts as one, though nothing is written", async (t) => {
+  __resetRuntimeStats();
+  const table = fakeTable();
+  onTable(t, table);
+  const service = createRankPointHistoryService({ now: () => NOW });
+  for (let i = 0; i < 3; i += 1) {
+    await service.annotate({ ...KEY, rankedGameModeStats: RANKED, rankedInfo: RANKED_INFO, matches: MATCHES });
+    await settle();
+  }
+  assert.equal(getRuntimeStats().rankPointReadings.count, 3);
+  assert.equal(table.count("INSERT"), 1);
 });
 
 test("a write Postgres refused is forgotten, not remembered as if it were stored", async (t) => {
@@ -288,7 +307,7 @@ test("readings that arrive together are written in order, each against the one b
   await settle();
   assert.equal(table.count("SELECT"), 1);
   assert.deepEqual(table.rows.map((row) => row.rounds_played), [50, 51]);
-  assert.equal(table.count("UPDATE"), 1);
+  assert.equal(table.count("UPDATE"), 0);
 });
 
 test("a failed read is tried again with the next reading, not remembered", async () => {

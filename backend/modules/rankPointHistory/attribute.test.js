@@ -456,4 +456,6 @@ test("looking at the page during the idle week does not restart it", () => {
     []
   );
   assert.equal(result.summary.rankPoints.decay, true);
+  // "Lost 100 RP without a ranked match since" yesterday would blame one day.
+  assert.equal(result.summary.rankPoints.since, T0, "the idle time is counted from its start");
 });

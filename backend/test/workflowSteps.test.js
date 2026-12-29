@@ -62,7 +62,10 @@ cat "$STUBS/$key.$n.body"
 `;
 const GIT = `#!/usr/bin/env bash
 echo "$*" >> "$STUBS/git-calls"
-[ "$1" = "log" ] && cat "$STUBS/git-log" 2>/dev/null
+case "$*" in
+  log*--until=*) cat "$STUBS/git-merged" 2>/dev/null ;;
+  log*) cat "$STUBS/git-log" 2>/dev/null ;;
+esac
 exit 0
 `;
 const SLEEP = `#!/usr/bin/env bash
@@ -72,7 +75,7 @@ echo "$1" >> "$STUBS/slept"
 const rooms = [];
 after(() => rooms.forEach((room) => fs.rmSync(room, { recursive: true, force: true })));
 
-const runStep = (file, step, { answers = {}, env = {}, files = {}, temp = {}, gitLog = "" } = {}) => {
+const runStep = (file, step, { answers = {}, env = {}, files = {}, temp = {}, gitLog = "", gitMerged = "" } = {}) => {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-"));
   rooms.push(room);
   const stubs = path.join(room, "stubs");
@@ -97,6 +100,7 @@ const runStep = (file, step, { answers = {}, env = {}, files = {}, temp = {}, gi
   }
   for (const [name, body] of Object.entries(temp)) fs.writeFileSync(path.join(room, name), body);
   fs.writeFileSync(path.join(stubs, "git-log"), gitLog);
+  fs.writeFileSync(path.join(stubs, "git-merged"), gitMerged);
   const script = path.join(room, "step.sh");
   fs.writeFileSync(script, scriptOf(file, step));
   const output = path.join(room, "output");
@@ -390,10 +394,11 @@ describe("the health watch reads /healthz", { skip }, () => {
 });
 
 describe("the health watch looks for a restart and a full heap", { skip }, () => {
-  const look = (health, mergedHoursAgo) =>
+  const look = (health, mergedHoursAgo, gitMerged) =>
     runStep("healthz-watch.yml", "Look for a restart nobody deployed and a heap near its limit", {
       temp: health ? { "healthz.json": JSON.stringify(health) } : {},
       gitLog: mergedHoursAgo === undefined ? "" : `${secondsAgo(mergedHoursAgo * HOUR)}\n`,
+      gitMerged,
     });
 
   test("a process much younger than the newest backend merge is a warning", () => {
@@ -406,6 +411,17 @@ describe("the health watch looks for a restart and a full heap", { skip }, () =>
     const run = look({ uptime: 72 * HOUR - 300 }, 72);
     assert.equal(run.code, 0, run.log);
     assert.doesNotMatch(run.log, /::/);
+  });
+
+  // Seen on 29 December: a frontend branch that had taken main in.
+  test("a process that came up with a merge of something else is not", () => {
+    const run = look({ uptime: 2 * HOUR }, 72, "a010d1a\n");
+    assert.equal(run.code, 0, run.log);
+    assert.doesNotMatch(run.log, /::/);
+    const started = secondsAgo(2 * HOUR);
+    const [, since, until] = /--since=@(\d+) --until=@(\d+)/.exec(run.git[1]).map(Number);
+    assert.ok(Math.abs(until - started) < 60 && until - since === 900, run.git[1]);
+    assert.match(run.git[1], /--first-parent --invert-grep --grep=\^chore\(census\)/);
   });
 
   // The branch commit is older than the merge that deployed it.
@@ -475,6 +491,21 @@ describe("the health watch looks at the pages that fail quietly", { skip }, () =
     assert.equal(run.code, 0, run.log);
     assert.deepEqual(run.slept, ["20"]);
     assert.equal(boardsAsked(run).length, 1);
+  });
+
+  // Asked every six hours, the API always has a copy to show while PUBG refuses.
+  test("an old copy of the leaderboard is a warning once and a failure when it goes on", () => {
+    const copy = (hours, over = {}) => ({ body: { status: 200, data: { entries: [{ rank: 1 }], fetchedAt: Date.now() - hours * HOUR * 1000, stale: true, ...over } } });
+    const once = look(live(), copy(6.2));
+    assert.equal(once.code, 0, once.log);
+    assert.match(once.log, /::warning::PUBG refused the leaderboard; the page shows a copy 6 hour/);
+
+    const still = look(live(), copy(12.3));
+    assert.equal(still.code, 1, still.log);
+    assert.match(still.log, /::error::PUBG has refused the leaderboard for 12 hours/);
+
+    assert.doesNotMatch(look(live(), copy(1.5, { stale: undefined })).log, /::/);
+    assert.equal(look(live(), copy(0, { fetchedAt: undefined })).code, 0, "a copy without its time is no alarm");
   });
 
   test("an empty leaderboard fails in mid-season and only then", () => {

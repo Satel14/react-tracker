@@ -9,7 +9,7 @@ const SECTIONS = [
   { key: "server", items: 6 },
   { key: "sources", paragraphs: 2 },
   { key: "analytics", paragraphs: 4 },
-  { key: "others", items: 6 },
+  { key: "others", items: 5 },
   { key: "removal", paragraphs: 1 },
 ];
 

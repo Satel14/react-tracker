@@ -1,6 +1,6 @@
 import { getLanguage, setDefaultLanguage, setLanguage, setTranslations } from "react-switch-lang";
 import en from "./en.json";
-import { chooseLanguage, DEFAULT_LANGUAGE } from "./chooseLanguage";
+import { chooseLanguage, DEFAULT_LANGUAGE, LANGUAGES } from "./chooseLanguage";
 import { readStoredItem } from "../helpers/browserStorage";
 
 // English is part of the app, so there is always something to read. The other
@@ -18,8 +18,25 @@ const inTime = (download) =>
 setTranslations(dictionaries);
 setDefaultLanguage(DEFAULT_LANGUAGE);
 
+// The language on screen, kept for a reload of this tab. Not in localStorage:
+// opening one Ukrainian article is not a choice for good.
+const VISIT_KEY = "visitLanguage";
+let isApplied = false;
+const visitLanguage = () => {
+  try {
+    const saved = window.sessionStorage.getItem(VISIT_KEY);
+    return LANGUAGES.includes(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+};
+
 export const languageAt = (pathname) =>
-  chooseLanguage({ pathname, stored: readStoredItem("lang"), current: getLanguage() });
+  chooseLanguage({
+    pathname,
+    stored: readStoredItem("lang"),
+    current: (!isApplied && visitLanguage()) || getLanguage(),
+  });
 
 export const hasWords = (language) => Boolean(dictionaries[language]);
 
@@ -50,6 +67,13 @@ export const loadDictionary = (language) => {
 export const applyLanguage = (language) => {
   if (hasWords(language) && language !== getLanguage()) setLanguage(language);
   document.documentElement.lang = getLanguage() === "ua" ? "uk" : "en";
+  if (!hasWords(language)) return;
+  isApplied = true;
+  try {
+    window.sessionStorage.setItem(VISIT_KEY, language);
+  } catch {
+    // Refused storage costs the language after a reload, nothing more.
+  }
 };
 
 export const openLanguage = async (language) => {

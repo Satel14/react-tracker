@@ -1,4 +1,5 @@
 import React from "react";
+import { fixed, getCurrentLocale } from "../../helpers/locale";
 
 // One row per published tier, in ladder order. Each numeric cell holds the
 // median of the tier's sampled matches, the middle half of them, and the
@@ -9,8 +10,8 @@ import React from "react";
 //
 // One formatter per column, applied to every number in it. Formatting the range
 // separately is how a cell reading "55%" ends up with "0.5 - 0.6" beneath it.
-const whole = (value) => Math.round(value).toLocaleString();
-const oneDecimal = (value) => value.toFixed(1);
+const whole = (value) => Math.round(value).toLocaleString(getCurrentLocale());
+const oneDecimal = (value) => fixed(value, 1);
 const percent = (value) => `${Math.round(value * 100)}%`;
 
 const COLUMNS = [
@@ -62,6 +63,7 @@ const BenchmarkTable = ({ rows, t }) => {
 
   return (
     <table className="stats-by-rank__table">
+      <caption className="sr-only">{t("pages.statsByRank.table.caption")}</caption>
       <thead>
         <tr>
           <th scope="col">{t("pages.statsByRank.table.tier")}</th>

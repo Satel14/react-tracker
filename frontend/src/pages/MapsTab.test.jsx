@@ -58,7 +58,7 @@ test("picks a map when the matches arrive after the tab was opened", async () =>
 test("draws the map picked from the list, for as long as there are matches on it", async () => {
   const { rerender } = render(<MapsTab matches={[...matches, miramar]} shard="steam" accountId="account.1" playerName="Me" />);
   expect(await screen.findByTestId("aggregate")).toHaveTextContent("Baltic_Main");
-  fireEvent.mouseDown(screen.getByRole("combobox"));
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "pages.maps.selectMap" }));
   fireEvent.click(screen.getByText("Miramar"));
   expect(screen.getByTestId("aggregate")).toHaveTextContent("Desert_Main");
 

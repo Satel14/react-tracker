@@ -141,6 +141,16 @@ describe("a report the server did not take", () => {
     expectKept();
   });
 
+  // Of the reports of a day (429) or of the site's traffic (503).
+  test.each([429, 503])("a daily limit is not called an hourly one: %s", async (status) => {
+    post.mockRejectedValue(Object.assign(refused(status), { payload: { status, code: "daily_limit" } }));
+    render(<BugReportPage />);
+    fill(report);
+    await send();
+    expect(screen.getByRole("alert")).toHaveTextContent(words.failures.dailyLimit);
+    expectKept();
+  });
+
   test.each([["503", refused(503)], ["no connection", new TypeError("Failed to fetch")]])(
     "any other failure asks to try again: %s",
     async (_case, error) => {

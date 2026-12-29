@@ -30,6 +30,49 @@ test("while PUBG is down the last copy is served, marked and dated", async () =>
   }
 });
 
+// Every request waits ten seconds for an answer before it gives up.
+test("when PUBG is silent a visitor waits for it once, not twice, before the copy", async () => {
+  pubg.newPlayer();
+  await look();
+  pubg.minutes(40);
+  const asked = pubg.asked.length;
+  pubg.faults.all = "silence";
+  assert.equal((await look()).stale, true);
+  assert.deepEqual(pubg.asked.slice(asked).sort(), ["lifetime", "ranked", "season"], "and not for the player's record after that");
+
+  pubg.minutes(3);
+  pubg.faults.all = 503;
+  await look();
+  assert.ok(pubg.count("profile") > 0, "a refusal is quick, so everything is asked");
+});
+
+test("a player opened by name is known by id as well", async () => {
+  const { id } = pubg.newPlayer();
+  await look();
+  assert.equal(getStalePlayerData(`steam:${id}:current`)?.data.platformInfo.platformUserHandle, pubg.player.name);
+});
+
+test("an older copy of the totals does not take the place of newer ones", async () => {
+  pubg.newPlayer();
+  await look();
+  pubg.minutes(5 * 60);
+  const now = pubg.now;
+  let calls = 0;
+  let firstIsDone = false;
+  pubg.faults.lifetime = async () => {
+    calls += 1;
+    if (calls === 1) return undefined;
+    await pubg.until(() => firstIsDone);
+    return 503;
+  };
+  await Promise.all([look().finally(() => { firstIsDone = true; }), look(pubg.player.name, LAST_SEASON)]);
+  assert.equal(calls, 2, "sanity: two lookups, one of them refused");
+
+  pubg.minutes(31);
+  pubg.faults = { all: 503 };
+  assert.equal((await look()).asOf, now);
+});
+
 test("an outage is not met with a new round of requests on every view", async () => {
   pubg.newPlayer();
   await look();

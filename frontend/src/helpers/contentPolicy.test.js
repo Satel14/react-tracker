@@ -68,8 +68,8 @@ describe("the content policy", () => {
   it("allows everything the site cannot do without", () => {
     const needed = {
       "script-src": ["'self'", "https://www.googletagmanager.com/gtag/js", "https://static.cloudflareinsights.com"],
-      "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      "font-src": ["https://fonts.gstatic.com"],
+      "style-src": ["'self'", "'unsafe-inline'"],
+      "font-src": ["'self'"],
       // data: for pictures in the styles OBS users add, blob: for the PNG downloads.
       "img-src": ["'self'", "data:", "blob:", "https://*.steamstatic.com", "https://*.google-analytics.com"],
       "connect-src": [

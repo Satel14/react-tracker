@@ -3,7 +3,7 @@ import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-l
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import {
-  S43, S44, browserStubs, found, matchOf, openProfile, openTab, pane, profileOf, seasonOf, settle, stat, stubApi,
+  S43, S44, accountOf, browserStubs, extrasOf, found, matchOf, openProfile, openTab, pane, profileOf, reply, seasonOf, settle, stat, stubApi, weaponOf,
 } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -33,6 +33,47 @@ const normalOnly = seasonOf(S44, {
   stats: { matchesPlayed: stat(60), wins: stat(4), kills: stat(100) },
   modes: { squad: { stats: { matchesPlayed: stat(60), wins: stat(4) } } },
   breakdown: { normal: { matchesPlayed: stat(60) }, ranked: null },
+});
+
+test("a name PUBG did not send is the saved one, or said to be unknown, never an account id", async () => {
+  const id = accountOf("Neo");
+  const nameless = { platformInfo: { platformSlug: "steam", platformUserId: id, platformUserHandle: id }, unanswered: ["matches"] };
+  const shownName = () => document.querySelector(".player-identity__name").textContent;
+
+  document.title = "PUBG player stats";
+  stubApi({ rank: () => found(profileOf("Neo", nameless)) });
+  const { unmount } = await openProfile(`/player/steam/${id}`, { wait: false });
+  await settle();
+  expect(shownName()).toBe(en.pages.favorites.nameless);
+  expect(document.title).toBe("PUBG player stats");
+  unmount();
+
+  window.localStorage.setItem("favorites", JSON.stringify({ [`steam:${id}`]: { id: `steam:${id}`, gameId: id, accountId: id, nickname: "Neo", platform: "steam", addedAt: 1 } }));
+  const api = stubApi({ rank: () => found(profileOf("Neo", nameless)), reports: () => reply({ status: 200, data: { encounters: [], summary: {} } }) });
+  await openProfile(`/player/steam/${id}`, { wait: false });
+  await settle();
+  expect(shownName()).toBe("Neo");
+  expect(document.title, "the address has only the id").toBe("Neo - PUBG stats, ranked RP and match history");
+  expect(document.querySelector('link[rel="canonical"]').href).toBe("https://www.pubgtracker.top/player/steam/Neo");
+  openTab("Twitch Reports");
+  await waitFor(() => expect(api.to("reports")[0].body.playerName).toBe("Neo"));
+});
+
+test("Ukrainian counts take the form the number asks for", async () => {
+  setLanguage("ua");
+  const mate = (name) => ({ accountId: accountOf(name), name, kills: 1, damage: 1500 });
+  const items = [["m1", ["Trinity", "Morpheus"]], ["m2", ["Trinity"]], ["m3", ["Trinity"]]]
+    .map(([id, names]) => matchOf(id, { teammates: names.map(mate) }));
+  stubApi({
+    rank: (body) => found(profileOf(body.gameId, { matches: { summary: { total: 3 }, items } })),
+    extras: () => reply({ status: 200, data: extrasOf({ weaponMastery: [weaponOf("M416"), weaponOf("AKM")] }) }),
+  });
+  await openProfile();
+  await settle();
+  openTab(ua.pages.squad.tab);
+  expect(pane().textContent).toContain("3 спільні матчі");
+  openTab(ua.pages.weapons.tab);
+  expect(pane().textContent).toContain("2 типи зброї");
 });
 
 test("a rank PUBG did not answer about is unknown, not Unranked", async () => {

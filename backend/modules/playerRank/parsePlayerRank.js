@@ -4,6 +4,7 @@ const { mapPubgStatsToFrontend } = require("./statsMapper");
 const { normalizeSeasonId } = require("./season");
 const { resolveShard } = require("./platform");
 const { createPubgApiClient, isNoAnswer } = require("./pubgApi");
+const { isShareSpent } = require("./clientBudget");
 const { createPlayerNameService, usableName } = require("./playerName");
 const { createSeasonCatalogService } = require("./seasonCatalog");
 const { createEmptyMatches, createPlayerEnrichmentService } = require("./enrichment");
@@ -240,7 +241,8 @@ function createParsePlayerRank({
     // Without lifetime stats there is no payload to build.
     const lifetime = lifetimeIsWarm ? oldLifetime : settle(lifetimeResult, (answer) => answer?.data?.attributes, oldLifetime);
     if (!lifetime?.value) throw lifetimeResult.reason || new Error("No stats found for this player");
-    lifetimeStatsCache.set(lifetimeKey, lifetime);
+    // A carried one is what the cache had, and another lookup may have put a newer one there.
+    if (!lifetime.carried) lifetimeStatsCache.set(lifetimeKey, lifetime);
 
     const parts = { lifetime, season: null, ranked: null, matches: null };
     if (seasonId) {
@@ -251,7 +253,13 @@ function createParsePlayerRank({
       parts.ranked = parts.season;
     }
 
-    const extras = await getMatchExtras({ shard, accountId, playerName, profileError }).catch((error) => {
+    // PUBG is silent and there is a copy to show: no second wait of ten seconds.
+    const asked = seasonUrl ? (lifetimeIsWarm ? 2 : 3) : Number(!lifetimeIsWarm);
+    const silences = results.map(({ reason }) => reason).filter((reason) => reason?.unreachable);
+    const isSilent = Boolean(previous) && silences.length > 0 && silences.length === asked;
+    const extras = await getMatchExtras({
+      shard, accountId, playerName, profileError: profileError || (isSilent ? silences[0] : null),
+    }).catch((error) => {
       logFailure(`matches of ${playerName}`, error);
       return { ...createProfileExtrasError(error), unanswered: true, incomplete: true, failure: error };
     });
@@ -402,12 +410,14 @@ function createParsePlayerRank({
         fetchEntry({ key, shard, accountId, text, catalog, catalogMissing: missing, seasonId, previous: known })
       );
       recordRankLookup(fetched.joined ? "coalesced" : fetched.askedInVain ? "stale" : "fresh");
+      if (fetched.cutShort && fetched.joined && !isShareSpent()) return lookUp({ shard, text, requestedSeasonId, requestKey });
       if (fetched.cutShort) return fetched.entry.data;
       entry = withCurrentName(key, fetched.entry, text);
     }
 
     rememberAnswerKey(requestKey, key);
     rememberAnswerKey(requestKeyOf(shard, entry.playerName, requestedSeasonId), key);
+    rememberAnswerKey(requestKeyOf(shard, accountId, requestedSeasonId), key);
     return entry.data;
   }
 
@@ -433,7 +443,12 @@ function createParsePlayerRank({
     const inFlight = inFlightRankRequests.get(requestKey);
     if (inFlight) {
       recordRankLookup("coalesced");
-      return inFlight;
+      // Whoever asked first may have run out of their own share, which says
+      // nothing about this visitor's.
+      return inFlight.catch((error) => {
+        if (!error?.ownShare || isShareSpent()) throw error;
+        return parsePlayerRank(platform, gameid, options);
+      });
     }
 
     // Deferred for the same reason as the resolve batch below: the map entry has to

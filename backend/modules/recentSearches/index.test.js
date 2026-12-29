@@ -147,14 +147,14 @@ test("the list never grows past twenty, here and in the table", async () => {
   assert.equal(table.rows.length, 20);
 });
 
-test("the same player again within ten minutes moves up without being written", async (t) => {
+test("the same player again within the hour moves up without being written", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const table = createTable();
   const seen = { rankLabel: "Gold 2", rating: 2300 };
   await search("Neo", seen);
   t.mock.timers.tick(MINUTE);
   await search("Trinity");
-  t.mock.timers.tick(8 * MINUTE);
+  t.mock.timers.tick(58 * MINUTE);
   await search("Neo", seen);
 
   assert.deepEqual(names(await getRecentSearches(10)), ["Neo", "Trinity"]);
@@ -162,7 +162,7 @@ test("the same player again within ten minutes moves up without being written", 
 
   t.mock.timers.tick(MINUTE);
   await search("Neo", seen);
-  assert.equal(table.upserts, 3, "ten minutes after the last write it is written again");
+  assert.equal(table.upserts, 3, "an hour after the last write it is written again");
 });
 
 test("a change a visitor could see is written at once", async (t) => {
@@ -196,10 +196,10 @@ test("a player who fell off the list is written again", async (t) => {
   assert.ok(table.rows.some((r) => r.id === "steam:Neo"));
 });
 
-test("after a restart the ten minutes still count from the last write", async (t) => {
+test("after a restart the hour still counts from the last write", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const seen = { avatar: buildFallbackAvatarDataUri("Neo"), rankLabel: "Gold 2" };
-  const table = createTable([row("Neo", NOW - 5 * MINUTE, { rank_label: "Gold 2" })]);
+  const table = createTable([row("Neo", NOW - 55 * MINUTE, { rank_label: "Gold 2" })]);
   await getRecentSearches(10);
 
   await search("Neo", seen);

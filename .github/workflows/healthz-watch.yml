@@ -113,13 +113,18 @@ jobs:
           # Render deploys a merge within minutes, so a process that came up long
           # after the newest backend merge restarted for a reason of its own. By
           # first parent, because that is when a change reached main.
+          #
+          # A merge of anything else can deploy too: Render looks at every commit
+          # pushed, and a branch that took main in carries backend ones. The
+          # nightly census commit never does.
           uptime=$(reading .uptime)
           deployed=$(git log -1 --first-parent --format=%ct -- backend 2>/dev/null || true)
           if [ -n "$uptime" ] && [ -n "$deployed" ]; then
             started=$(( $(date -u +%s) - uptime ))
             up_since=$(date -u -d "@$started" +%Y-%m-%dT%H:%MZ)
             echo "Up since $up_since; the backend last changed at $(date -u -d "@$deployed" +%Y-%m-%dT%H:%MZ)."
-            if [ $(( started - deployed )) -gt 3600 ]; then
+            merged=$(git log --first-parent --invert-grep --grep='^chore(census)' --since="@$(( started - 900 ))" --until="@$started" --format=%h 2>/dev/null || true)
+            if [ $(( started - deployed )) -gt 3600 ] && [ -z "$merged" ]; then
               echo "::warning::the API restarted at $up_since and nobody deployed then. Render -> Events says whether it ran out of memory."
             fi
           fi
@@ -193,7 +198,20 @@ jobs:
           board=$(ask "$API/api/leaderboard/pc-eu/squad-fpp?season=$season")
           entries=$(printf '%s' "$board" | jq -r '(.data.entries // []) | length')
           echo "The leaderboard has $entries entries."
-          if [ "$entries" -gt 0 ]; then exit 0; fi
+          if [ "$entries" -gt 0 ]; then
+            # While PUBG refuses, the API shows the last board it had. Once is an
+            # outage; still so at the next look, six hours on, it is the key or
+            # a change at PUBG.
+            fetched=$(printf '%s' "$board" | jq -r 'if .data.stale then (.data.fetchedAt | numbers | . / 1000 | floor) else "" end')
+            if [ -z "$fetched" ]; then exit 0; fi
+            hours=$(( ($(date -u +%s) - fetched) / 3600 ))
+            if [ "$hours" -lt 10 ]; then
+              echo "::warning::PUBG refused the leaderboard; the page shows a copy $hours hour(s) old"
+              exit 0
+            fi
+            echo "::error::PUBG has refused the leaderboard for $hours hours, and the page shows the old copy. $(printf '%s' "$board" | jq -r '.message // ""') Try PUBG_API_KEY first."
+            exit 1
+          fi
 
           # Nobody is ranked in the first days of a season. Its start is missing
           # until somebody records it, and that is the same few days.

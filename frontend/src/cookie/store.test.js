@@ -7,6 +7,7 @@ import {
   isFavorite,
   refreshFavorite,
   removeFavorite,
+  savedNickname,
   toggleFavorite,
 } from "./store";
 
@@ -59,13 +60,14 @@ test("the history keeps the five players looked at last", async () => {
   ]);
 });
 
-test("the history keeps the known rank points until new ones come, and zero is a value", async () => {
-  const rating = async () => (await getHistory())["steam:Neo"].rating;
-  await addHistory("steam", "Neo", "Neo", null, null, null, 1972);
-  await addHistory("steam", "Neo", "Neo");
-  expect(await rating()).toBe(1972);
+// A new season starts without a rank, and last season's badge must not stay.
+test("the history shows the rank of the last look, also when there is none, and zero is a value", async () => {
+  const entry = async () => (await getHistory())["steam:Neo"];
+  await addHistory("steam", "Neo", "Neo", "/a.png", "/crystal-1.webp", "Crystal 1", 2990);
+  await addHistory("steam", "Neo", "Neo", null, null, "Unranked", null);
+  expect(await entry()).toMatchObject({ avatar: "/a.png", rankIconUrl: null, rankLabel: "Unranked", rating: null });
   await addHistory("steam", "Neo", "Neo", null, null, null, 0);
-  expect(await rating()).toBe(0);
+  expect((await entry()).rating).toBe(0);
 });
 
 describe("favourites", () => {
@@ -88,6 +90,16 @@ describe("favourites", () => {
     expect(Object.keys(await getFavorites())).toEqual([`steam:${ID}`]);
     expect(await isFavorite(ID)).toBe(true);
     expect(await isFavorite(ID, "kakao")).toBe(false);
+  });
+
+  // Without the player's record PUBG's answer has the id in place of the name,
+  // and the picture is made of its first letters.
+  test("an answer without a name changes neither the name nor the picture", async () => {
+    await toggleFavorite({ ...player(ID, "Neo"), avatarUrl: "/ne.svg" });
+    expect(await refreshFavorite("steam", { platformUserId: ID, platformUserHandle: ID, avatarUrl: "/ac.svg" })).toBe(false);
+    expect((await getFavorites())[`steam:${ID}`]).toMatchObject({ nickname: "Neo", avatarUrl: "/ne.svg" });
+    expect(savedNickname("steam", ID)).toBe("Neo");
+    expect(savedNickname("kakao", ID)).toBeNull();
   });
 
   test("xbl and xbox are the same slot", async () => {

@@ -4,8 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // index.html is not built from anything -- it is hand-edited and shipped almost
 // as written, so the only thing standing between it and a regression is a test
-// that reads it. The rule for the font was measured: Lighthouse on mobile
-// charged its stylesheet 798 ms of render-blocking time.
+// that reads it.
 const head = readFileSync(
   fileURLToPath(new URL("../../index.html", import.meta.url)),
   "utf8"
@@ -15,41 +14,17 @@ const head = readFileSync(
 // so the rule is about the parsed path only.
 const parsedHead = head.replace(/<noscript>[\s\S]*?<\/noscript>/gi, "");
 
-// Read the rel attribute itself rather than looking for the word anywhere in
-// the tag: the swap handler this pattern needs carries the string
-// `this.rel='stylesheet'`, and a looser match reads that as the thing it bans.
+// The rel attribute itself: a handler can carry `this.rel='stylesheet'` and is
+// not what the rule bans.
 const linkTags = [...parsedHead.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]);
 const relOf = (tag) => {
   const match = tag.match(/\srel=["']([^"']+)["']/i);
   return match ? match[1].toLowerCase() : "";
 };
 
-describe("the font stylesheet", () => {
-  it("is not a render-blocking stylesheet link", () => {
-    const blocking = linkTags.filter(
-      (tag) => relOf(tag) === "stylesheet" && tag.includes("fonts.googleapis.com")
-    );
-
-    expect(blocking).toEqual([]);
-  });
-
-  it("is still fetched, as a preloaded stylesheet rather than dropped", () => {
-    expect(head).toMatch(/<link[^>]*rel=["']preload["'][^>]*as=["']style["']/i);
-    expect(head).toMatch(/fonts\.googleapis\.com\/css2\?family=Inter/);
-  });
-
-  it("keeps display=swap, so text is readable before the font arrives", () => {
-    expect(head).toMatch(/family=Inter[^"']*display=swap/);
-  });
-
-  it("still loads for a visitor with no JavaScript", () => {
-    expect(head).toMatch(/<noscript>[\s\S]*fonts\.googleapis\.com[\s\S]*<\/noscript>/i);
-  });
-
-  it("keeps the preconnects that make the font request cheap", () => {
-    expect(head).toMatch(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com"/);
-    expect(head).toMatch(/<link rel="preconnect" href="https:\/\/fonts\.gstatic\.com"/);
-  });
+// A stylesheet from another origin held the first paint for 798 ms once.
+it("asks for no stylesheet before the first paint", () => {
+  expect(linkTags.filter((tag) => relOf(tag) === "stylesheet")).toEqual([]);
 });
 
 // Whether Google may count a visitor is known only to the app, see

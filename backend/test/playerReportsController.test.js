@@ -67,6 +67,38 @@ test("a failure of pubg.report is told apart from a player without encounters", 
   }
 });
 
+test("a player pubg.report has never seen has no encounters, which is an answer", async (t) => {
+  t.mock.method(global, "fetch", async () => ({ ok: false, status: 404 }));
+  const res = makeRes();
+  await controller.getPlayerReports({ body: { accountId, playerName: "Unseen" } }, res);
+  assert.equal(res.body.code, undefined);
+  assert.deepEqual(res.body.data.encounters, []);
+  await controller.getPlayerReports({ body: { playerName: "Unseen too" } }, res);
+  assert.deepEqual(res.body.data.encounters, []);
+});
+
+test("without an id only the player of that very name is looked up", async (t) => {
+  const asked = [];
+  t.mock.method(global, "fetch", async (url) => {
+    asked.push(String(url));
+    return { ok: true, json: async () => (String(url).includes("/search/") ? [{ id: "account." + "c".repeat(32), nickname: "Neolithic" }] : [encounter]) };
+  });
+  const res = makeRes();
+  await controller.getPlayerReports({ body: { playerName: "Neo" } }, res);
+  assert.deepEqual(res.body.data.encounters, []);
+  assert.equal(asked.length, 1, "nobody else's clips are asked for");
+});
+
+test("encounters under a former nickname stay in the list", async (t) => {
+  const old = { ...encounter, AttackID: 2, Killer: "OldNeo" };
+  const itself = { ...encounter, AttackID: 3, Killer: "Neo", Victim: "Neo" };
+  t.mock.method(global, "fetch", async () => ({ ok: true, json: async () => [encounter, old, itself] }));
+  const res = makeRes();
+  await controller.getPlayerReports({ body: { accountId: "account." + "b".repeat(32), playerName: "Neo" } }, res);
+  assert.deepEqual(res.body.data.encounters.map(({ type }) => type), ["kill", "other"]);
+  assert.deepEqual([res.body.data.summary.total, res.body.data.summary.kills], [2, 1]);
+});
+
 test("only a real account id is sent on as one", async (t) => {
   const asked = [];
   t.mock.method(global, "fetch", async (url) => {

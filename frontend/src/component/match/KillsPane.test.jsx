@@ -44,6 +44,15 @@ it("shows the map and the feed side by side", () => {
   expect(feedNames(container)).toEqual(["Foe", "Bob", "Me"]);
 });
 
+// Arena modes are played on maps of their own, a few hundred metres wide: drawn
+// on an empty 8 km square all their kills are one dot.
+it("lists the kills alone when there is no picture of the map", () => {
+  const { container } = show({ rawMapName: "Italy_TDM_Main" });
+  expect(screen.queryByTestId("map")).toBeNull();
+  expect(container.querySelector(".kills-pane__map")).toBeNull();
+  expect(feedNames(container)).toEqual(["Foe", "Bob", "Me"]);
+});
+
 describe("one set of filters for both views", () => {
   it("narrows the map when the feed is narrowed to Mine", () => {
     // The defect this pane exists to fix: All/Mine used to be the feed's own

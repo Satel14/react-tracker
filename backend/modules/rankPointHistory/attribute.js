@@ -103,17 +103,18 @@ function buildSpans({ series, n, dRounds, dRP, rowsAt, exactRows }) {
   return spans;
 }
 
+// When the player stopped playing, if that explains the loss; null otherwise.
 // The rounds have stood still since the baseline was first seen, however often
 // it was seen again. A ranked match in the list restarts the week even when it
 // was left too early to count as a round.
-function isDecay({ kind, value, to, baseline }, items) {
-  if (kind !== "adjustment" || value >= 0) return false;
-  if (!NAMED_DECAY_TIERS.has(String(baseline.tier).toLowerCase())) return false;
+function decaySince({ kind, value, to, baseline }, items) {
+  if (kind !== "adjustment" || value >= 0) return null;
+  if (!NAMED_DECAY_TIERS.has(String(baseline.tier).toLowerCase())) return null;
   const idleSince = items
     .filter(isCompetitive)
     .map((item) => parseTime(item.createdAt))
     .reduce((latest, at) => (at !== null && at <= to ? Math.max(latest, at) : latest), baseline.firstSeenAt);
-  return to - idleSince > DECAY_WINDOW_MS;
+  return to - idleSince > DECAY_WINDOW_MS ? idleSince : null;
 }
 
 // A trailing 0/0 span (two instances stored the same reading) records no change,
@@ -123,12 +124,13 @@ function summarize(spans, items) {
   while (k >= 0 && spans[k].kind === "none") k -= 1;
   const newest = spans[k];
   if (!newest || (newest.kind !== "group" && newest.kind !== "adjustment")) return null;
+  const idleSince = decaySince(newest, items);
   return {
     kind: newest.kind,
     value: newest.value,
     matches: newest.rounds,
-    since: newest.from,
-    ...(isDecay(newest, items) && { decay: true }),
+    since: idleSince ?? newest.from,
+    ...(idleSince !== null && { decay: true }),
   };
 }
 

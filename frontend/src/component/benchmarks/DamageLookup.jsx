@@ -50,11 +50,9 @@ const DamageLookup = ({ rows, t }) => {
         value={raw}
         onChange={(event) => setRaw(event.target.value)}
       />
-      {answer && answer.kind !== "none" && (
-        <p className="stats-by-rank__lookup-answer" data-testid="lookup-answer">
-          {`${t(`pages.statsByRank.lookup.${answer.kind}`)} ${names}`}
-        </p>
-      )}
+      <p className="stats-by-rank__lookup-answer" data-testid="lookup-answer" aria-live="polite">
+        {answer && answer.kind !== "none" ? `${t(`pages.statsByRank.lookup.${answer.kind}`)} ${names}` : null}
+      </p>
       {/* Always rendered, not only alongside an answer. It is the sentence that
           stops the control being read as "which tier am I" -- the reading it
           cannot support -- so it has to be on screen before anyone types. */}

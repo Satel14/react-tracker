@@ -27,12 +27,16 @@ import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } fr
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
 import { didNotAnswer, matchesNotLoaded, takesAway } from "../helpers/profileGaps";
-import { getCurrentLocale } from "../helpers/locale";
+import { fixed, getCurrentLocale, localUnits } from "../helpers/locale";
 import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
 import { resolveHistoryCandidate } from "../helpers/playerHistory";
 import { statNumber, statDisplay } from "../helpers/playerStats";
+import { withKnownName } from "../helpers/knownName";
+import { countWord } from "../helpers/countWord";
+import { playerAddress, playerTitle } from "../helpers/playerHeadMeta";
+import { setCanonical } from "../router/useDocumentTitle";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
@@ -263,7 +267,7 @@ const formatRankPlacement = (rankedInfo, t) => {
 const formatAvgPlacement = (value, t) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return t("pages.player.rank.avgPlace", { place: parsed.toFixed(1) });
+  return t("pages.player.rank.avgPlace", { place: fixed(parsed, 1) });
 };
 
 const getStatValue = (stats, key, fallback = 0) => statNumber(stats, key) ?? fallback;
@@ -321,11 +325,13 @@ const rpSummaryLine = (rankPoints, shown, t) => {
 
   if (kind !== "group") return null;
   const counted = Number(matches) || 0;
-  const partial = shown > 0 && counted > shown;
+  // No row here belongs to the change: the rank is read more often than the list.
+  const form = !shown ? "Unlisted" : counted > shown ? "Partial" : counted === 1 ? "One" : "";
   return {
     kind,
-    text: t(`pages.player.matches.rpSummary${direction}${partial ? "Partial" : ""}`, {
+    text: t(`pages.player.matches.rpSummary${direction}${form}`, {
       value: amount,
+      since: formatMatchDate(since, t),
       count: counted,
       shown,
       matches: pluralUa(counted, RP_MATCH_FORMS),
@@ -566,6 +572,7 @@ const PlayerPage = ({ t }) => {
       trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
     }
     const shown = shownRef.current;
+    payload = withKnownName(payload, platform, shown);
     if (payload) {
       // Nobody asked for a silent refresh, so it may not cost the page anything.
       if (silent && takesAway(shown, payload)) return;
@@ -700,6 +707,15 @@ const PlayerPage = ({ t }) => {
       cancelled = true;
     };
   }, [data?.profile?.status, platform, gameId]);
+
+  // Favourites open a player by account id, and the head made from the address
+  // has no name for one.
+  const handle = data?.platformInfo?.platformUserHandle;
+  useEffect(() => {
+    if (!isAccountIdentifier(gameId) || !handle || isAccountIdentifier(handle)) return;
+    document.title = playerTitle(handle);
+    setCanonical(playerAddress(normalizePlatform(platform), handle));
+  }, [platform, gameId, handle]);
 
   const handleUpdate = () => {
     fetchData(pastSeasonOf(data), { refresh: true });
@@ -958,6 +974,7 @@ const PlayerPage = ({ t }) => {
     <Select
       className="player-season-select"
       size="small"
+      aria-label={t("other.words.season")}
       value={activeSeasonId || undefined}
       options={seasonOptions}
       onChange={(value) => fetchData(value)}
@@ -1127,7 +1144,7 @@ const PlayerPage = ({ t }) => {
       <section className="player-card">
         <div className="player-card__head">
           <h3>{t("pages.weapons.title")}</h3>
-          <span>{t("pages.weapons.subtitle", { count: weaponMastery.length })}</span>
+          <span>{t("pages.weapons.subtitle", { count: weaponMastery.length, word: countWord(weaponMastery.length, t("pages.weapons.words")) })}</span>
         </div>
 
         {visibleCategories.map((cat) => (
@@ -1163,13 +1180,13 @@ const PlayerPage = ({ t }) => {
                     <span style={{ width: `${Math.max(6, Math.min(100, (weapon.kills / maxKills) * 100))}%` }} />
                   </div>
                   <div className="player-weapon-card__stats">
-                    <div><span>{t("pages.weapons.kills")}</span><strong>{weapon.kills.toLocaleString()}</strong></div>
-                    <div><span>{t("pages.weapons.headshots")}</span><strong>{weapon.headshots.toLocaleString()}</strong></div>
-                    <div><span>{t("pages.weapons.damage")}</span><strong>{weapon.damage.toLocaleString()}</strong></div>
+                    <div><span>{t("pages.weapons.kills")}</span><strong>{weapon.kills.toLocaleString(getCurrentLocale())}</strong></div>
+                    <div><span>{t("pages.weapons.headshots")}</span><strong>{weapon.headshots.toLocaleString(getCurrentLocale())}</strong></div>
+                    <div><span>{t("pages.weapons.damage")}</span><strong>{weapon.damage.toLocaleString(getCurrentLocale())}</strong></div>
                     <div><span>{t("pages.weapons.dmgPerKill")}</span><strong>{weapon.avgDamagePerKill}</strong></div>
-                    <div><span>{t("pages.weapons.knocks")}</span><strong>{weapon.groggies.toLocaleString()}</strong></div>
-                    <div><span>{t("pages.weapons.longest")}</span><strong>{weapon.longestKill}m</strong></div>
-                    <div><span>XP</span><strong>{weapon.xp.toLocaleString()}</strong></div>
+                    <div><span>{t("pages.weapons.knocks")}</span><strong>{weapon.groggies.toLocaleString(getCurrentLocale())}</strong></div>
+                    <div><span>{t("pages.weapons.longest")}</span><strong>{localUnits(`${weapon.longestKill}m`)}</strong></div>
+                    <div><span>XP</span><strong>{weapon.xp.toLocaleString(getCurrentLocale())}</strong></div>
                   </div>
                 </div>
               ))}
@@ -1208,7 +1225,7 @@ const PlayerPage = ({ t }) => {
                     {to ? <Link className="profile-link" to={to}>{mate.name}</Link> : mate.name}
                   </strong>
                   <span>
-                    {t("pages.squad.matchesShared", { count: mate.shared })}
+                    {t("pages.squad.matchesShared", { count: mate.shared, word: countWord(mate.shared, t("pages.squad.sharedWords")) })}
                     {mate.bestPlacement ? ` - ${t("pages.squad.bestPlace")} #${mate.bestPlacement}` : ""}
                   </span>
                   {/* Only rendered once the overlap has actually been measured:
@@ -1218,7 +1235,7 @@ const PlayerPage = ({ t }) => {
                       {t("pages.squad.overlap", {
                         shared: overlapByAccount.get(mate.accountId).sharedMatches,
                         total: overlapByAccount.get(mate.accountId).theirMatches,
-                        percent: overlapByAccount.get(mate.accountId).sharePct,
+                        percent: overlapByAccount.get(mate.accountId).sharePct.toLocaleString(getCurrentLocale()),
                       })}
                     </small>
                   ) : null}
@@ -1226,7 +1243,7 @@ const PlayerPage = ({ t }) => {
               </div>
               <div className="player-squad-item__stats">
                 <div><span>{t("pages.squad.kills")}</span><strong>{mate.totalKills}</strong></div>
-                <div><span>{t("pages.squad.damage")}</span><strong>{mate.totalDamage.toLocaleString()}</strong></div>
+                <div><span>{t("pages.squad.damage")}</span><strong>{mate.totalDamage.toLocaleString(getCurrentLocale())}</strong></div>
               </div>
             </article>
             );
@@ -1312,7 +1329,7 @@ const PlayerPage = ({ t }) => {
         key: "recentAvgKills",
         labelKey: "pages.player.charts.recentAvgKills",
         value: Number(matchSummary.avgKills || 0),
-        displayValue: recent(Number(matchSummary.avgKills || 0).toFixed(2)),
+        displayValue: recent(fixed(matchSummary.avgKills || 0, 2)),
         max: 5,
       },
       {
@@ -1381,7 +1398,9 @@ const PlayerPage = ({ t }) => {
 
     const tooltipKey = RP_TOOLTIP_KEYS[delta?.kind] || "pages.player.matches.rpTooltipDefault";
     const tooltipParams =
-      delta?.kind === "group" ? { value: formatSignedRp(delta.value), count: delta.matches } : undefined;
+      delta?.kind === "group"
+        ? { value: formatSignedRp(delta.value), count: delta.matches, matches: pluralUa(delta.matches, RP_MATCH_FORMS) }
+        : undefined;
     return (
       <div className="player-rp-delta player-rp-delta--none">
         <span>
@@ -1502,8 +1521,8 @@ const PlayerPage = ({ t }) => {
                 <div><span>{t("pages.player.stats.damage")}</span><strong>{match.damage}</strong></div>
                 <div><span>{t("pages.player.stats.assists")}</span><strong>{match.assists}</strong></div>
                 <div><span>{t("pages.player.stats.dbnos")}</span><strong>{match.dbnos}</strong></div>
-                <div><span>{t("pages.player.stats.survived")}</span><strong>{match.survivalTimeLabel}</strong></div>
-                <div><span>{t("pages.player.stats.longest")}</span><strong>{match.longestKill}m</strong></div>
+                <div><span>{t("pages.player.stats.survived")}</span><strong>{match.survivalTimeLabel && localUnits(match.survivalTimeLabel)}</strong></div>
+                <div><span>{t("pages.player.stats.longest")}</span><strong>{localUnits(`${match.longestKill}m`)}</strong></div>
                 {isRanked ? renderRpCell(match) : null}
               </div>
 
@@ -1624,6 +1643,7 @@ const PlayerPage = ({ t }) => {
               size="small"
               className="player-season-select"
               value={reportsFilter}
+              aria-label={t("pages.player.reports.filter")}
               options={REPORT_FILTER_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
               onChange={(value) => reportsDispatch({ type: "setFilter", filter: value })}
             />
@@ -1673,7 +1693,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-report-meta">
                 <span>{translateModeLabel(item.mode, t) || t("pages.player.reports.noMode")}</span>
                 <span>{item.map || t("pages.player.reports.noMap")}</span>
-                <span>{Number(item.distance || 0)}m</span>
+                <span>{localUnits(`${Number(item.distance || 0)}m`)}</span>
                 <span>{item.timeDiff || "--:--:--"}</span>
               </div>
 
@@ -1885,7 +1905,11 @@ const PlayerPage = ({ t }) => {
         <div className="player-hero-main">
           <div className="player-identity player-identity--minimal">
             <div className="player-identity__meta">
-              <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}</div>
+              <div className="player-identity__name">
+                {isAccountIdentifier(data?.platformInfo?.platformUserHandle)
+                  ? t("pages.favorites.nameless")
+                  : data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}
+              </div>
               <div className="player-identity__badges">
                 <span>{(data?.platformInfo?.platformSlug || platform || "steam").toUpperCase()}</span>
                 {pastSeasonLabel ? <span>{pastSeasonLabel}</span> : null}

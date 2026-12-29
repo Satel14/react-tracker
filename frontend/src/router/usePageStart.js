@@ -8,6 +8,15 @@ export const usePageStart = () => {
   const { pathname, hash } = useLocation();
   const navigationType = useNavigationType();
 
+  // The browser may look for the section of a link from outside just while the
+  // app takes the place of the static page. A reload and Back have a position.
+  useLayoutEffect(() => {
+    if (!hash || performance.getEntriesByType?.("navigation")[0]?.type !== "navigate") return;
+    document.getElementById(hash.slice(1))?.scrollIntoView();
+    // Only for the address the visit began with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useLayoutEffect(() => {
     if (navigationType === "POP" || hash) return;
     window.scrollTo(0, 0);

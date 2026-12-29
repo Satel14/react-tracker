@@ -35,6 +35,33 @@ describe("how long a match answer is remembered", () => {
   });
 });
 
+describe("a match the visitor leaves before it is there", () => {
+  const pending = () => {
+    get.mockImplementation((_url, _notify, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }));
+  };
+
+  it("is asked for afresh when he comes back at once", async () => {
+    pending();
+    const visit = new AbortController();
+    const left = getMatchReplay("left-1", "steam", null, null, visit.signal);
+    visit.abort();
+    get.mockResolvedValue({ data: { players: [] } });
+    await expect(getMatchReplay("left-1", "steam", null, null, new AbortController().signal)).resolves.toEqual({ data: { players: [] } });
+    await expect(left).rejects.toThrow();
+  });
+
+  it("stays in memory when it was there already", async () => {
+    get.mockResolvedValue({ data: { players: [] } });
+    const visit = new AbortController();
+    await getMatchReplay("left-2", "steam", null, null, visit.signal);
+    visit.abort();
+    await getMatchReplay("left-2", "steam", null, null);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the scoreboard of a match", () => {
   const notThere = () => Object.assign(new Error("Not found"), { status: 404 });
 
@@ -42,7 +69,7 @@ describe("the scoreboard of a match", () => {
     get.mockResolvedValue({ data: { scoreboard: { teams: [] } } });
     await getMatchScoreboard("board-1", "steam", "account.me", "Me");
     expect(get.mock.calls).toEqual([
-      ["/match/board-1/scoreboard?shard=steam&accountId=account.me&playerName=Me", false],
+      ["/match/board-1/scoreboard?shard=steam&accountId=account.me&playerName=Me", false, { signal: undefined }],
     ]);
   });
 

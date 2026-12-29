@@ -33,7 +33,7 @@ export const recapFigures = (recap, { language = "en" } = {}) => {
     ],
     records: [
       known(records.mostKills) ? ["mostKills", whole(records.mostKills)] : null,
-      known(records.longestKill) ? ["longestKill", `${whole(records.longestKill)} m`] : null,
+      known(records.longestKill) ? ["longestKill", `${whole(records.longestKill)} ${language === "ua" ? "м" : "m"}`] : null,
     ].filter(Boolean),
   };
 };

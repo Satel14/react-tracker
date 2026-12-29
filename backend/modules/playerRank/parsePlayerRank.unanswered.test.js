@@ -285,6 +285,38 @@ test("an answer cut short by one visitor's own limit is not kept for everybody",
   assert.equal(other.season.breakdown.ranked.matchesPlayed.value, 100);
 });
 
+test("who joins a lookup is not refused because the other's share ran out", async () => {
+  pubg.newPlayer();
+  const { name } = pubg.player;
+  const spent = (key, text) => withClient(key, async () => {
+    for (let i = 0; i < CALLS_PER_CLIENT; i += 1) spendCall();
+    return parsePlayerRank("steam", text).catch((error) => error);
+  });
+  const fresh = (key, text) => withClient(key, () => parsePlayerRank("steam", text));
+
+  const [first, sameName] = await Promise.all([spent("visitor-c", name), fresh("visitor-d", name)]);
+  assert.equal(first.status, 429, "the one who used it up is");
+  assert.equal(rankOf(sameName.data), "Crystal 1");
+
+
+  // By name and by id, so that they meet later on the way.
+  pubg.newDay();
+  pubg.newPlayer();
+  let joined = false;
+  pubg.faults.season = () => pubg.until(() => joined);
+  const nearlySpent = withClient("visitor-e", async () => {
+    for (let i = 0; i < CALLS_PER_CLIENT - 3; i += 1) spendCall();
+    return parsePlayerRank("steam", pubg.player.name);
+  });
+  await pubg.until(() => pubg.count("season") === 1);
+  const alsoAsking = withClient("visitor-f", () => parsePlayerRank("steam", pubg.player.id));
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  joined = true;
+  await nearlySpent;
+  const byId = await alsoAsking;
+  assert.equal(rankOf(byId.data), "Crystal 1", "a lookup cut short is made again for the one who joined it");
+});
+
 test("answers with something missing are counted where the owner can see them", async () => {
   __resetRuntimeStats();
   pubg.newPlayer();

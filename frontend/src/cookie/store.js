@@ -169,9 +169,10 @@ export const addHistory = async (
     platform: platformSlug,
     nickname: String(nickname || id).trim() || id,
     avatar: avatar || existing.avatar || null,
-    rankIconUrl: rankIconUrl || existing.rankIconUrl || null,
-    rankLabel: rankLabel || existing.rankLabel || null,
-    rating: rankPoints ?? existing.rating ?? null,
+    // Nothing here means no rank: the page does not write one it does not know.
+    rankIconUrl,
+    rankLabel,
+    rating: rankPoints,
     searchedAt: Date.now(),
   };
 
@@ -204,6 +205,9 @@ export const cacheRecentSearches = async (items) => {
 };
 
 export const getFavorites = async () => readFavorites();
+
+export const savedNickname = (platform, accountId) =>
+  readFavorites()[getEntryId(platform, accountId)]?.nickname ?? null;
 
 export const getFavoritesCount = async () => Object.keys(readFavorites()).length;
 
@@ -248,8 +252,10 @@ export const refreshFavorite = async (platform, platformInfo) => {
   if (!saved) return false;
 
   const handle = text(platformInfo.platformUserHandle);
-  const nickname = handle && !isAccountIdentifier(handle) ? handle : saved.nickname;
-  const avatarUrl = text(platformInfo.avatarUrl) || saved.avatarUrl;
+  const isNamed = handle && !isAccountIdentifier(handle);
+  const nickname = isNamed ? handle : saved.nickname;
+  // The picture is drawn from the letters of the name.
+  const avatarUrl = (isNamed && text(platformInfo.avatarUrl)) || saved.avatarUrl;
   if (nickname === saved.nickname && avatarUrl === saved.avatarUrl) return false;
 
   saveFavorites({ ...favorites, [saved.id]: { ...saved, nickname, avatarUrl } });
