@@ -441,7 +441,7 @@
       "subtitle": "{count} weapons tracked",
       "empty": "Weapon mastery data is not available yet.",
       "loading": "Loading weapon stats…",
-      "failed": "Weapon stats did not load. Try again in a minute.",
+      "failed": "Weapon stats did not load. Try again in a couple of minutes.",
       "kills": "Kills",
       "headshots": "Headshots",
       "damage": "Damage",
