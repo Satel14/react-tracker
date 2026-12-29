@@ -565,6 +565,12 @@ function createParsePlayerRank({
           };
         }
 
+        // Only PUBG's own 404 says there is nothing. Anything else is a question
+        // left open, and kept it would read as "unranked" for half an hour.
+        const unanswered = [seasonResult, rankedResult].some(
+          (leg) => leg.status === "rejected" && leg.reason?.status !== 404
+        );
+
         const selectedSeasonId = seasonData?.id || targetSeasonId || seasonCatalog?.currentSeasonId || null;
         const displayPlayerName =
           isAccountIdentifier(playerName) && !isAccountIdentifier(requestedPlayerId)
@@ -625,14 +631,12 @@ function createParsePlayerRank({
           markRankPointReading(shard, accountId, selectedSeasonId);
         }
 
-        const cacheEntry = {
-          data: mappedData,
-          timestamp: Date.now(),
-        };
-        statsCache.set(statsCacheKey, cacheEntry);
-        setStalePlayerData(requestKey, mappedData);
-        if (displayPlayerName && displayPlayerName !== requestedPlayerId && !isAccountIdentifier(displayPlayerName)) {
-          setStalePlayerData(`${shard}:${displayPlayerName}:${requestedSeasonId || "current"}`, mappedData);
+        if (!unanswered) {
+          statsCache.set(statsCacheKey, { data: mappedData, timestamp: Date.now() });
+          setStalePlayerData(requestKey, mappedData);
+          if (displayPlayerName && displayPlayerName !== requestedPlayerId && !isAccountIdentifier(displayPlayerName)) {
+            setStalePlayerData(`${shard}:${displayPlayerName}:${requestedSeasonId || "current"}`, mappedData);
+          }
         }
 
         recordRankLookup("fresh");
