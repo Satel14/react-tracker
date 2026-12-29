@@ -406,12 +406,8 @@ function createPlayerEnrichmentService({
     return weapons;
   }
 
-  // The cache is only written once a response lands, so two callers that start
-  // together both miss it. getMasteryExtras starts exactly that way: the party
-  // leg and the region leg walk the same eight match ids inside one
-  // Promise.allSettled, and a cold extras call used to spend sixteen requests
-  // for eight matches against a key measured at 100 calls a minute and shared
-  // with the live site.
+  // The cache is only written once a response lands, so callers that start
+  // together all miss it, as three legs of getMasteryExtras do.
   const inFlightMatches = new Map();
 
   // /matches is not metered, so a failed file gets a second try. Not after a
@@ -661,12 +657,14 @@ function createPlayerEnrichmentService({
       errors.push(`profile: ${e.message}`);
     }
 
-    const [clanResult, masteryResult, weaponResult, partyResult, regionResult] = await Promise.allSettled([
+    const [clanResult, masteryResult, weaponResult, partyResult, regionResult, matchesResult] = await Promise.allSettled([
       getClan(shard, profile?.clanId),
       getSurvivalMastery(shard, accountId),
       getWeaponMastery(shard, accountId),
       getPartyOverlap({ shard, accountId, playerName, profile }),
       getMatchRegions({ shard, accountId, playerName, profile }),
+      // The files the two above read, to learn how many of them did not come.
+      getRecentMatches(shard, profile, accountId, playerName),
     ]);
 
     if (clanResult.status === "rejected") {
@@ -685,6 +683,8 @@ function createPlayerEnrichmentService({
       console.log(`[PUBG] Party overlap unavailable for ${playerName}: ${partyResult.reason.message}`);
       errors.push(`party: ${partyResult.reason.message}`);
     }
+    const lostMatches = matchesResult.value?.failed || 0;
+    if (lostMatches) errors.push(`matches: ${lostMatches} did not load`);
 
     return {
       // Not for the page: this visitor's limit was reached, others may do better.

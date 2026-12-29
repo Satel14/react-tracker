@@ -64,6 +64,30 @@ test("complete extras are kept for half an hour, incomplete ones for two minutes
   assert.deepEqual(healed.weaponMastery, []);
 });
 
+// Who plays with whom, and on which servers, is read from those files.
+test("extras made without match files PUBG did not send are incomplete too", async () => {
+  pubg.newPlayer(4);
+  pubg.faults.match = 503;
+  await open();
+  const extras = await getPlayerExtras("steam", pubg.player.name);
+  assert.equal(extras.party, null);
+  assert.equal(extras.status, "partial");
+  assert.match(extras.error, /matches: 4/);
+
+  pubg.faults = {};
+  pubg.minutes(2);
+  const healed = await getPlayerExtras("steam", pubg.player.name);
+  assert.deepEqual(healed.party, []);
+  assert.equal(healed.status, "ok");
+});
+
+test("a match PUBG no longer has does not make the extras incomplete", async () => {
+  const { matches } = pubg.newPlayer(4);
+  pubg.faults.match = (url) => (url.endsWith(matches[1].id) ? 404 : null);
+  await open();
+  assert.equal((await getPlayerExtras("steam", pubg.player.name)).status, "ok");
+});
+
 test("extras cut short by one visitor's own limit are not kept for everybody", async () => {
   pubg.newPlayer();
   await open();
