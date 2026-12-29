@@ -30,15 +30,24 @@ after(async () => {
 });
 beforeEach(() => { asked = []; });
 
-const card = async (name, site, dest) => {
+const card = async (name, site, dest, platform = "steam") => {
   visitors += 1; // the route allows each one ten cards a minute
-  const res = await realFetch(`${base}/api/player/steam/${name}/card.png`, {
+  const res = await realFetch(`${base}/api/player/${platform}/${name}/card.png`, {
     headers: {
       "cf-connecting-ip": `203.0.113.${visitors}`,
       ...(site && { "Sec-Fetch-Site": site, "Sec-Fetch-Dest": dest }),
     },
   });
   return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
+};
+
+const lookUp = async (platform) => {
+  const res = await realFetch(`${base}/api/player/rank`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform, gameId: "Known", source: "refresh" }), // not for the list on disk
+  });
+  return (await res.json()).data.data.platformInfo.platformUserHandle;
 };
 
 test("an unknown player's card is not looked up for another site's page", async () => {
@@ -59,12 +68,7 @@ test("everybody else still gets a lookup", async () => {
 });
 
 test("a player who was just looked up can be shown on any page", async (t) => {
-  const lookup = await realFetch(`${base}/api/player/rank`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform: "steam", gameId: "Known", source: "refresh" }), // not for the list on disk
-  });
-  assert.equal((await lookup.json()).data.data.platformInfo.platformUserHandle, "Known");
+  assert.equal(await lookUp("steam"), "Known");
   asked = [];
 
   const res = await card("Known", "cross-site", "image");
@@ -83,6 +87,15 @@ test("a player who was just looked up can be shown on any page", async (t) => {
   t.mock.timers.tick(6 * 60 * 1000);
   assert.equal((await card("Known", "none", "document")).status, 200);
   assert.ok(asked.length > 0, "opened by itself it brings new numbers");
+});
+
+test("an Xbox player is found by either name of the platform", async () => {
+  await lookUp("xbox");
+  asked = [];
+  for (const platform of ["xbl", "xbox"]) {
+    assert.equal((await card("Known", "cross-site", "image", platform)).status, 200, platform);
+  }
+  assert.deepEqual(asked, []);
 });
 
 test("only the picture itself may be used by other sites", async () => {
