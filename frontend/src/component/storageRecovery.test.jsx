@@ -2,6 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { MUST_ASK } from "../helpers/consentRule";
 
 vi.mock("antd", () => ({
   Dropdown: ({ children, menu }) => <div>{children}{menu.items.map((item) => <button key={item.key} onClick={item.onClick}>{item.key}</button>)}</div>,
@@ -19,6 +20,7 @@ let SetLanguage, SetTheme, CookieRule, RouterLayout, getCurrentLocale, useAddres
 beforeEach(async () => {
   vi.resetModules();
   window.localStorage.clear();
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ serverTiming: [{ name: MUST_ASK }] }]);
   ({ default: SetLanguage } = await import("../Language/SetLanguage"));
   ({ default: SetTheme } = await import("./SetTheme"));
   ({ default: CookieRule } = await import("./CookieRule"));

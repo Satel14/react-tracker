@@ -10,5 +10,6 @@ const ASK_FIRST =
 
 export const mayCountUnasked = (country) => /^[A-Z]{2}$/.test(country || "") && !ASK_FIRST.includes(` ${country} `);
 
-// What functions/_middleware.js tells the page of a visitor who need not be asked.
+// What functions/_middleware.js tells the page about its visitor.
 export const MAY_COUNT_UNASKED = "may-count-unasked";
+export const MUST_ASK = "ask-first";

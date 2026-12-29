@@ -18,7 +18,7 @@
 // It reads the URL and the visitor's country, nothing else. Calling the PUBG API
 // from here would put Googlebot on a budget shared with the live site.
 
-import { MAY_COUNT_UNASKED, mayCountUnasked } from "../src/helpers/consentRule.js";
+import { MAY_COUNT_UNASKED, MUST_ASK, mayCountUnasked } from "../src/helpers/consentRule.js";
 import { pageHeadMeta, properCase } from "../src/helpers/pageHeadMeta.js";
 import { SITE_ORIGIN } from "../src/helpers/routeMeta.js";
 import { webApplicationLd } from "../src/helpers/structuredData.js";
@@ -215,6 +215,6 @@ const answer = async (context) => {
 export const onRequest = async (context) => {
   const response = await answer(context);
   const marked = new Response(response.body, response);
-  marked.headers.append("Server-Timing", mayCountUnasked(context.request.cf?.country) ? MAY_COUNT_UNASKED : "ask-first");
+  marked.headers.append("Server-Timing", mayCountUnasked(context.request.cf?.country) ? MAY_COUNT_UNASKED : MUST_ASK);
   return marked;
 };

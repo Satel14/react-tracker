@@ -1,9 +1,10 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import en from "../Language/en.json";
-import { MAY_COUNT_UNASKED } from "../helpers/consentRule";
+import { MAY_COUNT_UNASKED, MUST_ASK } from "../helpers/consentRule";
 
 const KEY = "analyticsConsent";
+const { fetch } = window;
 let CookieRule, Footer, MemoryRouter;
 
 beforeEach(async () => {
@@ -20,6 +21,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.restoreAllMocks();
   library()?.remove();
+  window.fetch = fetch;
   for (const name of ["gtag", "dataLayer", "ga-disable-G-45MK19MZZS"]) delete window[name];
   document.cookie = "_ga=; path=/; max-age=0";
 });
@@ -33,12 +35,9 @@ const edgeSays = (word) =>
   vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ serverTiming: [{ name: "cfEdge" }, { name: word }] }]);
 
 describe("a visitor who has to be asked", () => {
-  test.each([
-    ["the edge says so", () => edgeSays("ask-first")],
-    ["the edge says nothing", () => {}],
-    ["the browser cannot tell", () => vi.spyOn(performance, "getEntriesByType").mockReturnValue([])],
-  ])("is asked, and nothing starts before the answer: %s", (_why, arrange) => {
-    arrange();
+  beforeEach(() => edgeSays(MUST_ASK));
+
+  test("is asked, and nothing starts before the answer", () => {
     document.cookie = "_ga=from-an-earlier-visit; path=/";
     open();
     expect(banner()).toBeInTheDocument();
@@ -91,10 +90,12 @@ describe("a visitor who has to be asked", () => {
 describe("a visitor who need not be asked", () => {
   beforeEach(() => edgeSays(MAY_COUNT_UNASKED));
 
-  test("sees no question and is counted", () => {
+  test("sees no question and is counted, without one more request", () => {
+    vi.spyOn(window, "fetch");
     open();
     expect(banner()).toBeNull();
     expect(library()).not.toBeNull();
+    expect(window.fetch).not.toHaveBeenCalled();
   });
 
   test("can still say no from the footer, and that holds on the next visit", () => {
@@ -110,6 +111,63 @@ describe("a visitor who need not be asked", () => {
     open();
     expect(banner()).toBeNull();
     expect(window.gtag).toBeUndefined();
+  });
+});
+
+// Safari does so after a redirect, and pubgtracker.top is one. Before 16.4 it
+// never shows the header.
+describe("a browser that does not show the page its own header", () => {
+  let reply;
+  beforeEach(() => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ serverTiming: [] }]);
+    vi.spyOn(window, "fetch").mockReturnValue(new Promise((resolve, reject) => { reply = { resolve, reject }; }));
+    document.cookie = "_ga=from-an-earlier-visit; path=/";
+  });
+  const edgeAnswers = (header) =>
+    act(async () => reply.resolve(new Response(null, { headers: header ? { "Server-Timing": header } : {} })));
+
+  test("asks the edge once more, and leaves everything as it is until then", () => {
+    open();
+    expect(window.fetch.mock.calls).toEqual([["/", { method: "HEAD", cache: "no-store" }]]);
+    expect(banner()).toBeNull();
+    expect(window.gtag).toBeUndefined();
+    expect(document.cookie).toBe("_ga=from-an-earlier-visit");
+  });
+
+  test("counts a visitor who need not be asked, and not as a new one", async () => {
+    open();
+    await edgeAnswers(`cfEdge;dur=4, ${MAY_COUNT_UNASKED}`);
+    expect(banner()).toBeNull();
+    expect(library()).not.toBeNull();
+    expect(document.cookie).toBe("_ga=from-an-earlier-visit");
+  });
+
+  test.each([
+    ["the edge says so", () => edgeAnswers(`cfEdge;dur=4, ${MUST_ASK}`)],
+    ["the edge says nothing", () => edgeAnswers("")],
+    ["there is no answer", () => act(async () => reply.reject(new TypeError("Load failed")))],
+  ])("asks the visitor when %s", async (_why, arrive) => {
+    open();
+    await arrive();
+    expect(banner()).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+    expect(library()).toBeNull();
+    expect(document.cookie).toBe("");
+  });
+
+  test("does not close a question that was opened from the footer meanwhile", async () => {
+    open();
+    fireEvent.click(button(en.footer.cookies));
+    await edgeAnswers(MAY_COUNT_UNASKED);
+    expect(banner()).toHaveFocus();
+  });
+
+  test.each([["granted", Function], ["denied", undefined]])("needs no edge when the visitor has said %s", (said, gtag) => {
+    localStorage.setItem(KEY, said);
+    open();
+    expect(window.fetch).not.toHaveBeenCalled();
+    expect(banner()).toBeNull();
+    expect(window.gtag?.constructor).toBe(gtag);
   });
 });
 

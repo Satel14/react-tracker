@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { Link } from "react-router-dom";
 import { translate } from "react-switch-lang";
-import { CHOICE_KEY, CHOICE_OPENED, applyChoice, choose, hasToAsk } from "../helpers/cookieChoice";
+import { CHOICE_KEY, CHOICE_OPENED, applyChoice, choose, hasToAsk, whenKnown } from "../helpers/cookieChoice";
 import { localisedPath } from "../helpers/localisedPath";
 
 const CookieRule = ({ t }) => {
@@ -11,14 +11,18 @@ const CookieRule = ({ t }) => {
   const bannerRef = useRef(null);
 
   useEffect(() => {
-    applyChoice();
+    whenKnown(() => {
+      applyChoice();
+      // Some browsers know it only now. A question opened from the footer meanwhile stays.
+      if (hasToAsk()) setBanner((now) => (now.isOpen ? now : { isOpen: true, opener: null }));
+    });
     const onOpened = () => setBanner({ isOpen: true, opener: document.activeElement });
-    // Answered in another tab. Without a key the whole storage was wiped.
-    const onStorage = ({ key }) => {
-      if (key !== null && key !== CHOICE_KEY) return;
+    const onAnswered = () => whenKnown(() => {
       applyChoice();
       setBanner({ isOpen: hasToAsk(), opener: null });
-    };
+    });
+    // Answered in another tab. Without a key the whole storage was wiped.
+    const onStorage = ({ key }) => { if (key === null || key === CHOICE_KEY) onAnswered(); };
     window.addEventListener(CHOICE_OPENED, onOpened);
     window.addEventListener("storage", onStorage);
     return () => {
