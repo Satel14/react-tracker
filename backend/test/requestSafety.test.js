@@ -109,6 +109,26 @@ test("each visitor has an allowance of their own", async (t) => {
   assert.equal((await ask("203.0.113.2")).status, 422, "somebody else is not affected");
 });
 
+test("a visitor over the limit is told so in the word the pages know", async (t) => {
+  const app = await startApp();
+  t.after(app.close);
+
+  const refusal = async (path, body) => {
+    for (let i = 0; i < 200; i += 1) {
+      const res = await app.post(path, body, "203.0.113.77");
+      if (res.status === 429) return res.json();
+      await res.arrayBuffer();
+    }
+    throw new Error(`${path} never refused`);
+  };
+  // The form counts only reports that passed its checks, so it gets a whole one.
+  const bodies = { "/api/bugreport/send": { description: "x" } };
+  for (const path of ["/api/player/rank", "/api/player/locate", "/api/player/launcher", "/api/player/heatmap/aggregate", "/api/bugreport/send"]) {
+    const { status, code } = await refusal(path, bodies[path] || {});
+    assert.deepEqual({ status, code }, { status: 429, code: "rate_limited" }, path);
+  }
+});
+
 test("every route that costs something has a per-visitor limit", async (t) => {
   const app = await startApp();
   t.after(app.close);

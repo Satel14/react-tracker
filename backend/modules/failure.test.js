@@ -23,6 +23,7 @@ test("every kind of failure has a word of its own", () => {
 test("the envelope keeps HTTP 200 inside and always has a message", () => {
   assert.deepEqual(failureBody(error({ status: 404 })), { status: 200, message: "text", code: "not_found" });
   assert.equal(typeof failureBody(null).message, "string");
+  assert.doesNotMatch(failureBody(new TypeError("x is not iterable")).message, /iterable/, "our own bugs are not explained to a visitor");
 });
 
 test("only a passing shortage changes the HTTP status", () => {

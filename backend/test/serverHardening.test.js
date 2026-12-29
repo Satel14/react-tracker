@@ -126,6 +126,20 @@ test("security headers and the origin list are in force", async () => {
   assert.equal((await json("/api/player/live", { headers: { Origin: "https://other.example" } })).status, 403);
 });
 
+test("a browser may remember the permission to post for two hours", async () => {
+  const preflight = (origin) =>
+    fetch(`${base}/api/player/rank`, {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" },
+    });
+
+  const ours = await preflight("https://site.example");
+  assert.equal(ours.status, 204);
+  assert.equal(ours.headers.get("access-control-allow-origin"), "https://site.example");
+  assert.equal(ours.headers.get("access-control-max-age"), "7200");
+  assert.equal((await preflight("https://other.example")).headers.get("access-control-max-age"), null);
+});
+
 test("/healthz says how close the process is to its memory limit", async () => {
   const { memory, node } = (await json("/healthz")).body;
   for (const key of ["rssMb", "heapUsedMb", "heapLimitMb"]) assert.ok(Number.isInteger(memory[key]) && memory[key] > 0, key);

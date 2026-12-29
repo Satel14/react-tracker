@@ -1,3 +1,4 @@
+const { PLATFORMS } = require("../../constant/anyConfig");
 const {
   isAccountIdentifier,
   normalizePlatform,
@@ -8,14 +9,13 @@ const MAX_RECENT_SEARCHES = 20;
 
 function normalizeRecentEntry(entry = {}) {
   const platform = normalizePlatform(entry.platform);
+  if (!PLATFORMS.includes(platform)) return null;
+
   const gameId = stripPlatformPrefix(String(entry.gameId || entry.id || "").trim(), platform);
-  if (!gameId) return null;
+  if (!gameId || isAccountIdentifier(gameId)) return null;
 
   const rawNickname = stripPlatformPrefix(String(entry.nickname || "").trim(), platform);
-  const nickname =
-    rawNickname && !(isAccountIdentifier(rawNickname) && !isAccountIdentifier(gameId))
-      ? rawNickname
-      : gameId;
+  const nickname = rawNickname && !isAccountIdentifier(rawNickname) ? rawNickname : gameId;
   const avatar = typeof entry.avatar === "string" && entry.avatar.trim() ? entry.avatar.trim() : null;
   const rankIconUrl =
     typeof entry.rankIconUrl === "string" && entry.rankIconUrl.trim() ? entry.rankIconUrl.trim() : null;
