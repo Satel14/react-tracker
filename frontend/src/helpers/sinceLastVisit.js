@@ -35,6 +35,9 @@ export const snapshotOf = (data) => {
   };
 };
 
+// These have no divisions, but a reading stored earlier may still number them.
+const rankName = (label) => String(label).replace(/^(Master|Survivor|Unranked) \d+$/, "$1");
+
 export const changeSince = (previous, current) => {
   if (!previous || !current || previous.seasonId !== current.seasonId) return null;
   if (typeof previous.at !== "number") return null;
@@ -50,7 +53,7 @@ export const changeSince = (previous, current) => {
     : null;
   if (matches === 0 && !rankPoint) return null;
 
-  const tier = previous.tier && current.tier && previous.tier !== current.tier ? current.tier : null;
+  const tier = previous.tier && current.tier && rankName(previous.tier) !== rankName(current.tier) ? current.tier : null;
   return { since: previous.at, matches, wins, kills, rankPoint, tier };
 };
 

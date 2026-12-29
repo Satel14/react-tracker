@@ -11,12 +11,14 @@ const {
   seasonCatalogCache,
   CURRENT_SEASON_CACHE_DURATION,
   setRateLimited,
+  isRateLimited,
   inFlightSeasonCatalogRequests,
 } = require("./playerRank/state");
 
 const { doRequest } = createPubgApiClient({
   apiKey: process.env.PUBG_API_KEY,
   onRateLimit: setRateLimited,
+  isPaused: isRateLimited,
 });
 
 const { getSeasonCatalog } = createSeasonCatalogService({

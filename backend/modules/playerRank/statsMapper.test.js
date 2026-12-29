@@ -29,7 +29,6 @@ test("provided profileExtras override the default profile", () => {
     null,
     null,
     "steam",
-    null,
     { profile: { status: "ok", weaponMastery: { total: 3 } }, matches: { summary: { total: 0 }, items: [] } }
   );
   assert.equal(data.profile.status, "ok");
@@ -215,7 +214,6 @@ function mapSeason(normalModeStats, rankedModeStats) {
     null,
     null,
     "steam",
-    null,
     null
   );
   return data.season;
@@ -588,7 +586,6 @@ test("mapPubgStatsToFrontend combined season stats reflect both normal and ranke
     null,
     null,
     "steam",
-    null,
     null
   );
 
@@ -615,7 +612,6 @@ test("ranked stats still make a season when the normal season block is missing",
     "division.bro.official.pc-2018-37",
     "steam",
     null,
-    null,
   );
 
   assert.ok(data.season, "a season the player demonstrably played must not be dropped");
@@ -632,4 +628,47 @@ test("an absent match list has the same shape wherever it is filled in", () => {
   const { data } = mapPubgStatsToFrontend({ gameModeStats: {} }, "Tester", "account.1");
   assert.deepEqual(Object.keys(data.matches.summary).sort(), ["avgDamage", "avgKills", "top10s", "total", "wins"]);
   assert.equal(data.matches.summary.avgKills, 0);
+});
+
+// Ranked reports no play time, heals, distances and so on, so those numbers
+// describe the normal matches alone while the match count beside them does not.
+const NORMAL_ONLY_STATS = [
+  "timePlayed", "mvp", "headshotPct", "headshotRate", "longestKill", "longestSurvival", "heals", "boosts",
+  "vehicleDestroys", "roadKills", "teamKills", "suicides", "distanceOnFoot", "distanceByVehicle", "distanceSwum",
+  "weaponsAcquired", "bestKillStreak", "bestGameKills",
+];
+
+const normalOnlyIn = (stats) => Object.keys(stats).filter((key) => stats[key].scope === "normal").sort();
+
+test("a combined number that leaves the ranked matches out says so", () => {
+  const season = mapSeason(liveNormalGameModeStats, liveRankedGameModeStats);
+  assert.deepEqual(normalOnlyIn(season.stats), [...NORMAL_ONLY_STATS].sort());
+  assert.deepEqual(normalOnlyIn(season.modes.squad.stats), [...NORMAL_ONLY_STATS].sort());
+  assert.equal(season.stats.kills.scope, undefined, "ranked reports kills, so that number is whole");
+  assert.deepEqual(normalOnlyIn(season.breakdown.normal), []);
+  assert.deepEqual(normalOnlyIn(season.breakdown.ranked), []);
+});
+
+test("nothing is marked while the player has no ranked matches to leave out", () => {
+  const noRounds = { squad: { ...liveRankedGameModeStats.squad, roundsPlayed: 0, kills: 0, deaths: 0, damageDealt: 0, dBNOs: 0, assists: 0, wins: 0 } };
+  for (const ranked of [null, noRounds]) {
+    const season = mapSeason(liveNormalGameModeStats, ranked);
+    assert.deepEqual(normalOnlyIn(season.stats), []);
+    assert.deepEqual(normalOnlyIn(season.modes.squad.stats), []);
+  }
+});
+
+test("a number nobody reported is not passed off as one from normal matches", () => {
+  const season = mapSeason({}, liveRankedGameModeStats);
+  assert.equal(season.stats.heals.value, null);
+  assert.deepEqual(normalOnlyIn(season.stats), []);
+});
+
+test("a mode is marked by its own ranked matches, not by the season's", () => {
+  const season = mapSeason(
+    { ...liveNormalGameModeStats, solo: liveNormalGameModeStats.squad },
+    liveRankedGameModeStats,
+  );
+  assert.deepEqual(normalOnlyIn(season.modes.solo.stats), []);
+  assert.deepEqual(normalOnlyIn(season.modes.squad.stats), [...NORMAL_ONLY_STATS].sort());
 });
