@@ -35,4 +35,15 @@ describe("the replay player's stylesheet", () => {
     expect(rule(`${button}[aria-pressed=true]`)).toMatch(/background: var\(--accent\);/);
     expect(rule(`${button}[aria-pressed=true]${hover}`)).toMatch(/background: var\(--accent\);/);
   });
+
+  it("colours the roster's profile links with more weight than .profile-link has", () => {
+    expect(rule(".replay-roster__profile.profile-link")).toMatch(/color: var\(--text-muted\);/);
+    expect(rule(".replay-roster__profile.profile-link:hover")).toMatch(/color: var\(--text\);/);
+  });
+
+  it("dims a dead row by colour, so that a wiped team is not dimmed twice", () => {
+    expect(rule(".replay-roster__row.is-dead")).toMatch(/color: var\(--text-muted\);/);
+    expect(rule(".replay-roster__row.is-dead")).not.toMatch(/opacity/);
+    expect(rule(".replay-roster__state")).toMatch(/color: var\(--text-muted\);/);
+  });
 });

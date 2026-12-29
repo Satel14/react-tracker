@@ -6670,7 +6670,7 @@ body {
 
     &.is-focal { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
     // A wiped team stays listed but stops competing for attention.
-    &.is-wiped { opacity: 0.55; }
+    &.is-wiped { opacity: 0.8; }
   }
   &__team-head {
     display: flex;
@@ -6697,7 +6697,7 @@ body {
     background: var(--ok);
   }
   &__state-mark { color: var(--warn); font-weight: 700; }
-  &__state { color: var(--text-faint); font-size: 11px; }
+  &__state { color: var(--text-muted); font-size: 11px; }
   // The row button and the profile link side by side. The link cannot live
   // inside the button -- a link nested in a button is neither -- so the wrap is
   // what puts them on one line.
@@ -6706,11 +6706,16 @@ body {
     align-items: center;
     gap: 2px;
   }
-  &__profile {
+  // Both classes: .profile-link alone would hand it the page's black.
+  &__profile.profile-link {
     flex: 0 0 auto;
-    padding: 2px 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     border-radius: 4px;
-    color: var(--text-faint);
+    color: var(--text-muted);
     font-size: 12px;
     line-height: 1;
 
@@ -6738,7 +6743,14 @@ body {
     border-radius: 6px;
 
     &.is-focal .replay-roster__name { color: var(--ok); }
-    &.is-dead { opacity: 0.4; }
+    // Dimmed by colour: an opacity here would multiply with the wiped team's.
+    &.is-dead {
+      color: var(--text-muted);
+
+      .replay-roster__name,
+      .replay-roster__state-mark { color: inherit; }
+      .replay-roster__kills { opacity: 1; }
+    }
     // PUBG reports health 0 for the whole time a player is downed (measured:
     // 121 of 121 DBNO samples), so the FILL is zero-width and colouring it
     // would style nothing. The track carries the state instead.
