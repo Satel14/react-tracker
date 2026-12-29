@@ -57,11 +57,20 @@ const addPolicy = (policy) => {
 // and that is not needed once it is here.
 const allowNoMoreScripts = () => addPolicy("script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com");
 
+const isGoogles = (target) =>
+  /(^|\.)google(-analytics|tagmanager)?\.com$/.test(new URL(target.url ?? target, window.location.href).hostname);
+
 // The library holds events back for some seconds and would send them after a no.
+// The policy refuses them, but then it tries once more, and in Safari that try
+// can leave from the next page. So it is also told that they have arrived.
 const cutOff = () => {
   isCutOff = true;
   const api = new URL(resolveAbsoluteApiUrl()).origin;
   addPolicy(`connect-src 'self' ${api} https://cloudflareinsights.com; img-src 'self' data: blob: https://*.steamstatic.com`);
+  const { fetch } = window;
+  const sendBeacon = navigator.sendBeacon?.bind(navigator);
+  window.fetch = async (target, ...rest) => (isGoogles(target) ? new Response() : fetch(target, ...rest));
+  if (sendBeacon) navigator.sendBeacon = (target, ...rest) => isGoogles(target) || sendBeacon(target, ...rest);
 };
 
 const loadLibrary = () => {

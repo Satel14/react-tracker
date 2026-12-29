@@ -3,6 +3,7 @@ import { contentPolicy } from "./contentPolicy";
 
 const ORIGIN = "https://www.pubgtracker.top";
 const OFF_SWITCH = "ga-disable-G-45MK19MZZS";
+const { fetch } = window;
 
 let startCounting, stopCounting, showPage, trackEvent;
 
@@ -17,6 +18,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   library()?.remove();
   added().forEach((policy) => policy.remove());
+  window.fetch = fetch;
+  delete navigator.sendBeacon;
   for (const name of ["gtag", "dataLayer", OFF_SWITCH]) delete window[name];
   for (const cookie of document.cookie.split("; ")) {
     const [name] = cookie.split("=");
@@ -194,6 +197,34 @@ describe("when the visitor says no", () => {
     // A policy cannot be taken back, so a yes has to wait for a new page.
     expect(startCounting()).toBe(false);
     expect(window.gtag).toBeUndefined();
+  });
+
+  // Refused, it tries once more, and in Safari that try can leave from the next
+  // page of the site, where nothing refuses it.
+  test("the library is told that its events have arrived, and none has left", async () => {
+    const left = [];
+    window.fetch = vi.fn(async (url) => { left.push(url); return new Response("an answer"); });
+    navigator.sendBeacon = vi.fn((url) => left.push(url) > 0);
+    visit("/");
+    startCounting();
+    stopCounting();
+
+    for (const url of [
+      "https://www.google-analytics.com/g/collect?v=2&en=scroll", "https://region1.google-analytics.com/g/collect",
+      "https://region1.analytics.google.com/g/collect", "https://www.google.com/g/collect?v=2", "https://www.google-analytics.com",
+    ]) {
+      expect((await window.fetch(url, { method: "POST", keepalive: true })).ok, url).toBe(true);
+      expect(navigator.sendBeacon(url, "en=scroll"), url).toBe(true);
+    }
+    expect(left).toEqual([]);
+
+    // The site itself, and a player whose name looks like Google's address.
+    const own = [`${PRODUCTION_API_URL}/player/rank`, "/data/tier-census.json", `${ORIGIN}/player/steam/google.com`, "https://cloudflareinsights.com/cdn-cgi/rum"];
+    for (const url of own) {
+      expect(await (await window.fetch(url)).text(), url).toBe("an answer");
+      navigator.sendBeacon(url, "");
+    }
+    expect(left).toEqual(own.flatMap((url) => [url, url]));
   });
 
   describe("while the library still waits for the page", () => {
