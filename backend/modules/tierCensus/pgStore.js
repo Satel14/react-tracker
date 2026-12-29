@@ -252,6 +252,7 @@ const SELECT_COVERAGE_SQL = `
     COUNT(DISTINCT match_id)   AS matches,
     COUNT(DISTINCT account_id) AS accounts,
     COUNT(DISTINCT window_date) AS windows,
+    ARRAY_AGG(DISTINCT window_date::text) AS dates,
     MIN(window_date)::text     AS first_date,
     MAX(window_date)::text     AS last_date
   FROM tier_census_observations
@@ -278,6 +279,18 @@ const EMPTY_COVERAGE = {
   metricWindows: 0,
   firstDate: null,
   lastDate: null,
+  missingDays: [],
+};
+
+// The days between the first and the last sampled one that have no sample.
+const gapsIn = (dates) => {
+  const held = [...(dates ?? [])].sort();
+  const gaps = [];
+  for (let at = Date.parse(held[0]); at < Date.parse(held[held.length - 1]); at += 24 * 3600 * 1000) {
+    const day = new Date(at).toISOString().slice(0, 10);
+    if (!held.includes(day)) gaps.push(day);
+  }
+  return gaps;
 };
 
 let ensureTablePromise = null;
@@ -505,6 +518,7 @@ async function readCoverage({ shard, seasonId, days }) {
       metricWindows: Number(row.metric_windows) || 0,
       firstDate: row.first_date ?? null,
       lastDate: row.last_date ?? null,
+      missingDays: gapsIn(row.dates),
     };
   } catch (error) {
     console.log(`[census] could not read coverage: ${error.message}`);

@@ -58,6 +58,7 @@ test("does nothing and reports nothing when there is no database", async () => {
     metricWindows: 0,
     firstDate: null,
     lastDate: null,
+    missingDays: [],
   });
 });
 
@@ -165,7 +166,8 @@ test("asks only for the days it was told to pool", async () => {
 test("reports coverage: clusters, accounts and the real date range", async () => {
   const pool = fakePool((text) =>
     /count/i.test(text)
-      ? { rows: [{ matches: "126", accounts: "1873", windows: "7", first_date: "2026-08-24", last_date: "2026-08-30" }] }
+      ? { rows: [{ matches: "126", accounts: "1873", windows: "3", dates: ["2026-08-24", "2026-08-27", "2026-08-28"],
+          first_date: "2026-08-24", last_date: "2026-08-28" }] }
       : { rows: [] },
   );
   __setPool(pool);
@@ -173,11 +175,19 @@ test("reports coverage: clusters, accounts and the real date range", async () =>
   assert.deepEqual(coverage, {
     matches: 126,
     accounts: 1873,
-    windows: 7,
+    windows: 3,
     metricWindows: 0,
     firstDate: "2026-08-24",
-    lastDate: "2026-08-30",
+    lastDate: "2026-08-28",
+    missingDays: ["2026-08-25", "2026-08-26"],
   });
+});
+
+test("a week without a gap reports no missing day", async () => {
+  __setPool(fakePool(() => ({
+    rows: [{ windows: "3", dates: ["2026-12-31", "2027-01-01", "2027-01-02"], first_date: "2026-12-31", last_date: "2027-01-02" }],
+  })));
+  assert.deepEqual((await readCoverage({ shard: "steam", seasonId: "s42", days: 7 })).missingDays, []);
 });
 
 test("coverage survives a window with nothing in it", async () => {

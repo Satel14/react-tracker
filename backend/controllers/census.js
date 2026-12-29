@@ -360,6 +360,7 @@ const createCensusController = ({
         metricWindows: Number(coverage.metricWindows) || 0,
         firstDate: coverage.firstDate,
         lastDate: coverage.lastDate,
+        missingDays: coverage.missingDays ?? [],
         perMatch: PER_MATCH,
         // The RP standing at each whole percentile, index 0 the top of the
         // ladder. Lets a player page place a visitor without a query of its

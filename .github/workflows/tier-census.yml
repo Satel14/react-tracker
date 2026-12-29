@@ -297,6 +297,7 @@ jobs:
             windows: .data.windows,
             firstDate: .data.firstDate,
             lastDate: .data.lastDate,
+            missingDays: .data.missingDays,
             perMatch: .data.perMatch,
             rpPercentiles: .data.rpPercentiles,
             lobbyMix: .data.lobbyMix,

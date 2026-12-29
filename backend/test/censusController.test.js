@@ -1310,6 +1310,16 @@ test("the payload reports how many windows carry the benchmark columns", async (
   assert.equal(body.data.windows, 7);
 });
 
+// One day of 2026-12 was never collected, and nothing outside the database could
+// tell: the reading counted six windows and named none of them.
+test("the payload names the days missing from its window", async () => {
+  const controller = build({
+    readCoverage: async () => coverage({ windows: 6, firstDate: "2026-11-28", lastDate: "2026-12-04", missingDays: ["2026-12-01"] }),
+  });
+  assert.deepEqual((await bodyOf(controller)).data.missingDays, ["2026-12-01"]);
+  assert.deepEqual((await bodyOf(build())).data.missingDays, []);
+});
+
 // Absence is unknown, and unknown reads as zero here rather than as undefined:
 // a diagnostic that answers `undefined` cannot be told from a missing key.
 test("a coverage read with no metric window count reports zero, not undefined", async () => {
