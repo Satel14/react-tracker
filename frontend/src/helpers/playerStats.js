@@ -1,4 +1,4 @@
-import { getCurrentLocale } from "./locale";
+import { getCurrentLocale, localUnits } from "./locale";
 
 export const statNumber = (stats, key) => {
   const raw = stats?.[key]?.value;
@@ -15,4 +15,4 @@ export const localNumber = (text, locale = getCurrentLocale()) =>
   });
 
 export const statDisplay = (stats, key, fallback = "-") =>
-  localNumber(stats?.[key]?.displayValue || fallback);
+  localUnits(localNumber(stats?.[key]?.displayValue || fallback));

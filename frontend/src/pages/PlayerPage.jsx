@@ -27,7 +27,7 @@ import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } fr
 import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
 import { didNotAnswer, matchesNotLoaded, takesAway } from "../helpers/profileGaps";
-import { fixed, getCurrentLocale } from "../helpers/locale";
+import { fixed, getCurrentLocale, localUnits } from "../helpers/locale";
 import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
@@ -1185,7 +1185,7 @@ const PlayerPage = ({ t }) => {
                     <div><span>{t("pages.weapons.damage")}</span><strong>{weapon.damage.toLocaleString(getCurrentLocale())}</strong></div>
                     <div><span>{t("pages.weapons.dmgPerKill")}</span><strong>{weapon.avgDamagePerKill}</strong></div>
                     <div><span>{t("pages.weapons.knocks")}</span><strong>{weapon.groggies.toLocaleString(getCurrentLocale())}</strong></div>
-                    <div><span>{t("pages.weapons.longest")}</span><strong>{weapon.longestKill}m</strong></div>
+                    <div><span>{t("pages.weapons.longest")}</span><strong>{localUnits(`${weapon.longestKill}m`)}</strong></div>
                     <div><span>XP</span><strong>{weapon.xp.toLocaleString(getCurrentLocale())}</strong></div>
                   </div>
                 </div>
@@ -1521,8 +1521,8 @@ const PlayerPage = ({ t }) => {
                 <div><span>{t("pages.player.stats.damage")}</span><strong>{match.damage}</strong></div>
                 <div><span>{t("pages.player.stats.assists")}</span><strong>{match.assists}</strong></div>
                 <div><span>{t("pages.player.stats.dbnos")}</span><strong>{match.dbnos}</strong></div>
-                <div><span>{t("pages.player.stats.survived")}</span><strong>{match.survivalTimeLabel}</strong></div>
-                <div><span>{t("pages.player.stats.longest")}</span><strong>{match.longestKill}m</strong></div>
+                <div><span>{t("pages.player.stats.survived")}</span><strong>{match.survivalTimeLabel && localUnits(match.survivalTimeLabel)}</strong></div>
+                <div><span>{t("pages.player.stats.longest")}</span><strong>{localUnits(`${match.longestKill}m`)}</strong></div>
                 {isRanked ? renderRpCell(match) : null}
               </div>
 
@@ -1693,7 +1693,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-report-meta">
                 <span>{translateModeLabel(item.mode, t) || t("pages.player.reports.noMode")}</span>
                 <span>{item.map || t("pages.player.reports.noMap")}</span>
-                <span>{Number(item.distance || 0)}m</span>
+                <span>{localUnits(`${Number(item.distance || 0)}m`)}</span>
                 <span>{item.timeDiff || "--:--:--"}</span>
               </div>
 
