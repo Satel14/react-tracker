@@ -575,10 +575,11 @@
       "error": "Could not load match analysis.",
       "failure": {
         "not_found": "PUBG no longer has this match. Matches are kept for about two weeks.",
-        "rate_limited": "Too many requests right now. Try again in a minute.",
+        "no_replay": "There is no replay for this map.",
+        "rate_limit": "Too many requests right now. Try again in a minute.",
         "busy": "Matches are taking longer than usual to prepare. Try again in a minute.",
         "unavailable": "PUBG is not answering right now. Try again a little later.",
-        "network": "No connection to the site. Check your internet and try again."
+        "network": "The site did not answer. Check your internet and try again."
       },
       "emptyScoreboard": "No scoreboard for this match.",
       "placement": "#{rank}",

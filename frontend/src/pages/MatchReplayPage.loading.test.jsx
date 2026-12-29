@@ -165,9 +165,8 @@ describe("when an answer does not come", () => {
   it.each([
     ["not_found", { status: 200, message: "Match not found", code: "not_found" }],
     ["not_found", { status: 200, message: "Match not found" }],
-    ["rate_limited", { status: 200, message: "Rate Limit Reached", code: "rate_limited" }],
-    ["rate_limited", { status: 200, message: "Rate Limit Reached" }],
-    ["busy", { status: 200, message: "Too many matches", code: "busy" }],
+    ["rate_limit", { status: 200, message: "Rate Limit Reached", code: "rate_limited" }],
+    ["rate_limit", { status: 200, message: "Rate Limit Reached" }],
     ["unavailable", { status: 200, message: "PUBG did not answer.", code: "unavailable" }],
   ])("explains %s in the visitor's words", async (kind, body) => {
     getMatchScoreboard.mockResolvedValue(body);
@@ -184,8 +183,12 @@ describe("when an answer does not come", () => {
   });
 
   it("asks again on Retry and shows what comes", async () => {
-    getMatchReplay.mockResolvedValueOnce({ status: 200, message: "PUBG did not answer.", code: "unavailable" });
+    // A full waiting line is the one failure the API sends as HTTP 503.
+    getMatchReplay.mockRejectedValueOnce(
+      Object.assign(new Error("Too many matches"), { status: 503, payload: { status: 503, code: "busy" } })
+    );
     show(at("replay"));
+    expect(await screen.findByText("pages.match.failure.busy")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "pages.playerError.retry" }));
     expect(await screen.findByRole("img", { name: /erangel/i })).toBeInTheDocument();
     expect(getMatchReplay).toHaveBeenCalledTimes(2);
