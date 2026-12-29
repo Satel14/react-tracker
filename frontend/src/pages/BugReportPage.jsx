@@ -13,8 +13,21 @@ const MAX_DESCRIPTION = 5000
 
 const EMPTY_FORM = { name: '', email: '', description: '' }
 
-// Outlives the page: an unsent text is still here after a look at another one.
-let draft = EMPTY_FORM
+// Outlives the page: the visitor may look at another one with the text unsent
+// or the report still on its way.
+let report = { form: EMPTY_FORM, problems: {}, failure: null, sending: false }
+// The form on screen, if there is one.
+let shown = null
+
+const update = (changes) => {
+  report = { ...report, ...changes }
+  shown?.setState(report)
+}
+
+const showProblems = (problems) => {
+  update({ problems, failure: null })
+  shown?.fields[problems.email ? 'email' : 'description'].current?.focus()
+}
 
 const findProblems = ({ email, description }) => {
   const problems = {}
@@ -25,54 +38,51 @@ const findProblems = ({ email, description }) => {
 }
 
 class BugReportPage extends React.Component {
-  state = {
-    form: draft,
-    problems: {},
-    failure: null,
-    sending: false,
-  }
+  state = report
 
   fields = { email: React.createRef(), description: React.createRef() }
 
-  handleChange = (field) => (e) => {
-    draft = { ...draft, [field]: e.target.value }
-    this.setState(({ problems }) => ({
-      form: draft,
-      problems: { ...problems, [field]: undefined },
-      failure: null,
-    }))
+  componentDidMount() {
+    shown = this
+    // An answer may have come while this form was out of sight.
+    this.setState(report)
   }
 
-  showProblems = (problems) => {
-    this.setState({ problems, failure: null })
-    this.fields[problems.email ? 'email' : 'description'].current?.focus()
+  componentWillUnmount() {
+    shown = null
   }
+
+  handleChange = (field) => (e) => update({
+    form: { ...report.form, [field]: e.target.value },
+    problems: { ...report.problems, [field]: undefined },
+    failure: null,
+  })
 
   handleSubmit = async () => {
     const { t } = this.props
-    const sent = draft
+    const { pathname } = window.location
+    const sent = report.form
     const problems = findProblems(sent)
 
     if (Object.keys(problems).length) {
-      this.showProblems(problems)
+      showProblems(problems)
       return
     }
 
-    this.setState({ sending: true, problems: {}, failure: null })
+    update({ sending: true, problems: {}, failure: null })
 
     try {
       await post('/bugreport/send', { ...sent, email: sent.email.trim() })
       message.success(t('pages.bugReport.sent'))
       // Unless more was typed while it was on its way.
-      if (draft === sent) {
-        draft = EMPTY_FORM
-        this.setState({ form: draft })
-      }
+      if (report.form === sent) update({ form: EMPTY_FORM })
     } catch (e) {
-      if (e?.status === 422 && sent.email.trim()) this.showProblems({ email: 'email' })
-      else this.setState({ failure: e?.status === 429 ? 'tooMany' : 'failed' })
+      if (e?.status === 422 && sent.email.trim()) showProblems({ email: 'email' })
+      else update({ failure: e?.status === 429 ? 'tooMany' : 'failed' })
+      // On another page nobody sees what the form says.
+      if (window.location.pathname !== pathname) message.error(t('pages.bugReport.notSent'), 8)
     } finally {
-      this.setState({ sending: false })
+      update({ sending: false })
     }
   }
 

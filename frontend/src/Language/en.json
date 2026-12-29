@@ -717,6 +717,7 @@
       "send": "Send report",
       "sending": "Sending…",
       "sent": "Thank you, the report is sent.",
+      "notSent": "The bug report was not sent. Your text is still on the Bug Report page.",
       "problems": {
         "email": "This e-mail address does not look right. Correct it or leave the field empty.",
         "empty": "Describe what went wrong: this field cannot stay empty.",

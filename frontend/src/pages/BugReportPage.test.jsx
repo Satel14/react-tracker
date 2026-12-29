@@ -1,6 +1,7 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { message } from "antd";
+import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { setDefaultLanguage, setLanguage, setTranslations } from "react-switch-lang";
 import BugReportPage from "./BugReportPage";
 import en from "../Language/en.json";
@@ -19,6 +20,7 @@ beforeEach(() => {
   setDefaultLanguage("en");
   setLanguage("en");
   vi.spyOn(message, "success").mockImplementation(() => {});
+  vi.spyOn(message, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -26,6 +28,7 @@ afterEach(() => {
   for (const field of document.querySelectorAll("input, textarea")) fireEvent.change(field, { target: { value: "" } });
   vi.restoreAllMocks();
   setTranslations({});
+  window.history.replaceState({}, "", "/");
 });
 
 const field = (name) => screen.getByLabelText(new RegExp(`^${name}`));
@@ -70,6 +73,7 @@ test("an empty description is named too", async () => {
   await send();
   expect(post).not.toHaveBeenCalled();
   expect(field(words.description)).toHaveAccessibleDescription(words.problems.empty);
+  expect(field(words.description)).toHaveFocus();
 });
 
 test("a text over the server's limit is not sent and not cut", async () => {
@@ -149,6 +153,18 @@ describe("a report the server did not take", () => {
     },
   );
 
+  test.each([503, 422])("can be sent once more, and then nothing is said against it: %s", async (status) => {
+    post.mockRejectedValueOnce(refused(status)).mockResolvedValue({ status: 200 });
+    render(<BugReportPage />);
+    fill(report);
+    await send();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await send();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(message.success).toHaveBeenCalledWith(words.sent);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   test("is still in the form after a look at another page", async () => {
     post.mockRejectedValue(refused(429));
     const { unmount } = render(<BugReportPage />);
@@ -169,6 +185,97 @@ test("what was typed while a report was on its way is not thrown out", async () 
   fill({ description: "The replay does not open. And the map is black." });
   await act(async () => { answer({ status: 200 }); });
   expect(field(words.description)).toHaveValue("The replay does not open. And the map is black.");
+});
+
+// An answer may take most of a minute, and nobody looks at the form that long.
+// While the code of the next page is loading, React keeps this one: on screen or
+// hidden, as the router is set.
+describe.each([
+  ["pages change in a transition", undefined],
+  ["pages change at once", false],
+])("an answer that comes when the visitor has gone elsewhere, %s", (_name, useTransitions) => {
+  const report = { name: "Neo", email: "me@gmail.com", description: "The replay does not open" };
+  const NeverLoaded = lazy(() => new Promise(() => {}));
+
+  let settle;
+  const sendReport = async () => {
+    post.mockReturnValue(new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    window.history.replaceState({}, "", "/bugreport");
+    render(
+      <BrowserRouter useTransitions={useTransitions}>
+        <Link to="/help">to help</Link>
+        <Link to="/slow">to a page whose code is slow</Link>
+        <Link to="/bugreport">to the form</Link>
+        <Suspense fallback={null}>
+          <Routes>
+            <Route path="/bugreport" element={<BugReportPage />} />
+            <Route path="/slow" element={<NeverLoaded />} />
+            <Route path="*" element={null} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>,
+    );
+    fill(report);
+    await send();
+  };
+  const go = (link) => act(async () => { fireEvent.click(screen.getByText(link)); });
+  const answer = (how, value) => act(async () => { settle[how](value); });
+  const values = () => ["name", "email", "description"].map((name) => field(words[name]).value);
+
+  test.each([
+    ["a failed send", refused(502), () => expect(screen.getByRole("alert")).toHaveTextContent(words.failures.failed)],
+    ["too many reports", refused(429), () => expect(screen.getByRole("alert")).toHaveTextContent(words.failures.tooMany)],
+    ["a refused e-mail", refused(422), () => expect(field(words.email)).toHaveAccessibleDescription(words.problems.email)],
+  ])("%s is told on the other page, and the form knows why", async (_case, error, expectReason) => {
+    await sendReport();
+    await go("to help");
+    await answer("reject", error);
+    expect(message.error).toHaveBeenCalledTimes(1);
+    expect(message.error.mock.calls[0][0]).toBe(words.notSent);
+
+    await go("to the form");
+    expect(values()).toEqual([report.name, report.email, report.description]);
+    expectReason();
+  });
+
+  test("a failed send is told also while the next page is still loading, and is in the form after Back", async () => {
+    await sendReport();
+    await go("to a page whose code is slow");
+    await answer("reject", refused(502));
+    expect(message.error).toHaveBeenCalledTimes(1);
+
+    await act(() => new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+      window.history.back();
+    }));
+    expect(screen.getByRole("alert")).toHaveTextContent(words.failures.failed);
+    expect(screen.getByRole("button", { name: new RegExp(words.send) })).toBeInTheDocument();
+  });
+
+  test("the form opened again meanwhile cannot send the same report twice, and is empty once it is sent", async () => {
+    await sendReport();
+    await go("to help");
+    await go("to the form");
+    fireEvent.click(document.querySelector(".bugreport__submit"));
+    expect(post).toHaveBeenCalledTimes(1);
+
+    await answer("resolve", { status: 200 });
+    expect(message.success).toHaveBeenCalledWith(words.sent);
+    expect(values()).toEqual(["", "", ""]);
+    expect(screen.getByRole("button", { name: new RegExp(words.send) })).toBeInTheDocument();
+  });
+
+  test("the form opened again meanwhile names the failure itself", async () => {
+    await sendReport();
+    await go("to help");
+    await go("to the form");
+    await answer("reject", refused(502));
+    expect(screen.getByRole("alert")).toHaveTextContent(words.failures.failed);
+    expect(message.error).not.toHaveBeenCalled();
+    fill({ description: `${report.description}!` });
+    expect(values()).toEqual([report.name, report.email, `${report.description}!`]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 test("the page speaks Ukrainian", () => {
