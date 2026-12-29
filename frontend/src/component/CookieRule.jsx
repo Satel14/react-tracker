@@ -23,11 +23,15 @@ const CookieRule = ({ t }) => {
     });
     // Answered in another tab. Without a key the whole storage was wiped.
     const onStorage = ({ key }) => { if (key === null || key === CHOICE_KEY) onAnswered(); };
+    // Answered while Back kept this page in memory: Safari and Firefox do not tell it.
+    const onPageShow = ({ persisted }) => { if (persisted) onAnswered(); };
     window.addEventListener(CHOICE_OPENED, onOpened);
     window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.removeEventListener(CHOICE_OPENED, onOpened);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, []);
 

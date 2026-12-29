@@ -233,3 +233,14 @@ test("an answer given in another tab holds here as well", async () => {
   await waitFor(() => expect(window.gtag).toBeUndefined());
   expect(banner()).toBeNull();
 });
+
+// Back shows it again as it was. Chrome tells it then what was stored meanwhile,
+// Safari and Firefox do not.
+test("an answer given while the page lay in the browser's memory holds as well", () => {
+  localStorage.setItem(KEY, "granted");
+  open();
+  localStorage.setItem(KEY, "denied");
+  act(() => { window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); });
+  expect(window.gtag).toBeUndefined();
+  expect(window["ga-disable-G-45MK19MZZS"]).toBe(true);
+});
