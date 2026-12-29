@@ -488,6 +488,8 @@ const PlayerPage = ({ t }) => {
   };
   const { key: visit } = useLocation();
   const pageRef = useRef(null);
+  const shownVisitRef = useRef(visit);
+  useLayoutEffect(() => { shownVisitRef.current = visit; }, [visit]);
   useLayoutEffect(() => () => {
     if (pageRef.current) leftHeights.set(visit, pageRef.current.offsetHeight);
   }, [visit]);
@@ -511,6 +513,9 @@ const PlayerPage = ({ t }) => {
 
   // Must reset during render: an effect would let the effects below fire once with the previous player's payload.
   if (routeChanged) {
+    // The cleanup above comes too late here: by then the next player's
+    // placeholder has taken the place of this page.
+    if (pageRef.current) leftHeights.set(shownVisitRef.current, pageRef.current.offsetHeight);
     setLoadedRouteKey(routeKey);
     setData(null);
     setError(null);

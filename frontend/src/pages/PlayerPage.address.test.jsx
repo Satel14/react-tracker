@@ -3,7 +3,7 @@ import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-l
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import {
-  address, browserStubs, found, goTo, matchOf, openProfile, openTab, pane, profileOf, settle, stubApi,
+  accountOf, address, browserStubs, found, goTo, matchOf, openProfile, openTab, pane, profileOf, settle, stubApi,
 } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -73,6 +73,33 @@ test("Back finds a placeholder as tall as the page that was left", async () => {
     goTo("PlayerB");
     expect(room()).toBe("");
     expect(document.querySelectorAll(".player-card")).toHaveLength(2);
+  } finally {
+    height.mockRestore();
+  }
+});
+
+// One profile opened from another: the page stays mounted, so nothing tells it
+// that the first of them is leaving.
+test("Back from a squad-mate's profile finds such a placeholder too", async () => {
+  const shows = (page, name) => page.querySelector(".player-identity__name")?.textContent === name;
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () {
+    return shows(this, "PlayerA") ? 3400 : 900;
+  });
+  try {
+    const mate = { accountId: accountOf("PlayerB"), name: "PlayerB", kills: 1, damage: 90, placement: 3 };
+    const api = stubApi({
+      rank: (body) => found(profileOf(body.gameId, { matches: { summary: { total: 1 }, items: [matchOf("m1", { teammates: [mate] })] } })),
+    });
+    await openProfile();
+    openTab("Squad");
+    fireEvent.click(within(pane()).getByRole("link", { name: "PlayerB" }));
+    await screen.findByText("PlayerB", { selector: ".player-identity__name" });
+    await settle();
+
+    api.answers.rank = () => new Promise(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "go back" }));
+    expect(address()).toBe("/player/steam/PlayerA?tab=squad");
+    expect(screen.getByRole("status").parentElement.style.height).toBe("3400px");
   } finally {
     height.mockRestore();
   }
