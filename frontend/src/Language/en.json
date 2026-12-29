@@ -1071,7 +1071,7 @@
       "deletePlayer": "Delete player",
       "viewStats": "Open profile",
       "cleanList": "Clean list",
-      "cleanListConfirm": "Are you sure to clean favorites list?",
+      "cleanListConfirm": "Remove every player from your favorites?",
       "yourHistory": "Your history",
       "recentSearched": "Recently searched",
       "rating": "Rank",
