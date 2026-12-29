@@ -349,7 +349,8 @@
       "back": "Back",
       "swap": "Swap",
       "remove": "Remove player",
-      "loading": "Loading player…"
+      "loading": "Loading player…",
+      "scope": "Normal matches, all seasons. Ranked matches are counted separately."
     },
     "favorites": {
       "title": "Your saved PUBG players",

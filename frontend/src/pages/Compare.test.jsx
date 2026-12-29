@@ -1,7 +1,7 @@
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { setTranslations, setDefaultLanguage } from "react-switch-lang";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { BrowserRouter, Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import Compare from "./Compare";
@@ -148,6 +148,138 @@ test("highlights the single best column when the values differ", async () => {
   const winners = container.querySelectorAll(".compare-cell--winner");
   expect(winners).toHaveLength(1);
   expect(winners[0]).toHaveTextContent("5");
+});
+
+const columns = (container) => [...container.querySelectorAll(".compare-column")];
+
+test("a failed column can be asked for again without touching the others", async () => {
+  let failing = true;
+  getPlayerData.mockImplementation((_platform, id) =>
+    id === "B" && failing
+      ? Promise.resolve({ status: 200, message: "Something broke" })
+      : Promise.resolve(payloadFor(id, { wins: statCell(id === "A" ? 5 : 3) }))
+  );
+  const { container } = renderCompare();
+  await screen.findByText("A");
+  const [, failed] = columns(container);
+  const again = await within(failed).findByRole("button", { name: en.pages.playerError.retry });
+  expect(getPlayerData).toHaveBeenCalledTimes(2);
+
+  failing = false;
+  fireEvent.click(again);
+  expect(within(failed).getByRole("status")).toBeInTheDocument();
+  expect(await within(failed).findByText("B")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(getPlayerData.mock.calls.slice(2).map(([, id]) => id)).toEqual(["B"]);
+  expect(container.querySelector(".compare-cell--winner")).toHaveTextContent("5");
+});
+
+test("a request that broke off is a connection problem, with a way to repeat it", async () => {
+  getPlayerData.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(payloadFor("A", { wins: statCell(5) }));
+  renderCompare("?p1=steam:A");
+  expect(await screen.findByText(en.pages.playerError.network.title)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: en.pages.playerError.retry }));
+  expect(await screen.findByText("A")).toBeInTheDocument();
+});
+
+test("removing a column does not ask again for the ones still loading, and late answers find their column", async () => {
+  const answers = {};
+  getPlayerData.mockImplementation((_platform, id) => new Promise((resolve) => { answers[id] = resolve; }));
+  const { container } = renderCompare("?p1=steam:A&p2=steam:B&p3=steam:C");
+  await flush();
+  fireEvent.click(within(columns(container)[0]).getByRole("button", { name: en.pages.compare.remove }));
+  await flush();
+  expect(getPlayerData).toHaveBeenCalledTimes(3);
+
+  await act(async () => {
+    answers.C(payloadFor("C", { wins: statCell(3) }));
+    answers.A(payloadFor("A", { wins: statCell(9) }));
+    answers.B(payloadFor("B", { wins: statCell(5) }));
+  });
+  expect(columns(container).map((column) => column.querySelector("strong").textContent)).toEqual(["B", "C"]);
+  expect(container.querySelector(".compare-cell--winner")).toHaveTextContent("5");
+});
+
+describe("Back", () => {
+  const app = (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<output>home page</output>} />
+        <Route path="/favorites" element={<Link to="/compare?p1=steam:A">compare</Link>} />
+        <Route path="/compare" element={<Compare />} />
+      </Routes>
+    </BrowserRouter>
+  );
+  const startAt = (url) => window.history.replaceState(null, "", url);
+  beforeEach(() => getPlayerData.mockResolvedValue(payloadFor("A", { wins: statCell(1) })));
+  afterEach(() => startAt("/"));
+
+  test("leads to the home page when the link was opened from outside", async () => {
+    startAt("/compare?p1=steam:A&p2=steam:B");
+    render(app);
+    fireEvent.click(await screen.findByText("Swap"));
+    await flush();
+    fireEvent.click(screen.getByText("Back"));
+    expect(await screen.findByText("home page")).toBeInTheDocument();
+  });
+
+  test("returns to the page the visitor came from", async () => {
+    startAt("/favorites");
+    render(app);
+    fireEvent.click(screen.getByText("compare"));
+    fireEvent.click(await screen.findByText("Back"));
+    expect(await screen.findByText("compare")).toBeInTheDocument();
+  });
+});
+
+describe.each([["en", en], ["ua", ua]])("in %s", (lang, words) => {
+  beforeEach(() => setLanguage(lang));
+  afterEach(() => setLanguage("en"));
+
+  test("every row is named as on the profile, and the numbers say what they count", async () => {
+    getPlayerData.mockImplementation((_platform, id) => Promise.resolve(payloadFor(id, { wins: statCell(5) })));
+    const { container } = renderCompare();
+    await screen.findByText("A");
+    const { stats, rank } = words.pages.player;
+    expect([...container.querySelectorAll(".compare-row__label")].map((label) => label.textContent)).toEqual([
+      stats.matchesPlayed, stats.wins, stats.kd, stats.wlPercentage, stats.top10Rate, stats.avgDamage,
+      stats.killsPerMatch, stats.headshotRate, stats.kills, stats.longestKill, stats.top10s, stats.timePlayed,
+    ]);
+    expect(screen.getByText(words.pages.compare.scope)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(words.pages.compare.title);
+    expect(screen.getAllByAltText(rank.unranked)).toHaveLength(2);
+  });
+});
+
+test("a rank PUBG did not answer about is not shown as unranked", async () => {
+  const answer = payloadFor("A", { wins: statCell(5) });
+  getPlayerData.mockResolvedValue({ ...answer, data: { ...answer.data, unanswered: ["ranked"] } });
+  const { container } = renderCompare("?p1=steam:A");
+  await screen.findByText("A");
+  expect(container.querySelector(".compare-column__rank")).toBeNull();
+});
+
+test("a player given by account id is shown and linked by the current name", async () => {
+  getPlayerData.mockResolvedValue(payloadFor("NewName", { wins: statCell(1) }));
+  const id = "account.fa405e76bea343a59dc8bc4d3cece7a6";
+  const { container } = renderCompare(`?p1=steam:${id}`);
+  const link = await screen.findByRole("link", { name: /NewName/ });
+  expect(link).toHaveAttribute("href", "/player/steam/NewName");
+  expect(container.innerHTML).not.toContain(id);
+});
+
+test("without players the page leads to the favourites with a real button", () => {
+  render(
+    <MemoryRouter initialEntries={["/compare"]}>
+      <Routes>
+        <Route path="/compare" element={<Compare />} />
+        <Route path="/favorites" element={<output>favourites page</output>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(en.pages.compare.title);
+  fireEvent.click(screen.getByRole("button", { name: en.pages.compare.goFavorites }));
+  expect(screen.getByText("favourites page")).toBeInTheDocument();
 });
 
 test("a loading column stands where its profile row will be", async () => {

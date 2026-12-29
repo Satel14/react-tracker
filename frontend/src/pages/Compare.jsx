@@ -8,26 +8,27 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getPlayerData, resolvePlayers } from "../api/player";
-import { resolvePreferredPlayerName, normalizePlatform } from "../helpers/playerIdentity";
+import { isAccountIdentifier, resolvePreferredPlayerName, normalizePlatform } from "../helpers/playerIdentity";
 import { getPlatformAvatar } from "../helpers/other";
 import { statNumber, statDisplay } from "../helpers/playerStats";
 import { classifyPlayerError } from "../helpers/playerError";
 import { buildCompareResolveBatches } from "../helpers/compareBatchResolve";
 import { SkeletonFrame } from "../component/Skeleton";
 
+// Named by the same words as on the profile: pages.player.stats.<key>.
 const COMPARE_ROWS = [
-  { key: "matchesPlayed", label: "Matches", direction: "higher" },
-  { key: "wins", label: "Wins", direction: "higher" },
-  { key: "kd", label: "K/D", direction: "higher" },
-  { key: "wlPercentage", label: "Win %", direction: "higher" },
-  { key: "top10Rate", label: "Top 10 %", direction: "higher" },
-  { key: "avgDamage", label: "Avg Damage", direction: "higher" },
-  { key: "killsPerMatch", label: "Kills / Match", direction: "higher" },
-  { key: "headshotRate", label: "Headshot %", direction: "higher" },
-  { key: "kills", label: "Total Kills", direction: "higher" },
-  { key: "longestKill", label: "Longest Kill", direction: "higher" },
-  { key: "top10s", label: "Top 10s", direction: "higher" },
-  { key: "timePlayed", label: "Hours", direction: "higher" },
+  { key: "matchesPlayed", direction: "higher" },
+  { key: "wins", direction: "higher" },
+  { key: "kd", direction: "higher" },
+  { key: "wlPercentage", direction: "higher" },
+  { key: "top10Rate", direction: "higher" },
+  { key: "avgDamage", direction: "higher" },
+  { key: "killsPerMatch", direction: "higher" },
+  { key: "headshotRate", direction: "higher" },
+  { key: "kills", direction: "higher" },
+  { key: "longestKill", direction: "higher" },
+  { key: "top10s", direction: "higher" },
+  { key: "timePlayed", direction: "higher" },
 ];
 
 const parseSlot = (raw) => {
@@ -77,13 +78,35 @@ const Compare = ({ t }) => {
     profilesRef.current = profiles;
   }, [profiles]);
 
+  // An answer is stored under the player it was asked for, so a late one needs
+  // no guard: it can only fill its own column.
+  const loadSlot = useCallback(async (slot) => {
+    const slotKey = buildSlotParam(slot);
+    profilesDispatch({ type: "start", slotKey });
+    try {
+      // The column says what went wrong, a toast on top would say it twice.
+      const response = await getPlayerData(slot.platform, slot.id, null, { notify: false });
+      const payload = response?.data?.data || response?.data || null;
+      if (payload?.platformInfo) {
+        profilesDispatch({ type: "success", slotKey, data: payload });
+      } else {
+        profilesDispatch({ type: "failed", slotKey, error: classifyPlayerError(response) });
+      }
+    } catch (err) {
+      profilesDispatch({ type: "failed", slotKey, error: classifyPlayerError(err) });
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
     const load = async () => {
       // Swapping or removing a column rebuilds `slots` from the query string but
-      // introduces no new players, so only fetch the ones we do not already hold.
-      const pending = slots.filter((slot) => !profilesRef.current[buildSlotParam(slot)]?.data);
+      // introduces no new players, so only ask for the ones not here or on their way.
+      const pending = slots.filter((slot) => {
+        const held = profilesRef.current[buildSlotParam(slot)];
+        return !held?.data && !held?.loading;
+      });
       if (!pending.length) return;
 
       const batches = buildCompareResolveBatches(pending);
@@ -94,40 +117,7 @@ const Compare = ({ t }) => {
           // best-effort cache warm-up; per-slot fetches below remain the source of truth
         }
       }
-      if (cancelled) return;
-
-      await Promise.all(
-        pending.map(async (slot) => {
-          const slotKey = buildSlotParam(slot);
-          profilesDispatch({ type: "start", slotKey });
-          try {
-            const response = await getPlayerData(slot.platform, slot.id, null);
-            if (cancelled) return;
-            const payload = response?.data?.data || response?.data || null;
-            if (payload && payload.platformInfo) {
-              profilesDispatch({ type: "success", slotKey, data: payload });
-            } else {
-              // The rank endpoint reports failures as HTTP 200 with a message and no
-              // data, so the message is the only thing that says what went wrong.
-              profilesDispatch({
-                type: "failed",
-                slotKey,
-                error: classifyPlayerError(response?.message),
-              });
-            }
-          } catch (err) {
-            if (cancelled) return;
-            profilesDispatch({
-              type: "failed",
-              slotKey,
-              error:
-                err?.status === 422
-                  ? { code: "not_found", message: err?.message || null }
-                  : classifyPlayerError(err?.message),
-            });
-          }
-        })
-      );
+      if (!cancelled) pending.forEach(loadSlot);
     };
 
     if (slots.length) load();
@@ -135,7 +125,7 @@ const Compare = ({ t }) => {
     return () => {
       cancelled = true;
     };
-  }, [slots]);
+  }, [slots, loadSlot]);
 
   const updateSlots = useCallback(
     (nextSlots) => {
@@ -159,6 +149,10 @@ const Compare = ({ t }) => {
     [next[0], next[1]] = [next[1], next[0]];
     updateSlots(next);
   };
+
+  // idx is the router's own count of pages visited here. A shared link opens at
+  // zero, with nothing to go back to.
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/"));
 
   const winners = useMemo(() => {
     if (slots.length < 2) return {};
@@ -200,11 +194,11 @@ const Compare = ({ t }) => {
     return (
       <div className="content compare-page compare-page--empty">
         <div className="compare-empty">
-          <h2>{t("pages.compare.title")}</h2>
+          <h1>{t("pages.compare.title")}</h1>
           <p>{t("pages.compare.empty")}</p>
-          <Link to="/favorites" className="ant-btn ant-btn-primary">
+          <Button className="brand-btn" type="primary" onClick={() => navigate("/favorites")}>
             {t("pages.compare.goFavorites")}
-          </Link>
+          </Button>
         </div>
       </div>
     );
@@ -212,8 +206,9 @@ const Compare = ({ t }) => {
 
   return (
     <div className="content compare-page">
+      <h1 className="sr-only">{t("pages.compare.title")}</h1>
       <div className="compare-page__toolbar">
-        <Button type="link" icon={<ArrowLeftOutlined />} size="small" onClick={() => navigate(-1)}>
+        <Button type="link" icon={<ArrowLeftOutlined />} size="small" onClick={goBack}>
           {t("pages.compare.back")}
         </Button>
         {slots.length >= 2 ? (
@@ -232,8 +227,11 @@ const Compare = ({ t }) => {
           const rankedInfo = data?.season?.rankedInfo || null;
           const displayName =
             resolvePreferredPlayerName(platformInfo.platformUserHandle, slot.id) || slot.id;
+          const profileId = isAccountIdentifier(slot.id) ? displayName : slot.id;
           const avatar = platformInfo.avatarUrl || getPlatformAvatar(slot.platform);
           const rankBadge = rankedInfo?.iconUrl || rankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
+          const isRanked = rankedInfo?.label && rankedInfo.label !== "Unranked";
+          const rankUnknown = !rankedInfo && data?.unanswered?.includes("ranked");
 
           return (
             <div className="compare-column" key={slotKey}>
@@ -260,14 +258,19 @@ const Compare = ({ t }) => {
                     <span className="skeleton skeleton--badge" aria-hidden="true" />
                   </SkeletonFrame>
                 ) : entry.error ? (
-                  <Alert
-                    type="error"
-                    message={t(`pages.playerError.${entry.error.code}.title`)}
-                    description={t(`pages.playerError.${entry.error.code}.description`)}
-                    showIcon
-                  />
+                  <div className="compare-column__error">
+                    <Alert
+                      type="error"
+                      message={t(`pages.playerError.${entry.error.code}.title`)}
+                      description={t(`pages.playerError.${entry.error.code}.description`)}
+                      showIcon
+                    />
+                    <Button size="small" onClick={() => loadSlot(slot)}>
+                      {t("pages.playerError.retry")}
+                    </Button>
+                  </div>
                 ) : (
-                  <Link to={`/player/${slot.platform}/${encodeURIComponent(slot.id)}`} className="compare-column__profile">
+                  <Link to={`/player/${slot.platform}/${encodeURIComponent(profileId)}`} className="compare-column__profile">
                     <img
                       src={avatar}
                       alt={displayName}
@@ -280,15 +283,17 @@ const Compare = ({ t }) => {
                       <strong>{displayName}</strong>
                       <span>{slot.platform.toUpperCase()}</span>
                     </div>
-                    <img
-                      src={rankBadge}
-                      alt={rankedInfo?.label || "Unranked"}
-                      className="compare-column__rank"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
-                      }}
-                    />
+                    {rankUnknown ? null : (
+                      <img
+                        src={rankBadge}
+                        alt={isRanked ? rankedInfo.label : t("pages.player.rank.unranked")}
+                        className="compare-column__rank"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
+                        }}
+                      />
+                    )}
                   </Link>
                 )}
               </div>
@@ -297,10 +302,12 @@ const Compare = ({ t }) => {
         })}
       </div>
 
+      <p className="compare-page__scope">{t("pages.compare.scope")}</p>
+
       <div className="compare-table">
         {COMPARE_ROWS.map((row) => (
           <div className="compare-row" key={row.key}>
-            <div className="compare-row__label">{row.label}</div>
+            <div className="compare-row__label">{t(`pages.player.stats.${row.key}`)}</div>
             <div className={`compare-row__values compare-row__values--cols-${slots.length}`}>
               {slots.map((slot, index) => {
                 const slotKey = buildSlotParam(slot);

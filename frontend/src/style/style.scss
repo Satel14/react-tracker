@@ -3669,9 +3669,16 @@ body {
     margin-bottom: 12px;
   }
 
+  &__scope {
+    margin: 0 0 8px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
   &--empty {
     display: flex;
     justify-content: center;
+    align-items: flex-start;
     padding: 60px 12px;
   }
 }
@@ -3683,7 +3690,7 @@ body {
   padding: 40px 24px;
   max-width: 460px;
 
-  h2 {
+  h1 {
     margin: 0 0 6px;
     color: var(--text-strong);
     font-size: 22px;
@@ -3717,6 +3724,19 @@ body {
   padding: 14px 16px;
   position: relative;
   min-height: 120px;
+
+  // Both leave the corner to the remove button.
+  &__profile,
+  &__error {
+    padding-right: 24px;
+  }
+
+  &__error {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    color: var(--text);
+  }
 
   &__remove {
     position: absolute;
