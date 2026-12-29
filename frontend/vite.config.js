@@ -290,6 +290,15 @@ export default defineConfig({
   build: {
     outDir: 'build',
     sourcemap: true,
+    rolldownOptions: {
+      output: {
+        // The libraries of the first page load get a file of their own: the site
+        // changes every night, they rarely do. See vite.chunks.test.js.
+        codeSplitting: {
+          groups: [{ name: 'libs', test: /node_modules/, tags: ['$initial'] }],
+        },
+      },
+    },
   },
   css: {
     preprocessorOptions: {
@@ -321,11 +330,11 @@ export default defineConfig({
             "src/style/**/*.test.js",
             "src/router/navigationTargets.test.js",
             "src/router/eagerRoutes.test.js",
-            // Reads build/ output with plain node:fs and node:url -- no DOM
+            // Read build/ output with plain node:fs and node:url -- no DOM
             // needed, and jsdom's global URL mis-resolves a relative file://
             // URL against a Windows drive-letter base (E:\build\... instead of
             // E:\...\frontend\build\...), which would silently skip every case.
-            "vite.criticalCss.test.js",
+            "vite.*.test.js",
           ],
         },
       },
@@ -353,7 +362,7 @@ export default defineConfig({
             "src/style/**/*.test.js",
             "src/router/navigationTargets.test.js",
             "src/router/eagerRoutes.test.js",
-            "vite.criticalCss.test.js",
+            "vite.*.test.js",
           ],
         },
       },
