@@ -1,0 +1,143 @@
+const { BoundedMap } = require("./boundedMap");
+const { getMapMeta } = require("./mapMeta");
+const { shardForMatch, fetchPubgJson, findTelemetryUrl } = require("./pubgTelemetry");
+const { setRateLimited, matchRegionCache } = require("./playerRank/state");
+const { isFocalActor } = require("./telemetryUtils");
+
+// The small record of a match: who played, how it ended, where the telemetry is.
+// PUBG does not count it against the key, and a finished match does not change.
+const records = new BoundedMap(100);
+const inFlight = new Map();
+
+const matchKey = ({ shard, matchId }) => `${shardForMatch(shard)}:${matchId}`;
+
+function readTeams(matchPayload) {
+  const included = Array.isArray(matchPayload?.included) ? matchPayload.included : [];
+
+  const statsById = new Map();
+  const rosters = [];
+  for (const item of included) {
+    if (item?.type === "participant") statsById.set(item.id, item.attributes?.stats || {});
+    else if (item?.type === "roster") rosters.push(item);
+  }
+
+  const teams = rosters.map((roster) => {
+    const rstats = roster.attributes?.stats || {};
+    const players = (roster.relationships?.participants?.data || [])
+      .map((ref) => statsById.get(ref?.id))
+      .filter(Boolean)
+      .map((s) => ({
+        name: typeof s.name === "string" ? s.name : "Unknown",
+        accountId: typeof s.playerId === "string" ? s.playerId : null,
+        kills: Number(s.kills) || 0,
+        damageDealt: Math.round(Number(s.damageDealt) || 0),
+        assists: Number(s.assists) || 0,
+        DBNOs: Number(s.DBNOs ?? s.dBNOs) || 0,
+        headshotKills: Number(s.headshotKills) || 0,
+        timeSurvived: Number(s.timeSurvived) || 0,
+        deathType: typeof s.deathType === "string" ? s.deathType : null,
+      }))
+      .sort((a, b) => b.kills - a.kills || b.damageDealt - a.damageDealt);
+    return {
+      rank: Number(rstats.rank) || null,
+      teamId: rstats.teamId ?? null,
+      won: String(roster.attributes?.won) === "true",
+      players,
+    };
+  });
+  return teams.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999));
+}
+
+// The player a request is about, as the match knows him, or null.
+function playerIn({ teams }, { accountId = null, playerName = null }) {
+  const accountKey = accountId?.trim() || null;
+  const lowerName = playerName?.trim().toLowerCase() || null;
+  for (const { teamId, players } of teams) {
+    const found = players.find((p) => isFocalActor(p, accountKey, lowerName));
+    if (found) return { accountId: found.accountId, name: found.name, teamId };
+  }
+  return null;
+}
+
+function scoreboardOf({ teams }, focal) {
+  return {
+    teams: teams.map((team) => ({
+      ...team,
+      players: team.players.map((p) => ({ ...p, isFocal: focal !== null && p.accountId === focal.accountId && p.name === focal.name })),
+      isFocalTeam: focal !== null && focal.teamId !== null && team.teamId === focal.teamId,
+    })),
+    totalTeams: teams.length,
+    totalPlayers: teams.reduce((n, team) => n + team.players.length, 0),
+    focalAccountId: focal?.accountId ?? null,
+    focalTeamId: focal?.teamId ?? null,
+  };
+}
+
+const parseScoreboard = (matchPayload, who = {}) => {
+  const teams = readTeams(matchPayload);
+  return scoreboardOf({ teams }, playerIn({ teams }, who));
+};
+
+async function readRecord(key, matchId) {
+  const matchShard = key.slice(0, key.indexOf(":"));
+  let payload;
+  try {
+    payload = await fetchPubgJson(`https://api.pubg.com/shards/${matchShard}/matches/${encodeURIComponent(matchId)}`, true);
+  } catch (e) {
+    if (e.status === 429) setRateLimited();
+    throw e;
+  }
+  const { mapName = "", duration, createdAt = null } = payload?.data?.attributes || {};
+  return {
+    key,
+    matchId,
+    attributes: { mapName, duration: Number(duration) || 0, createdAt },
+    telemetryUrl: findTelemetryUrl(payload),
+    teams: readTeams(payload),
+  };
+}
+
+async function getMatchRecord({ shard, matchId }) {
+  if (!matchId) throw new Error("matchId is required");
+  const key = matchKey({ shard, matchId });
+  if (records.has(key)) return records.get(key);
+  if (!inFlight.has(key)) {
+    inFlight.set(key, readRecord(key, matchId)
+      .then((record) => { records.set(key, record); return record; })
+      .finally(() => inFlight.delete(key)));
+  }
+  return inFlight.get(key);
+}
+
+// What the worker needs to read the telemetry of a match.
+function telemetryOf({ key, matchId, telemetryUrl, attributes }) {
+  if (!telemetryUrl) throw new Error("Telemetry asset unavailable for this match");
+  return { key, matchId, telemetryUrl, attributes };
+}
+
+// What every match answer starts with.
+function matchHeader({ matchId, attributes, teams }, focal) {
+  const { displayName, mapMax } = getMapMeta(attributes.mapName);
+  return {
+    matchId,
+    rawMapName: attributes.mapName,
+    mapName: displayName,
+    mapMax,
+    duration: attributes.duration,
+    createdAt: attributes.createdAt,
+    focalAccountId: focal?.accountId ?? null,
+    focalTeamId: focal?.teamId ?? null,
+    scoreboard: scoreboardOf({ teams }, focal),
+  };
+}
+
+async function getMatchScoreboard({ shard, matchId, accountId = null, playerName = null }) {
+  const record = await getMatchRecord({ shard, matchId });
+  return {
+    ...matchHeader(record, playerIn(record, { accountId, playerName })),
+    // Only telemetry knows the region; the match cards have read it before.
+    region: matchRegionCache.get(matchId) ?? null,
+  };
+}
+
+module.exports = { matchKey, getMatchRecord, getMatchScoreboard, telemetryOf, matchHeader, playerIn, parseScoreboard };

@@ -1,0 +1,113 @@
+const { test, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { getMatchRecord, getMatchScoreboard, playerIn } = require("./matchRecord");
+const { isRateLimited, matchRegionCache } = require("./playerRank/state");
+const { failureCode } = require("./failure");
+
+const participant = (id, playerId, name, kills) =>
+  ({ type: "participant", id, attributes: { stats: { playerId, name, kills, damageDealt: 100, timeSurvived: 900, deathType: "byplayer" } } });
+const team = (teamId, rank, ids) => ({
+  type: "roster", id: `r${teamId}`, attributes: { won: String(rank === 1), stats: { rank, teamId } },
+  relationships: { participants: { data: ids.map((id) => ({ type: "participant", id })) } },
+});
+const answer = (id) => ({
+  data: {
+    id, attributes: { mapName: "Baltic_Main", duration: 1800, createdAt: "2026-12-20T18:00:00Z" },
+    relationships: { assets: { data: [{ type: "asset", id: "a1" }] } },
+  },
+  included: [
+    participant("p1", "account.alice", "Alice", 3),
+    participant("p2", "account.bob", "Bob", 5),
+    participant("p3", "ai.7", "Botty", 0),
+    team(4, 2, ["p1", "p3"]),
+    team(9, 1, ["p2"]),
+    { type: "asset", id: "a1", attributes: { URL: "https://telemetry.example/t.json" } },
+  ],
+});
+
+const realFetch = globalThis.fetch;
+let asked;
+let reply;
+let n = 0;
+let matchId;
+beforeEach(() => {
+  n += 1;
+  matchId = `match-${n}`;
+  asked = [];
+  reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    return reply(url);
+  };
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+test("the scoreboard comes from the match record alone", async () => {
+  const board = await getMatchScoreboard({ shard: "steam", matchId, accountId: "account.alice" });
+  assert.deepEqual(asked, [`https://api.pubg.com/shards/steam/matches/${matchId}`]);
+  assert.deepEqual({ ...board, scoreboard: null }, {
+    matchId, rawMapName: "Baltic_Main", mapName: "Erangel", mapMax: 8160, duration: 1800,
+    createdAt: "2026-12-20T18:00:00Z", region: null, focalAccountId: "account.alice", focalTeamId: 4, scoreboard: null,
+  });
+  assert.deepEqual(board.scoreboard.teams.map((t) => [t.rank, t.isFocalTeam]), [[1, false], [2, true]]);
+  assert.deepEqual(board.scoreboard.teams[1].players.map((p) => [p.name, p.isFocal]), [["Alice", true], ["Botty", false]]);
+  assert.equal(board.scoreboard.totalPlayers, 3);
+});
+
+test("two viewers of one match share the record but not the highlight", async () => {
+  const alice = await getMatchScoreboard({ shard: "steam", matchId, accountId: "account.alice" });
+  const bob = await getMatchScoreboard({ shard: "steam", matchId, playerName: "bOB" });
+  assert.equal(asked.length, 1);
+  assert.equal(bob.focalAccountId, "account.bob");
+  assert.equal(alice.scoreboard.teams[1].isFocalTeam, true);
+  assert.equal(bob.scoreboard.teams[1].isFocalTeam, false);
+});
+
+test("requests at the same moment make one call, and a failure is not kept", async () => {
+  await Promise.all([1, 2, 3].map(() => getMatchRecord({ shard: "steam", matchId })));
+  assert.equal(asked.length, 1);
+
+  reply = () => new Response("{}", { status: 500 });
+  await assert.rejects(getMatchRecord({ shard: "steam", matchId: `${matchId}-b` }), (e) => failureCode(e) === "unavailable");
+  reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
+  await getMatchRecord({ shard: "steam", matchId: `${matchId}-b` });
+});
+
+test("consoles share one shard, xbl links included", async () => {
+  for (const shard of ["psn", "xbox", "xbl"]) await getMatchRecord({ shard, matchId });
+  assert.deepEqual(asked, [`https://api.pubg.com/shards/console/matches/${matchId}`]);
+});
+
+test("a bad shard or no match id is refused before any call", async () => {
+  await assert.rejects(getMatchRecord({ shard: "steam/../x", matchId }), /Invalid shard/);
+  await assert.rejects(getMatchRecord({ shard: "steam", matchId: "" }), /matchId is required/);
+  assert.equal(asked.length, 0);
+});
+
+test("a region already known from the match cards is passed on", async () => {
+  matchRegionCache.set(matchId, "eu");
+  assert.equal((await getMatchScoreboard({ shard: "steam", matchId })).region, "eu");
+});
+
+test("the player asked for is found by id, by name only without one", async () => {
+  const record = await getMatchRecord({ shard: "steam", matchId });
+  const bob = { accountId: "account.bob", name: "Bob", teamId: 9 };
+  assert.deepEqual(playerIn(record, { accountId: "account.bob", playerName: "Alice" }), bob);
+  assert.deepEqual(playerIn(record, { playerName: " bob " }), bob);
+  assert.equal(playerIn(record, { accountId: "account.nobody", playerName: "Bob" }), null);
+  assert.equal(playerIn(record, {}), null);
+});
+
+// Last in the file: the pause it starts is shared.
+test("only a real refusal of the match itself starts the pause, and the pause stops no match", async () => {
+  reply = () => new Response("{}", { status: 404 });
+  await assert.rejects(getMatchRecord({ shard: "steam", matchId }), (e) => failureCode(e) === "not_found");
+  assert.equal(isRateLimited(), false);
+
+  reply = () => new Response("{}", { status: 429 });
+  await assert.rejects(getMatchRecord({ shard: "steam", matchId }), (e) => failureCode(e) === "rate_limited");
+  assert.equal(isRateLimited(), true);
+
+  reply = (url) => Response.json(answer(String(url).split("/").at(-1)));
+  assert.equal((await getMatchRecord({ shard: "steam", matchId })).matchId, matchId);
+});
