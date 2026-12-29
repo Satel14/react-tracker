@@ -594,6 +594,44 @@ describe("the health watch reads the season dates", { skip }, () => {
   });
 });
 
+describe("the domain watch asks the registry", { skip }, () => {
+  const registry = "/top/domain/pubgtracker.top";
+  const record = (...days) => ({
+    body: { events: [{ eventAction: "registration", eventDate: `${daysAgo(300)}T22:41:01.0Z` }, ...days.map((left) => ({ eventAction: "expiration", eventDate: `${daysAgo(-left)}T22:41:01.0Z` }))] },
+  });
+  const look = (...answers) => runStep("domain-watch.yml", "Ask the registry when the domain runs out", { answers: { [registry]: answers } });
+
+  test("says nothing while there is time", () => {
+    const run = look(record(50));
+    assert.equal(run.code, 0, run.log);
+    assert.match(run.log, new RegExp(`paid until ${daysAgo(-50)}`));
+    assert.doesNotMatch(run.log, /::/);
+  });
+
+  test("fails in the last weeks, and after the last day", () => {
+    for (const days of [30, 0, -2]) {
+      const run = look(record(days));
+      assert.equal(run.code, 1, run.log);
+      assert.match(run.log, /::error::pubgtracker\.top runs out on/);
+    }
+  });
+
+  test("takes a second answer for the first", () => {
+    const run = look({ code: 0 }, record(30));
+    assert.equal(run.code, 1, run.log);
+    assert.equal(run.asked.length, 2);
+  });
+
+  test("a registry that is silent, broken or tells no date is no alarm", () => {
+    for (const answer of [{ code: 0 }, { code: 404, body: "gone" }, { body: "<html></html>" }, { body: {} }, record()]) {
+      const run = look(answer);
+      assert.equal(run.code, 0, run.log);
+      assert.match(run.log, /::warning::the registry did not say/);
+      assert.equal(run.asked.length, 3);
+    }
+  });
+});
+
 // Read as text: there is no YAML parser among the dependencies.
 const jobsOf = (file) => Object.fromEntries(
   workflow(file).split(/^jobs:\n/m)[1].split(/^(?= {2}[a-z]+:\n)/m).filter((job) => /^ {2}[a-z]+:\n/.test(job)).map((job) => [job.match(/[a-z]+/)[0], job]),
@@ -637,6 +675,11 @@ describe("the parts of the workflows hold together", () => {
   test("the restart check has the whole history to ask", () => {
     assert.match(jobsOf("healthz-watch.yml").check, /uses: actions\/checkout@.*\n(?: {8}.*\n)* {10}fetch-depth: 0\n/);
   });
+});
+
+test("the domain watch has no rights at all", () => {
+  assert.match(workflow("domain-watch.yml"), /^permissions: \{\}\n/m);
+  assert.doesNotMatch(workflow("domain-watch.yml"), /: (?:read|write)\b|secrets\./);
 });
 
 test("the health watch cannot write to the repository", () => {
