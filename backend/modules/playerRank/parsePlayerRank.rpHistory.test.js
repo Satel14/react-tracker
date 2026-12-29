@@ -87,7 +87,7 @@ test("a fresh current-season lookup annotates matches and caches the annotated p
   const accountId = accountFor("a");
   const calls = stubRouter(accountId);
   const history = fakeHistory();
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", steamApiKey: "", rankPointHistory: history });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
 
   const first = await parse("kakao", accountId, {});
   assert.equal(history.calls.length, 1);
@@ -110,7 +110,7 @@ test("no ranked stats means no annotation", async () => {
   const accountId = accountFor("b");
   stubRouter(accountId, { ranked: null });
   const history = fakeHistory();
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", steamApiKey: "", rankPointHistory: history });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
 
   const payload = await parse("kakao", accountId, {});
   assert.equal(history.calls.length, 0);
@@ -121,7 +121,7 @@ test("a past-season lookup neither reads nor writes history", async () => {
   const accountId = accountFor("c");
   stubRouter(accountId);
   const history = fakeHistory();
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", steamApiKey: "", rankPointHistory: history });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
 
   await parse("kakao", accountId, { seasonId: OLD_SEASON });
   assert.equal(history.calls.length, 0);
@@ -131,7 +131,7 @@ test("a throwing history service leaves the payload intact", async () => {
   const accountId = accountFor("d");
   stubRouter(accountId);
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: fakeHistory({ shouldThrow: true }),
+    pubgApiKey: "k", rankPointHistory: fakeHistory({ shouldThrow: true }),
   });
 
   const payload = await parse("kakao", accountId, {});
@@ -146,7 +146,7 @@ test("the default service is wired when none is injected", async () => {
   const saved = process.env.DATABASE_URL;
   delete process.env.DATABASE_URL;
   try {
-    const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", steamApiKey: "" });
+    const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k" });
     const payload = await parse("kakao", accountId, {});
     assert.equal(payload.data.matches.summary.rankPoints, undefined, "unconfigured store passes matches through");
   } finally {
@@ -162,7 +162,7 @@ test("a warm cache hit takes a fresh reading and serves the re-annotated payload
   const calls = stubRouter(accountId);
   const history = fakeHistory();
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   await parse("kakao", accountId, {});
@@ -184,7 +184,7 @@ test("a refreshed reading does not extend the cached payload's TTL", async () =>
   const accountId = accountFor("ac");
   stubRouter(accountId);
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: fakeHistory(), rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: fakeHistory(), rankPointReadingIntervalMs: 0,
   });
 
   await parse("kakao", accountId, {});
@@ -207,7 +207,7 @@ test("a warm hit on a past season takes no reading", async () => {
   const calls = stubRouter(accountId);
   const history = fakeHistory();
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   await parse("kakao", accountId, { seasonId: OLD_SEASON });
@@ -228,7 +228,7 @@ test("a warm hit spends nothing on a player with no ranked stats", async () => {
   const calls = stubRouter(accountId, { ranked: null });
   const history = fakeHistory();
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   await parse("kakao", accountId, {});
@@ -245,7 +245,7 @@ test("a warm hit spends nothing when the history store is disabled", async () =>
   const calls = stubRouter(accountId);
   const history = fakeHistory({ enabled: false });
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   await parse("kakao", accountId, {});
@@ -259,7 +259,7 @@ test("a failed ranked read leaves the cached payload intact", async () => {
   stubRouter(accountId, { rankedFailFrom: 2 });
   const history = fakeHistory();
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   const fresh = await parse("kakao", accountId, {});
@@ -275,7 +275,7 @@ test("the refresh hands the rule the cached match list, fetch time and all", asy
   stubRouter(accountId);
   const history = fakeHistory();
   const { parsePlayerRank: parse } = createParsePlayerRank({
-    pubgApiKey: "k", steamApiKey: "", rankPointHistory: history, rankPointReadingIntervalMs: 0,
+    pubgApiKey: "k", rankPointHistory: history, rankPointReadingIntervalMs: 0,
   });
 
   await parse("steam", accountId, {});
@@ -298,7 +298,7 @@ test("the attribution rule is handed the fetch time and whether the list is the 
   const accountId = accountFor("f");
   stubRouter(accountId);
   const history = fakeHistory();
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", steamApiKey: "", rankPointHistory: history });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "k", rankPointHistory: history });
 
   await parse("steam", accountId, {});
 

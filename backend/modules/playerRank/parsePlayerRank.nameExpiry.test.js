@@ -64,7 +64,7 @@ test("an expired name mapping is re-resolved, so a reused name serves its new ow
   const secondOwner = accountId(12);
   let record = playerRecord(firstOwner, name);
   const { searches } = router(() => record);
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const before = await parse("steam", name, {});
   assert.equal(before.data.platformInfo.platformUserId, firstOwner);
@@ -88,7 +88,7 @@ test("a repeat lookup inside the TTL still makes no name-resolve call", async ()
   const id = accountId(13);
   const record = playerRecord(id, name);
   const { searches } = router(() => record);
-  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { parsePlayerRank: parse } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await parse("steam", name, {});
   assert.equal(searches().length, 1);
@@ -106,7 +106,7 @@ test("the account-id to display-name mapping expires as well", async () => {
   const id = accountId(16);
   const record = playerRecord(id, name);
   const { searches } = router(() => record);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   await resolvePlayerBatch("steam", [name]);
   const fresh = await resolvePlayerBatch("steam", [id]);
@@ -126,7 +126,7 @@ test("batch-seeded canonical spellings expire on the same clock", async () => {
   const secondOwner = accountId(15);
   let record = playerRecord(firstOwner, canonical);
   const { searches } = router(() => record);
-  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key", steamApiKey: "" });
+  const { resolvePlayerBatch } = createParsePlayerRank({ pubgApiKey: "test-key" });
 
   const first = await resolvePlayerBatch("steam", [requested]);
   assert.equal(first.resolved[0].accountId, firstOwner);

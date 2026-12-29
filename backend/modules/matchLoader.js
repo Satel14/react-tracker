@@ -16,7 +16,7 @@ const BUNDLE_CACHE_BYTES = 32 * 1024 * 1024;
 const BUNDLE_CACHE_ENTRIES = 24;
 // Loading holds the text and the parsed copy at once, so matches take turns. The
 // page gives up after 45 s: a longer line would only be work for nobody.
-const MAX_WAITING = 5;
+const MAX_WAITING = 4;
 
 let now = () => Date.now();
 let cachedBytes = 0;
@@ -76,7 +76,8 @@ function store(cacheKey, bundle, rawBytes, at) {
   evict(cacheKey);
   bundleCache.set(cacheKey, { bundle, bytes, storedAt: at });
   cachedBytes += bytes;
-  setTimeout(() => dropExpired(now()), BUNDLE_TTL_MS).unref();
+  // A timer may fire a little before the clock agrees that the time is up.
+  setTimeout(() => dropExpired(now()), BUNDLE_TTL_MS + 1000).unref();
   while (cachedBytes > BUNDLE_CACHE_BYTES || bundleCache.size > BUNDLE_CACHE_ENTRIES) {
     const leastRecent = bundleCache.keys().next().value;
     if (leastRecent === undefined || leastRecent === cacheKey) break;

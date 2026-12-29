@@ -1,125 +1,103 @@
 const fileStore = require("./fileStore");
 const pgStore = require("./pgStore");
 const { MAX_RECENT_SEARCHES, normalizeRecentEntry } = require("./normalize");
-const { isDbFailing } = require("../db/health");
 
-// Every home-page visit reads this list, but it only changes when somebody looks
-// a player up, so a short TTL keeps the endpoint off Postgres without making the
-// list feel stale.
-const RECENT_CACHE_DURATION = 30 * 1000;
-// Both stores swallow storage errors and return [], which is indistinguishable
-// from a genuinely empty table. Expire that answer quickly so a transient Neon
-// failure cannot pin a blank list for the whole TTL.
-const RECENT_EMPTY_CACHE_DURATION = 5 * 1000;
-const RECENT_STALE_DURATION = 10 * 60 * 1000;
+// This process is the only writer, so the list lives here and the store is a
+// copy for the next start. It is read again now and then for what the previous
+// instance still wrote while a deploy had both running.
+const RELOAD_AFTER_MS = 6 * 60 * 60 * 1000;
+const RETRY_AFTER_MS = 60 * 1000;
+const REWRITE_AFTER_MS = 10 * 60 * 1000;
+const VISIBLE_FIELDS = ["nickname", "avatar", "rankIconUrl", "rankLabel", "rating"];
 
-const recentCache = new Map();
-const inFlightRecentRequests = new Map();
-let cacheGeneration = 0;
+let items; // newest first: { entry, storedAt }
+let loading;
+let askedOnce;
+let nextLoadAt;
+const writes = new Set();
 
-function invalidateRecentSearches() {
-  cacheGeneration += 1;
-  recentCache.clear();
-  inFlightRecentRequests.clear();
+function reset() {
+  items = [];
+  loading = null;
+  askedOnce = false;
+  nextLoadAt = 0;
 }
 
-function getStore() {
-  return pgStore.isConfigured() ? pgStore : fileStore;
-}
+reset();
 
-// Postgres answered with nothing AND reported a failure doing so.
-//
-// The file store is not a second copy of the live list -- it is whatever was
-// committed to the repo, so it is stale by definition and frozen until the next
-// deploy. It is still the better answer: the block on the home page is a list of
-// player names, and twenty real ones from last week beat "N/A" while the
-// database is unreachable. Only reached when the failure is real; a genuinely
-// empty table still reads as empty.
-async function readWithFallback(limit) {
-  const store = getStore();
-  const data = await store.getRecentSearches(limit);
-  if (data.length || store !== pgStore || !isDbFailing("recent-searches")) return data;
+const getStore = () => (pgStore.isConfigured() ? pgStore : fileStore);
+const looksTheSame = (a, b) => VISIBLE_FIELDS.every((field) => a[field] === b[field]);
 
-  const fallback = await fileStore.getRecentSearches(limit);
-  if (fallback.length) {
-    console.log(`[RECENT] Postgres unavailable, serving ${fallback.length} committed entries`);
+function merge(entries) {
+  const byId = new Map(entries.map((entry) => [entry.id, { entry, storedAt: entry.searchedAt }]));
+  for (const item of items) {
+    const stored = byId.get(item.entry.id);
+    if (!stored || stored.entry.searchedAt <= item.entry.searchedAt) byId.set(item.entry.id, item);
   }
-  return fallback;
+  items = [...byId.values()]
+    .sort((a, b) => b.entry.searchedAt - a.entry.searchedAt)
+    .slice(0, MAX_RECENT_SEARCHES);
 }
 
-function getFreshEntry(limit) {
-  const entry = recentCache.get(limit);
-  if (!entry) return null;
-
-  const maxAge = entry.data.length ? RECENT_CACHE_DURATION : RECENT_EMPTY_CACHE_DURATION;
-  return Date.now() - entry.timestamp < maxAge ? entry : null;
+// A failed read changes nothing in the list: an old list beats an empty one.
+async function load() {
+  nextLoadAt = Date.now() + RELOAD_AFTER_MS;
+  try {
+    merge(await getStore().getRecentSearches(MAX_RECENT_SEARCHES));
+  } catch (_e) {
+    nextLoadAt = Date.now() + RETRY_AFTER_MS;
+  }
+  askedOnce = true;
 }
 
 async function getRecentSearches(limit = 10) {
-  const fresh = getFreshEntry(limit);
-  if (fresh) return fresh.data;
-
-  const inFlight = inFlightRecentRequests.get(limit);
-  if (inFlight) return inFlight;
-
-  const generation = cacheGeneration;
-  const run = (async () => {
-    try {
-      const data = await readWithFallback(limit);
-      if (generation === cacheGeneration) {
-        recentCache.set(limit, { data, timestamp: Date.now() });
-      }
-      return data;
-    } catch (e) {
-      const stale = recentCache.get(limit);
-      if (stale && Date.now() - stale.timestamp < RECENT_STALE_DURATION) {
-        console.log(`[RECENT] Failed to refresh, serving stale list: ${e.message}`);
-        return stale.data;
-      }
-      throw e;
-    } finally {
-      if (inFlightRecentRequests.get(limit) === run) {
-        inFlightRecentRequests.delete(limit);
-      }
-    }
-  })();
-
-  inFlightRecentRequests.set(limit, run);
-  return run;
+  if (!loading && Date.now() >= nextLoadAt) loading = load().finally(() => { loading = null; });
+  if (loading && (!askedOnce || !items.length)) await loading;
+  return items.slice(0, limit).map((item) => item.entry);
 }
 
-async function addRecentSearch(entry, maxItems = MAX_RECENT_SEARCHES) {
-  const store = getStore();
-  const normalized = normalizeRecentEntry(entry);
-  if (!normalized) return getRecentSearches(maxItems);
+// Listed at once. The promise is only about the stored copy and never rejects,
+// so a lookup does not have to wait for it.
+async function addRecentSearch(search) {
+  const now = Date.now();
+  const entry = normalizeRecentEntry({ ...search, searchedAt: now });
+  if (!entry) return;
 
-  const data = await store.addRecentSearch(normalized, maxItems);
-  invalidateRecentSearches();
-  recentCache.set(maxItems, { data, timestamp: Date.now() });
-  return data;
+  const known = items.find((item) => item.entry.id === entry.id);
+  const isStored = known && looksTheSame(known.entry, entry) && now - known.storedAt < REWRITE_AFTER_MS;
+  const next = { entry, storedAt: isStored ? known.storedAt : now };
+  items = [next, ...items.filter((item) => item !== known)].slice(0, MAX_RECENT_SEARCHES);
+  if (isStored) return;
+
+  const write = getStore()
+    .addRecentSearch(entry, MAX_RECENT_SEARCHES)
+    .catch(() => {
+      const current = items.find((item) => item.entry.id === entry.id);
+      if (current) current.storedAt = 0;
+      // /healthz reports the failure until something succeeds.
+      nextLoadAt = Math.min(nextLoadAt, Date.now() + RETRY_AFTER_MS);
+    })
+    .finally(() => writes.delete(write));
+  writes.add(write);
+  await write;
 }
 
-// Opens the Postgres connection and runs the lazy CREATE TABLE at boot so the
-// first visitor does not pay the TLS handshake, the Neon wake and the DDL round
-// trip on top of their own request.
-async function warmRecentSearches() {
-  try {
-    await getRecentSearches();
-  } catch (e) {
-    console.log(`[RECENT] Warmup failed: ${e.message}`);
-  }
-}
+const flushRecentSearches = () => Promise.all(writes);
+
+// Run at boot, so that the first visitor does not wait for the connection.
+const warmRecentSearches = () => getRecentSearches();
 
 module.exports = {
   addRecentSearch,
   getRecentSearches,
+  flushRecentSearches,
   warmRecentSearches,
   __setRecentSearchesFile: (filePath) => {
-    invalidateRecentSearches();
+    reset();
     return fileStore.__setRecentSearchesFile(filePath);
   },
   __setRecentSearchesPool: (nextPool) => {
-    invalidateRecentSearches();
+    reset();
     return pgStore.__setRecentSearchesPool(nextPool);
   },
 };

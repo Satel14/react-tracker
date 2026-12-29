@@ -7,6 +7,7 @@ const {
   __createRecentSearchesPool,
   __setRecentSearchesPool,
 } = require("./pgStore");
+const { getDbHealth, __resetDbHealth } = require("../db/health");
 
 afterEach(() => {
   __setRecentSearchesPool(null);
@@ -44,7 +45,7 @@ const NORMALIZED_ENTRY = {
   rankIconUrl: null,
   rankLabel: null,
   rating: 2100.4,
-  searchedAt: 0,
+  searchedAt: 1783084548082,
 };
 
 test("isConfigured reflects DATABASE_URL and the pool override", () => {
@@ -85,15 +86,11 @@ test("getRecentSearches creates the table once, selects with limit, maps BIGINT 
   assert.equal(first[0].rating, 2100);
 });
 
-test("addRecentSearch upserts with rounded rating, trims to maxItems, returns the list", async () => {
-  const pool = createFakePool(async (text) => {
-    if (text.includes("SELECT")) return { rows: [SAMPLE_ROW] };
-    return { rows: [] };
-  });
+test("addRecentSearch upserts with rounded rating, trims to maxItems and reads nothing back", async () => {
+  const pool = createFakePool(async () => ({ rows: [] }));
   __setRecentSearchesPool(pool);
 
-  const before = Date.now();
-  const records = await addRecentSearch(NORMALIZED_ENTRY, 20);
+  await addRecentSearch(NORMALIZED_ENTRY, 20);
 
   const upsert = pool.calls.find((c) => c.text.includes("ON CONFLICT (id) DO UPDATE"));
   assert.ok(upsert, "expected an upsert query");
@@ -105,24 +102,25 @@ test("addRecentSearch upserts with rounded rating, trims to maxItems, returns th
   assert.equal(upsert.params[5], null);
   assert.equal(upsert.params[6], null);
   assert.equal(upsert.params[7], 2100, "rating must be rounded to an integer");
-  assert.ok(upsert.params[8] >= before, "searched_at must be stamped at write time");
+  assert.equal(upsert.params[8], NORMALIZED_ENTRY.searchedAt);
 
   const trim = pool.calls.find((c) => c.text.includes("DELETE FROM recent_searches"));
   assert.ok(trim, "expected a trim query");
   assert.deepEqual(trim.params, [20]);
-
-  assert.equal(records.length, 1);
-  assert.equal(records[0].id, "steam:Neo");
+  assert.equal(pool.calls.length, 3, "the table, the row and the trim");
 });
 
-test("DB errors are swallowed: get returns [] and add resolves without throwing", async () => {
+test("a failing database cannot be taken for an empty table", async (t) => {
+  t.after(__resetDbHealth);
   __setRecentSearchesPool(createFakePool(async () => {
     throw new Error("connection refused");
   }));
 
-  assert.deepEqual(await getRecentSearches(10), []);
-  const result = await addRecentSearch(NORMALIZED_ENTRY, 20);
-  assert.deepEqual(result, []);
+  for (const call of [() => getRecentSearches(10), () => addRecentSearch(NORMALIZED_ENTRY, 20)]) {
+    __resetDbHealth();
+    await assert.rejects(call(), /connection refused/);
+    assert.deepEqual([getDbHealth().status, getDbHealth().scope], ["failing", "recent-searches"]);
+  }
 });
 
 test("table init retries after a failure instead of staying broken", async () => {
@@ -137,7 +135,7 @@ test("table init retries after a failure instead of staying broken", async () =>
   });
   __setRecentSearchesPool(pool);
 
-  assert.deepEqual(await getRecentSearches(10), [], "first call fails via swallowed error");
+  await assert.rejects(getRecentSearches(10), /cold start/);
 
   failCreate = false;
   const records = await getRecentSearches(10);

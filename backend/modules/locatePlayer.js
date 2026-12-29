@@ -4,9 +4,8 @@ const { createLocatePlayer } = require("./playerRank/locatePlayer");
 
 // resolvePlayerBatch seeds this cache with every record it fetches, so the match
 // counts the Steam/Kakao choice needs cost no extra request.
-const getProfileRecord = (shard, accountId) =>
-  playerProfileCache.get(`${shard}:${accountId}`)?.data || null;
+const getProfile = (shard, accountId) => playerProfileCache.get(`${shard}:${accountId}`)?.data || null;
 
-const locatePlayer = createLocatePlayer({ resolvePlayerBatch, getProfileRecord, isRateLimited });
+const locatePlayer = createLocatePlayer({ resolvePlayerBatch, getProfile, isRateLimited });
 
 module.exports = { locatePlayer };

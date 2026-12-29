@@ -9,13 +9,17 @@ const { createCorsOptions } = require("./modules/corsConfig");
 
 require("dotenv").config();
 const routes = require("./routes");
-const { warmRecentSearches } = require("./modules/recentSearches");
+const { warmRecentSearches, flushRecentSearches } = require("./modules/recentSearches");
 const { warmRankPointHistory } = require("./modules/rankPointHistory");
 const { getDbHealth } = require("./modules/db/health");
+const { endPool } = require("./modules/db/pool");
 const { getRuntimeStats } = require("./modules/runtimeStats");
 const { getCacheSizes } = require("./modules/playerRank/state");
 const { withClient } = require("./modules/playerRank/clientBudget");
 const { clientKey } = require("./modules/clientKey");
+const { logFailure } = require("./modules/logFailure");
+const { isEmbedded } = require("./modules/crossSite");
+const { closeGracefully } = require("./modules/gracefulShutdown");
 
 const app = express();
 
@@ -62,12 +66,11 @@ app.get("/healthz", (_req, res) =>
   })
 );
 
-// A page on another site can make its visitors' browsers send GET requests here
-// without an Origin header. Browsers mark those themselves; following a link and
-// the share card are the two uses that are meant to work.
+// What another site's page makes a browser fetch often carries no Origin header,
+// so the origin list does not see it. The share card is meant for other sites
+// and has its own rules.
 app.use("/api", (req, res, next) => {
-  const embedded = req.get("sec-fetch-site") === "cross-site" && req.get("sec-fetch-dest") !== "document";
-  if (embedded && !req.path.endsWith("/card.png")) {
+  if (isEmbedded(req) && !req.path.endsWith("/card.png")) {
     return res.status(403).json({ status: 403, message: "Not available from another site" });
   }
   return next();
@@ -94,15 +97,16 @@ const MESSAGE_FOR = {
   413: "Request body too large",
 };
 
-app.use((err, _req, res, next) => {
+app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const raw = Number(err?.status ?? err?.statusCode);
   const status = Number.isInteger(raw) && raw >= 400 && raw < 600 ? raw : 500;
-  console.log(`[HTTP] ${status} ${err?.message || err}`);
+  if (status < 500) console.log(`[HTTP] ${status} ${err?.message || err}`);
+  else logFailure(`${req.method} ${req.path}`, err);
   res.status(status).json({ status, message: MESSAGE_FOR[status] || "Something went wrong" });
 });
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`Listening on port ${config.port}`);
   warmRecentSearches();
   warmRankPointHistory();
@@ -112,3 +116,8 @@ const server = app.listen(config.port, () => {
 // side has just closed.
 server.keepAliveTimeout = 120 * 1000;
 server.headersTimeout = 121 * 1000;
+
+process.once("SIGTERM", () => {
+  console.log("[HTTP] asked to stop, finishing what is running");
+  closeGracefully({ server, cleanUp: () => flushRecentSearches().then(endPool) });
+});
