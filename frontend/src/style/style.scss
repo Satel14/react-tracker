@@ -208,6 +208,8 @@ body {
           display: flex;
           align-items: center;
           gap: 24px;
+          // Wider than a phone, and that would zoom the whole page out.
+          overflow: hidden;
           padding-bottom: 12px;
           margin-bottom: 12px;
           border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
