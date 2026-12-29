@@ -28,6 +28,7 @@ import { profilePath, profilePathByName } from "../helpers/profileLink";
 import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
 import { didNotAnswer, matchesNotLoaded } from "../helpers/profileGaps";
 import { getCurrentLocale } from "../helpers/locale";
+import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
 import { resolveHistoryCandidate } from "../helpers/playerHistory";
@@ -1517,15 +1518,18 @@ const PlayerPage = ({ t }) => {
                 >
                   {t("pages.player.matches.lobby")}
                 </Link>
-                <Link
-                  className="player-match-item__replay"
-                  to={`/match/${platform}/${encodeURIComponent(match.id)}/replay${matchQuery}`}
-                  onMouseEnter={preloadMatchPage}
-                  onFocus={preloadMatchPage}
-                  onTouchStart={preloadMatchPage}
-                >
-                  {t("pages.replay.open")}
-                </Link>
+                {/* A replay is drawn on a map; the arenas have none here. */}
+                {!match.rawMapName || MAP_META[match.rawMapName] ? (
+                  <Link
+                    className="player-match-item__replay"
+                    to={`/match/${platform}/${encodeURIComponent(match.id)}/replay${matchQuery}`}
+                    onMouseEnter={preloadMatchPage}
+                    onFocus={preloadMatchPage}
+                    onTouchStart={preloadMatchPage}
+                  >
+                    {t("pages.replay.open")}
+                  </Link>
+                ) : null}
               </div>
             </article>
             );

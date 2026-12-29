@@ -439,6 +439,22 @@ test("offers a lobby link onto the scoreboard tab beside an unchanged replay lin
   );
 });
 
+// An arena has no map here, and its replay is an empty square. The table of the
+// lobby needs no map.
+test("offers a replay only on a map it can be drawn on", async () => {
+  const card = await renderMatchesCard([
+    matchItem({ id: "known", rawMapName: "Baltic_Main" }),
+    matchItem({ id: "arena", rawMapName: "Italy_TDM_Main", mapName: "Italy_TDM" }),
+    matchItem({ id: "unnamed", rawMapName: null }),
+  ]);
+  const links = [...rowsOf(card)].map((row) => within(row).getAllByRole("link").map((link) => link.textContent));
+  expect(links).toEqual([
+    [en.pages.player.matches.lobby, en.pages.replay.open],
+    [en.pages.player.matches.lobby],
+    [en.pages.player.matches.lobby, en.pages.replay.open],
+  ]);
+});
+
 test("explains noBaseline, pending and unattributed rows on hover", async () => {
   const card = await renderMatchesCard([
     matchItem({ id: "nb", rpDelta: { kind: "noBaseline" } }),
