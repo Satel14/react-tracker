@@ -22,4 +22,17 @@ describe("the replay player's stylesheet", () => {
     expect(rule(stage)).toMatch(/touch-action: pan-y;/);
     expect(rule(`${stage}[data-zoomed]`)).toMatch(/touch-action: none;/);
   });
+
+  it("keeps the controls in view on wide and on sideways screens", () => {
+    const block = css.match(/@media \(min-width: 761px\), \(orientation: landscape\) \{\s*\.match-replay__controls \{([^}]*)\}/);
+    expect(block?.[1]).toMatch(/position: sticky;\s*bottom: 0;/);
+  });
+
+  it("outranks antd's own hover colours, and shows a pressed Follow as pressed", () => {
+    const button = ".match-replay__controls .ant-btn";
+    const hover = ":not(:disabled):not(.ant-btn-disabled):hover";
+    expect(rule(`${button}${hover}`)).toMatch(/background: color-mix/);
+    expect(rule(`${button}[aria-pressed=true]`)).toMatch(/background: var\(--accent\);/);
+    expect(rule(`${button}[aria-pressed=true]${hover}`)).toMatch(/background: var\(--accent\);/);
+  });
 });

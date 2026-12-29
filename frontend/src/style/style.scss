@@ -6491,7 +6491,8 @@ body {
       border-color: color-mix(in srgb, var(--accent) 45%, transparent);
       color: color-mix(in srgb, var(--accent) 35%, var(--text-strong));
 
-      &:hover {
+      // As long as antd's own hover selector, or its white one wins.
+      &:not(:disabled):not(.ant-btn-disabled):hover {
         background: color-mix(in srgb, var(--accent) 20%, transparent);
         border-color: var(--accent);
         color: var(--text-strong);
@@ -6618,6 +6619,30 @@ body {
     .match-replay__shortcuts { display: none; }
     .replay-stage { height: 100%; }
     .replay-stage::before { display: none; }
+  }
+}
+
+// The map is taller than most screens leave room for, so the controls stay in view.
+// A phone held upright shows both, and there the bar is four rows tall.
+@media (min-width: 761px), (orientation: landscape) {
+  .match-replay__controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin-top: 2px;
+    padding: 10px 0;
+    background: var(--bg);
+  }
+}
+
+// A phone held sideways: one row, so that the rest is left for the map.
+@media (max-height: 480px) and (orientation: landscape) {
+  .match-replay__controls {
+    gap: 8px;
+    padding: 6px 0;
+
+    .match-replay__speed-label { display: none; }
+    .match-replay__scrubber { min-width: 80px; }
   }
 }
 
