@@ -54,7 +54,7 @@ The backend loads `backend/.env` through `dotenv`; do not commit API keys, mail 
 - `DATABASE_URL`: Postgres for recent searches, ranked RP history and the tier census. Without it recent searches go to `backend/json/last-searcheds.json`, which is not in git, and the other two are off.
 - `RESEND_API_KEY`: sends the bug-report form. Without it only that form answers 503. `EMAIL_USER` is the address the reports go to.
 - `CORS_ORIGIN`: comma-separated origins that may call the API. Set it in production; unset means any origin.
-- `CENSUS_TOKEN`: opens the two routes that start and watch a census run. `PUBG_CENSUS_SEASON` makes the census collect for one given season.
+- `CENSUS_TOKEN`: opens the census routes that are not public. `PUBG_CENSUS_SEASON` makes the census collect for one given season.
 - `PUBG_SEASON_END_AT` or `PUBG_SEASON_END_DATE`: overrides the season countdown. The usual dates are in `backend/json/season-dates.json`.
 
 The production port comes from `PORT` or `SERVER_PORT`, which must be real environment variables: the port is read before `.env` is loaded. Development always uses `3003`.
