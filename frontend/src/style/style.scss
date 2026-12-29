@@ -6771,6 +6771,15 @@ body {
   }
 }
 
+// On a phone the button goes under the text instead of squeezing it.
+.match-failure {
+  flex-wrap: wrap;
+  gap: 8px 0;
+
+  .ant-alert-content { flex: 1 1 220px; }
+  .ant-alert-action { margin-inline-start: 22px; }
+}
+
 .match-scoreboard {
   display: flex;
   flex-direction: column;

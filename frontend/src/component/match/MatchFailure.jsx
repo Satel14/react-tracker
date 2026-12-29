@@ -9,6 +9,7 @@ const MatchFailure = ({ failure, fallback, onRetry, t }) => {
   const kind = matchFailureKind(failure);
   return (
     <Alert
+      className="match-failure"
       type="error"
       showIcon
       message={kind ? t(`pages.match.failure.${kind}`) : fallback}
