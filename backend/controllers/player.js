@@ -267,7 +267,8 @@ const matchPage = (what, load) => async (req, res) => {
     const who = { shard: shard || "steam", matchId, accountId: accountId || null, playerName: playerName || null };
     const data = await load(who, askerOf(req, res));
     // A finished match does not change, and the answer depends on the address alone.
-    res.set("Cache-Control", "public, max-age=86400");
+    // A scoreboard whose region could not be read just now is worth asking for again.
+    res.set("Cache-Control", data.region === null ? "no-store" : "public, max-age=86400");
     if (!Buffer.isBuffer(data)) return res.status(200).json({ status: 200, data });
     return res.status(200).type("json").send(Buffer.concat([Buffer.from('{"status":200,"data":'), data, Buffer.from("}")]));
   } catch (e) {

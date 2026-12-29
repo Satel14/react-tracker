@@ -45,6 +45,7 @@ let api;
 let base;
 let calls;
 let hold;
+let headRefused;
 
 const listen = (handler) => new Promise((resolve) => {
   const server = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(server));
@@ -66,6 +67,7 @@ before(async () => {
     }
     if (req.headers.range) {
       calls.push(`head ${id}`);
+      if (headRefused) { res.writeHead(503); return res.end(); }
       res.writeHead(206);
       return res.end(JSON.stringify(played()).slice(0, 1000));
     }
@@ -94,6 +96,7 @@ beforeEach(() => {
   __clearAnswers();
   calls = [];
   hold = null;
+  headRefused = false;
 });
 
 const get = async (url, options) => {
@@ -138,6 +141,18 @@ test("the scoreboard does not wait for the telemetry", async () => {
   assert.equal(cache, "public, max-age=86400");
   assert.deepEqual([body.data.focalTeamId, body.data.scoreboard.totalPlayers, body.data.region], [2, 3, "eu"]);
   assert.deepEqual(calls, [`record ${id}`, `head ${id}`]);
+});
+
+test("a scoreboard is kept by the browser once it names the server region", async () => {
+  const id = fresh();
+  const ask = async () => {
+    const { cache, body } = await get(`/api/match/${id}/scoreboard`);
+    return [body.data.region, cache];
+  };
+  headRefused = true;
+  assert.deepEqual(await ask(), [null, "no-store"]);
+  headRefused = false;
+  assert.deepEqual(await ask(), ["eu", "public, max-age=86400"]);
 });
 
 test("a failure is named, never kept by the browser, and logged only when it is news", async (t) => {
