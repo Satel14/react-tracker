@@ -1041,6 +1041,22 @@ test("without the player's own record the party is unknown, not empty", async ()
   assert.equal(extras.status, "partial");
 });
 
+// Such extras are for that visitor alone, and any of the four can be the one refused.
+test("a limit of the visitor's own is reported whichever request met it", async () => {
+  const { data } = profileWithMatches(50);
+  const withClan = { data: { ...data, attributes: { ...data.attributes, clanId: "clan.11" } } };
+  for (const request of ["/clans/", "/survival_mastery", "/weapon_mastery", "filter[playerIds]"]) {
+    const routes = partyRoutes({ m0: [mateId(1)] }, [batchRecord(mateId(1), "Mate", 5, 10)]);
+    routes.splice(3, 0, [`/players/${ENRICH_ACCOUNT}`, { ok: true, json: async () => withClan }]);
+    routes.unshift(["/clans/", { ok: true, json: async () => ({ data: { attributes: { clanTag: "NAVI" } } }) }]);
+    assert.equal((await extrasOf(routes)).ownShare, false, "sanity: nothing refused");
+    routes.unshift([request, Object.assign(refused(429), { ownShare: true })]);
+    const extras = await extrasOf(routes);
+    assert.equal(extras.ownShare, true, request);
+    assert.equal(extras.status, "partial");
+  }
+});
+
 // The region is a letter or two on a match card. Nobody should wait for it.
 test("reading a match's region is given up after three seconds", async (t) => {
   const limits = [];
