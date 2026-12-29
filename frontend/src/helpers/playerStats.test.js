@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statNumber, statDisplay } from "./playerStats";
+import { localNumber, statNumber, statDisplay } from "./playerStats";
 
 describe("statNumber", () => {
   it("returns the finite numeric value, including 0", () => {
@@ -16,6 +16,19 @@ describe("statNumber", () => {
   it("returns null for a deliberately unknown stat instead of a fake zero", () => {
     expect(statNumber({ heals: { displayValue: "—", value: null } }, "heals")).toBeNull();
     expect(statNumber({ heals: { displayValue: "—", value: "" } }, "heals")).toBeNull();
+  });
+});
+
+describe("localNumber", () => {
+  it("writes the server's number the way the reader's language does", () => {
+    const ua = (text) => localNumber(text, "uk-UA").replaceAll("\u00a0", " ");
+    expect(["2,723", "7.5%", "2.60", "1,727 km", "1,234,567.8 m", "0", "-12.5"].map(ua)).toEqual(
+      ["2 723", "7,5%", "2,60", "1 727 km", "1 234 567,8 m", "0", "-12,5"],
+    );
+    expect(["2,723", "7.5%", "2.60"].map((text) => localNumber(text, "en-US"))).toEqual(["2,723", "7.5%", "2.60"]);
+  });
+  it("leaves what is not a plain number alone", () => {
+    for (const text of ["—", "-", "N/A", "", "28m 10s", "1:23", "3.6.1"]) expect(localNumber(text, "uk-UA")).toBe(text);
   });
 });
 

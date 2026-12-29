@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Checkbox } from "antd";
-import { getLanguage } from "react-switch-lang";
 import MapStage from "./MapStage";
 import { drawHeat } from "./heatLayer";
 import { getAggregateHeatmap } from "../../api/player";
 import { matchFailureKind } from "../../helpers/matchError";
-import { pluralUa } from "../../helpers/pluralUa";
+import { countWord } from "../../helpers/countWord";
 import { scaleOf, worldToScreen } from "../../helpers/replayCamera";
 import EmptyState from "../EmptyState";
 import RetryAlert from "../RetryAlert";
@@ -91,11 +90,7 @@ const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerNa
     ctx.drawImage(heat.canvas, corner.x, corner.y, side, side);
   }, [heat]);
 
-  const sample = (count) => {
-    const forms = t("pages.maps.matchWords").split("|");
-    const word = getLanguage() === "ua" ? pluralUa(count, forms) : forms[count === 1 ? 0 : 1];
-    return t("pages.maps.sampleCount", { count, matches: word });
-  };
+  const sample = (count) => t("pages.maps.sampleCount", { count, matches: countWord(count, t("pages.maps.matchWords")) });
 
   const count = fullest?.matchesCount || 0;
   const hasMap = reading > 0 || count > 0;

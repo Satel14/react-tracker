@@ -6,7 +6,7 @@ import { LANGUAGES } from "../Language/chooseLanguage";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import { classifyPlayerError } from "../helpers/playerError";
-import { resolvePreferredPlayerName } from "../helpers/playerIdentity";
+import { isAccountIdentifier, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { statDisplay, statNumber } from "../helpers/playerStats";
 
 const REFRESH_DEFAULT_SEC = 60;
@@ -33,12 +33,16 @@ const isMissing = (answer) => {
   return answer?.status === 422 || classifyPlayerError(answer?.message).code === "not_found";
 };
 
-// A part PUBG did not answer for stays as the card already had it.
+// A part PUBG did not answer for stays as the card already had it. Without the
+// player's own record the answer has an account id in place of the name.
 const fillGaps = (shown, answer) => {
-  if (!shown || !answer.unanswered?.length) return answer;
+  if (!shown) return answer;
+  const platformInfo = isAccountIdentifier(answer.platformInfo.platformUserHandle) ? shown.platformInfo : answer.platformInfo;
+  if (!answer.unanswered?.length) return { ...answer, platformInfo };
   const lacks = (part) => answer.unanswered.includes(part);
   return {
     ...answer,
+    platformInfo,
     season: lacks("ranked") ? shown.season : answer.season,
     matches: lacks("matches") ? shown.matches : answer.matches,
     unanswered: answer.unanswered.filter((part) => shown.unanswered?.includes(part)),
@@ -139,7 +143,7 @@ const Overlay = () => {
                 />
               ) : <div className="overlay-card__rank" />}
               <div className="overlay-card__identity">
-                <strong>{nickname}</strong>
+                <strong>{isAccountIdentifier(nickname) ? DICTIONARIES[language].pages.favorites.nameless : nickname}</strong>
                 {isRankKnown ? <span>{rankLabel}{Number.isFinite(rp) ? ` - ${writeNumber(rp)} RP` : ""}</span> : null}
               </div>
               <div className="overlay-card__brand">PUBG TRACKER</div>

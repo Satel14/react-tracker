@@ -78,7 +78,7 @@ class BugReportPage extends React.Component {
       if (report.form === sent) update({ form: EMPTY_FORM })
     } catch (e) {
       if (e?.status === 422 && sent.email.trim()) showProblems({ email: 'email' })
-      else update({ failure: e?.status === 429 ? 'tooMany' : 'failed' })
+      else update({ failure: e?.payload?.code === 'daily_limit' ? 'dailyLimit' : e?.status === 429 ? 'tooMany' : 'failed' })
       // On another page nobody sees what the form says.
       if (window.location.pathname !== pathname) message.error(t('pages.bugReport.notSent'), 8)
     } finally {
