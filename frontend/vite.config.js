@@ -12,6 +12,7 @@ import { prerenderBody } from './src/helpers/prerenderBody.jsx';
 import { CENSUS_DATA_FILES } from './src/helpers/censusDataFiles.js';
 import { renderSitemap, SITEMAP_FILE } from './src/helpers/sitemap.js';
 import { renderLlmsTxt, LLMS_TXT_FILE } from './src/helpers/llmsTxt.js';
+import { codePreloadScript, ownChunks } from './src/helpers/codePreload.js';
 
 // Writes the sitemap from the route table instead of keeping a hand-written
 // copy in public/. The point is <lastmod>: a static file cannot carry a date,
@@ -267,10 +268,30 @@ const injectRankPreloadPlugin = () => {
   };
 };
 
+// After the bundle, because the file names it writes are known only then.
+const injectCodePreload = () => ({
+  name: 'inject-code-preload',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(_html, { bundle, chunk }) {
+      return [{
+        tag: 'script',
+        injectTo: 'head',
+        children: codePreloadScript({
+          player: ownChunks(bundle, chunk, '/src/pages/PlayerPage.jsx'),
+          ukrainian: ownChunks(bundle, chunk, '/src/Language/ua.json'),
+        }),
+      }];
+    },
+  },
+});
+
 export default defineConfig({
   plugins: [
     react(),
     injectRankPreloadPlugin(),
+    injectCodePreload(),
     prerenderHead(),
     publishCensusData(),
     emitSitemap(),
