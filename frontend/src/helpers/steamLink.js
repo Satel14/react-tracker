@@ -10,5 +10,6 @@ export const steamLinkTarget = (answer) => {
   const name = String(answer?.data ?? "").trim();
   if (name && !STEAM_ID.test(name)) return { name };
   if (name || answer?.steamId) return { problem: "steamId" };
-  return { problem: answer?.message || answer?.code ? "failed" : "notFound" };
+  const failed = answer?.code ? answer.code !== "not_found" : Boolean(answer?.message);
+  return { problem: failed ? "failed" : "notFound" };
 };

@@ -26,6 +26,7 @@ describe("steamLinkTarget", () => {
     ["nothing at that address", { status: 200, data: null, steamId: null }, { problem: "notFound" }],
     ["an empty answer", { status: 200 }, { problem: "notFound" }],
     ["a failure with a code", { status: 200, message: "Steam is down", code: "unavailable" }, { problem: "failed" }],
+    ["Steam's own not found", { status: 200, message: "Steam profile request failed: 404", code: "not_found" }, { problem: "notFound" }],
     ["a failure from before the codes", { status: 200, message: "Steam is down" }, { problem: "failed" }],
   ])("reads %s", (_case, answer, expected) => expect(steamLinkTarget(answer)).toEqual(expected));
 });
