@@ -182,6 +182,24 @@ test("an incomplete answer is not remembered as what the visitor saw", async () 
   expect(screen.queryByText(/Since you last looked/)).not.toBeInTheDocument();
 });
 
+test("a player whose rank is unknown waits for it before going into the visitor's list", async () => {
+  const listed = () => Object.values(JSON.parse(window.localStorage.getItem("history") || "{}")).map(({ gameId, rankLabel }) => [gameId, rankLabel]);
+  const unknown = () => found(profileOf("PlayerA", { unanswered: ["ranked"], season: normalOnly }));
+  const api = stubApi({ rank: unknown });
+  await openProfile();
+  await settle();
+  expect(listed()).toEqual([]);
+
+  api.answers.rank = () => found(profileOf("PlayerA"));
+  fireEvent.click(screen.getByRole("button", { name: /Update/ }));
+  await waitFor(() => expect(listed()).toEqual([["PlayerA", "Gold 3"]]));
+
+  api.answers.rank = unknown;
+  fireEvent.click(await screen.findByRole("button", { name: /Update/ }));
+  expect((await screen.findAllByText(texts.rank)).length).toBeGreaterThan(0);
+  expect(listed()).toEqual([["PlayerA", "Gold 3"]]);
+});
+
 test("the reasons are given in Ukrainian too", async () => {
   setLanguage("ua");
   await open({ unanswered: ["ranked", "matches"], season: normalOnly });
