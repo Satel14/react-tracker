@@ -135,4 +135,4 @@ function __setWorker(factory) {
   dismiss();
 }
 
-module.exports = { runMatchJob, wakeWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker };
+module.exports = { runMatchJob, wakeWorker, startWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, __setWorker };

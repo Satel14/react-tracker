@@ -91,6 +91,7 @@ test("the names are the ones players know, without asset leftovers", () => {
     BP_JerryCanFireDebuff_C: "Jerrycan Fire",
     SandStormBuff_BP_C: "Sandstorm",
     BP_TslGasPump_C: "Gas Pump",
+    BP_Spiketrap_C: "Spike Trap",
     WeapPanProjectile_C: "Pan",
     WeapCowbar_C: "Crowbar",
     WeapDuncansHK416_C: "M416",

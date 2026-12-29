@@ -10,7 +10,7 @@ const { failureCode } = require("./failure");
 const events = Array.from({ length: 4000 }, (_, n) => ({ _T: n % 4 ? "LogNoise" : "LogKill", n, filler: "x".repeat(200) }));
 const packed = zlib.gzipSync(JSON.stringify(events));
 const asked = [];
-const connections = [];
+const headers = [];
 const answers = {
   "/ok": (res) => {
     res.writeHead(200, { "content-encoding": "gzip" });
@@ -33,19 +33,24 @@ const answers = {
   "/gone": (res) => { res.writeHead(404); res.end("{}"); },
   "/busy": (res) => { res.writeHead(429); res.end("{}"); },
   "/page": (res) => { res.writeHead(200); res.end("<html>"); },
+  "/silent": () => {},
+  "/stuck": (res) => { res.writeHead(200); res.write('[{"_T":"LogKill"},'); },
 };
 let server;
 let base;
 before(async () => {
   server = http.createServer((req, res) => {
     asked.push(req.url);
-    connections.push(req.headers.connection);
+    headers.push(req.headers);
     answers[req.url](res, req);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => server.close());
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
 
 const kills = { lobby: new Set(["LogKill"]) };
 const codeOf = (promise) => promise.then(() => "ok", failureCode);
@@ -72,11 +77,19 @@ test("what the direct download cannot open, fetch does", async () => {
 
 // Minutes pass between two matches, and a slow reader takes seconds for one: a
 // connection kept open for the next file is often closed by the other side.
-test("every file is asked for on a connection of its own", async () => {
-  connections.length = 0;
+test("every file is asked for packed and on a connection of its own", async () => {
+  headers.length = 0;
   await fetchTelemetryEvents(`${base}/ok`, kills);
   await fetchTelemetryEvents(`${base}/fetch-only`, kills);
-  assert.deepEqual(connections, ["close", "close", "close"]);
+  assert.deepEqual(headers.map((h) => [h.connection, /gzip/.test(h["accept-encoding"])]), Array(3).fill(["close", true]));
+});
+
+test("a host that falls silent is given up on after half a minute", { timeout: 10_000 }, async (t) => {
+  const { timeout } = AbortSignal;
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => { limits.push(ms); return timeout.call(AbortSignal, 50); });
+  for (const url of ["/silent", "/stuck"]) assert.equal(await codeOf(fetchTelemetryEvents(base + url, kills)), "unavailable", url);
+  assert.deepEqual(limits, [30_000, 30_000]);
 });
 
 test("a host that refuses, cuts off or is not there is unavailable", async () => {

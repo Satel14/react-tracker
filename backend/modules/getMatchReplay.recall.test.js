@@ -123,6 +123,7 @@ test("somebody who comes back without a connection is seen landing", () => {
     assert.deepEqual(player.out, [[400, 710]], vehicleId);
     assert.equal(player.deathTime, 1300);
   }
+  assert.deepEqual(play(firstLife, landing(760, me(5100, 5100))).player.out, [[400, 760]], "the parachute alone will do");
 });
 
 test("a last step that the two clocks put after the death is not a return", () => {

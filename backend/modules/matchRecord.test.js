@@ -152,6 +152,12 @@ test("a region known from the match cards is not read again, an unreadable one i
   assert.deepEqual([board.region, board.scoreboard.totalTeams], [null, 2]);
   head = () => new Response(firstLines, { status: 206 });
   assert.equal((await getMatchScoreboard(other)).region, "na", "and is tried again");
+
+  reply = (url) => {
+    const { data, included } = answer(String(url).split("/").at(-1));
+    return Response.json({ data, included: included.filter((item) => item.type !== "asset") });
+  };
+  assert.equal((await getMatchScoreboard({ shard: "steam", matchId: `${matchId}-c` })).region, null, "no telemetry, no region");
 });
 
 test("the player asked for is found by id, by name only without one", async () => {

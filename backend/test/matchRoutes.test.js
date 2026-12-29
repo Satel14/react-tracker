@@ -1,5 +1,6 @@
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
 const http = require("node:http");
 const zlib = require("node:zlib");
 const path = require("node:path");
@@ -47,6 +48,7 @@ let base;
 let calls;
 let hold;
 let headRefused;
+let departures; // visitors the server saw leaving before their answer
 
 const listen = (handler) => new Promise((resolve) => {
   const server = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(server));
@@ -81,6 +83,10 @@ before(async () => {
   });
   globalThis.fetch = (url, options) => realFetch(String(url).replace("https://api.pubg.com", addressOf(upstream)), options);
   const app = express();
+  app.use((_req, res, next) => {
+    res.on("close", () => { if (!res.writableEnded) departures += 1; });
+    next();
+  });
   app.use(express.json());
   registerPlayerRoutes(app);
   api = await new Promise((resolve) => { const server = app.listen(0, "127.0.0.1", () => resolve(server)); });
@@ -99,6 +105,7 @@ beforeEach(() => {
   calls = [];
   hold = null;
   headRefused = false;
+  departures = 0;
 });
 
 const get = async (url, options) => {
@@ -106,8 +113,14 @@ const get = async (url, options) => {
   return { status: res.status, cache: res.headers.get("cache-control"), type: res.headers.get("content-type"), body: await res.json() };
 };
 const downloads = () => calls.filter((call) => call.startsWith("telemetry"));
+const until = async (met) => { while (!met()) await new Promise((resolve) => setTimeout(resolve, 5)); };
 let n = 0;
 const fresh = () => uuid((n += 1));
+const mapsOf = (accountId, matchIds, headers = {}) => ["/api/player/heatmap/aggregate", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", ...headers },
+  body: JSON.stringify({ accountId, map: "Baltic_Main", matchIds }),
+}];
 
 test("a replay travels from the worker to the page, highlighted for its viewer", async () => {
   const id = fresh();
@@ -203,33 +216,40 @@ test("a match too large for the worker ends the worker, not the API", async (t) 
   assert.equal(waiting.body.data?.format, 8, "whoever stood behind it gets an answer");
 });
 
-test("a visitor who leaves the line costs no download", async () => {
-  let release;
-  hold = new Promise((resolve) => { release = resolve; });
-  const [running, left] = [fresh(), fresh()];
-  const first = get(`/api/match/${running}/replay`);
-  while (!downloads().length) await new Promise((resolve) => setTimeout(resolve, 5));
+for (const [page, request] of Object.entries({
+  replay: (id) => [`/api/match/${id}/replay`],
+  analysis: (id) => [`/api/match/${id}/analysis`],
+  maps: (id) => mapsOf("account.alice", [id]),
+})) {
+  test(`a visitor who leaves the line costs no download (${page})`, { timeout: 20_000 }, async () => {
+    let release;
+    hold = new Promise((resolve) => { release = resolve; });
+    const [running, left, next] = [fresh(), fresh(), fresh()];
+    const first = get(`/api/match/${running}/replay`);
+    await until(() => downloads().length);
 
-  const gone = new AbortController();
-  const second = get(`/api/match/${left}/replay`, { signal: gone.signal }).catch((e) => e.name);
-  while (!calls.includes(`record ${left}`)) await new Promise((resolve) => setTimeout(resolve, 5));
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  gone.abort();
-  assert.equal(await second, "AbortError");
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  release();
-  assert.equal((await first).body.data.format, 8);
-  const next = fresh();
-  await get(`/api/match/${next}/replay`);
-  assert.deepEqual(downloads(), [`telemetry ${running}`, `telemetry ${next}`]);
-});
+    const leaving = new AbortController();
+    const [url, options] = request(left);
+    const second = get(url, { ...options, signal: leaving.signal }).catch((e) => e.name);
+    await until(() => calls.includes(`record ${left}`));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    leaving.abort();
+    assert.equal(await second, "AbortError");
+    await until(() => departures);
+
+    release();
+    assert.equal((await first).body.data.format, 8);
+    await get(`/api/match/${next}/replay`);
+    assert.deepEqual(downloads(), [`telemetry ${running}`, `telemetry ${next}`]);
+  });
+}
 
 test("a full line says so without being remembered, and leaves room for other visitors", { timeout: 20_000 }, async () => {
   let release;
   hold = new Promise((resolve) => { release = resolve; });
   const open = (visitor, page = "replay") => get(`/api/match/${fresh()}/${page}`, { headers: { "cf-connecting-ip": visitor } });
   const waiting = [open("203.0.113.1")];
-  while (!downloads().length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => downloads().length);
 
   // Of three at once two find a place, so the first answer is the refusal.
   const openThree = (visitor) => {
@@ -240,11 +260,7 @@ test("a full line says so without being remembered, and leaves room for other vi
   const { status, cache, body } = await openThree("203.0.113.1");
   assert.deepEqual([status, cache, body.status, body.code], [503, "no-store", 503, "busy"]);
   assert.equal((await open("203.0.113.1", "analysis")).status, 503);
-  const maps = await get("/api/player/heatmap/aggregate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "cf-connecting-ip": "203.0.113.1" },
-    body: JSON.stringify({ accountId: "account.alice", map: "Baltic_Main", matchIds: [fresh()] }),
-  });
+  const maps = await get(...mapsOf("account.alice", [fresh()], { "cf-connecting-ip": "203.0.113.1" }));
   assert.deepEqual([maps.status, maps.body.data.failed], [200, 1], "the maps say what is missing instead of \"no matches\"");
 
   assert.equal((await openThree("203.0.113.2")).status, 503);
@@ -257,38 +273,45 @@ test("a full line says so without being remembered, and leaves room for other vi
 });
 
 test("the maps and the match pages share what one visitor may look up in a minute", async () => {
-  const ask = async (visitor, url, body) => (await get(url, {
-    headers: { "Content-Type": "application/json", "cf-connecting-ip": visitor },
-    ...(body && { method: "POST", body: JSON.stringify(body) }),
-  })).body;
-  const maps = (visitor, matchIds) =>
-    ask(visitor, "/api/player/heatmap/aggregate", { accountId: "account.stranger", map: "Baltic_Main", matchIds });
-  const lists = Array.from({ length: CALLS_PER_CLIENT / 12 + 1 }, () => Array.from({ length: 12 }, fresh));
-  const failed = [];
-  for (const matchIds of lists) failed.push((await maps("203.0.113.8", matchIds)).data.failed);
-  assert.deepEqual(failed, [...lists.slice(1).map(() => 0), 12]);
-  for (const page of ["replay", "analysis", "scoreboard"]) {
-    assert.equal((await ask("203.0.113.8", `/api/match/${fresh()}/${page}`)).code, "rate_limited", page);
-  }
+  const from = (visitor) => ({ "cf-connecting-ip": visitor });
+  const failed = async (visitor, matchIds) => (await get(...mapsOf("account.stranger", matchIds, from(visitor)))).body.data.failed;
+  const open = async (id, page) => (await get(`/api/match/${id}/${page}`, { headers: from("203.0.113.8") })).body;
+  const lists = Array.from({ length: CALLS_PER_CLIENT / 10 }, () => Array.from({ length: 10 }, fresh));
+  for (const matchIds of lists) assert.equal(await failed("203.0.113.8", matchIds), 0);
+
+  const more = [fresh(), fresh()];
+  assert.equal(await failed("203.0.113.8", more), 2);
+  for (const page of ["replay", "analysis", "scoreboard"]) assert.equal((await open(fresh(), page)).code, "rate_limited", page);
   assert.equal(calls.length, CALLS_PER_CLIENT);
 
-  assert.ok((await ask("203.0.113.8", `/api/match/${lists[0][0]}/scoreboard`)).data, "a match that is known is not looked up");
-  assert.equal((await maps("203.0.113.9", lists.at(-1))).data.failed, 0, "somebody else has a share of their own");
+  assert.ok((await open(lists[0][0], "scoreboard")).data, "a match that is known is not looked up");
+  assert.equal(await failed("203.0.113.9", more), 0, "somebody else has a share of their own");
 });
 
-test("the maps read landings and kills, and say what could not be read", async (t) => {
+test("the maps show where a player landed, killed and died, and say what could not be read", async (t) => {
   t.mock.method(console, "log", () => {});
-  t.mock.method(require("node:fs/promises"), "writeFile", async () => {});
-  const ask = async (matchIds, accountId = "account.alice") => (await get("/api/player/heatmap/aggregate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ shard: "steam", accountId, map: "Baltic_Main", matchIds }),
-  })).body;
-  const { data } = await ask([fresh(), GONE, REFUSED]);
-  assert.equal(data.failed, 2);
-  assert.equal(data.mapMax, 8160);
+  let file = "";
+  t.mock.method(fs, "readFile", async () => file);
+  t.mock.method(fs, "writeFile", async (_path, text) => { file = text; });
+  const ask = async (accountId, matchIds) => (await get(...mapsOf(accountId, matchIds))).body.data;
+
+  const id = fresh();
+  assert.deepEqual(await ask("account.alice", [id, GONE, REFUSED]), {
+    map: "Baltic_Main", mapMax: 8160, matchesCount: 1, failed: 2,
+    layers: { drop: [{ x: 1000, y: 1000 }], kill: [{ x: 2000, y: 2000 }], death: [] },
+  });
+  assert.deepEqual((await ask("account.bob", [id])).layers, { drop: [], kill: [], death: [{ x: 2000, y: 2000 }] });
 
   calls = [];
-  assert.equal((await ask([fresh()], "account.stranger")).data.failed, 0, "that player was not in the match");
+  assert.equal((await ask("account.stranger", [fresh()])).failed, 0, "that player was not in the match");
   assert.deepEqual(downloads(), []);
+});
+
+test("reading the maps does not push out the match that is open", async (t) => {
+  t.mock.method(fs, "writeFile", async () => {});
+  const [open, other] = [fresh(), fresh()];
+  await get(`/api/match/${open}/replay?accountId=account.alice`);
+  await get(...mapsOf("account.alice", [other]));
+  await get(`/api/match/${open}/analysis?accountId=account.alice`);
+  assert.deepEqual(downloads(), [`telemetry ${open}`, `telemetry ${other}`]);
 });

@@ -4,8 +4,10 @@ const express = require("express");
 
 const heatmap = require("../modules/getMatchHeatmap");
 let warmCalls = 0;
+let broken = null;
 heatmap.warmHeatmapMatches = async () => {
   warmCalls += 1;
+  if (broken) throw broken;
   return { failed: 1 };
 };
 delete require.cache[require.resolve("../controllers/player")];
@@ -31,7 +33,7 @@ const postAggregate = async (port, body, ip) => {
     headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
     body: JSON.stringify(body),
   });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, cache: response.headers.get("cache-control"), body: await response.json() };
 };
 
 const MATCH = "1fdfedd8-25ad-47c6-8c06-4d6e1c401d89";
@@ -97,6 +99,20 @@ test("an explicitly null shard falls back to the default rather than throwing", 
     assert.ok(res.body.data, `no aggregate came back: ${JSON.stringify(res.body)}`);
     assert.equal(warmCalls, 1);
   } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("a failure of the maps is named, never remembered, and leaves a line in the log", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const { server, port } = await startRouteServer();
+  broken = new TypeError("the points file is broken");
+  try {
+    const { status, cache, body } = await postAggregate(port, validBody, "10.0.6.1");
+    assert.deepEqual([status, cache, body.code, body.data], [200, "no-store", "error", undefined]);
+    assert.match(log.mock.calls[0].arguments[0], /^\[MATCH\] heatmap of Baltic_Main failed: TypeError: the points file is broken \| at /);
+  } finally {
+    broken = null;
     await new Promise((resolve) => server.close(resolve));
   }
 });

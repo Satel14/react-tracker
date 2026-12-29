@@ -1,7 +1,7 @@
 const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { runMatchJob, wakeWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, WORKER_LIMITS, __setWorker } = require("./matchJobs");
+const { runMatchJob, wakeWorker, startWorker, MAX_WAITING, MAX_PER_VISITOR, JOB_LIMIT_MS, IDLE_MS, __setWorker } = require("./matchJobs");
 const { TELEMETRY_TIMEOUT_MS } = require("./pubgTelemetry");
 const { failureCode } = require("./failure");
 
@@ -207,8 +207,10 @@ test("a worker that cannot start is an answer too", async () => {
   assert.equal(await next, "fine");
 });
 
-test("the worker's memory fits beside the main thread's 259 MB in a 512 MB container", () => {
-  const { maxOldGenerationSizeMb, maxYoungGenerationSizeMb } = WORKER_LIMITS;
+test("the worker's memory fits beside the main thread's 259 MB in a 512 MB container", async () => {
+  const worker = startWorker();
+  const { maxOldGenerationSizeMb, maxYoungGenerationSizeMb } = worker.resourceLimits;
+  await worker.terminate();
   assert.ok(maxOldGenerationSizeMb >= 96, "a large match has to fit");
   assert.ok(maxOldGenerationSizeMb + maxYoungGenerationSizeMb <= 160);
 });
