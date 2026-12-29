@@ -1,5 +1,6 @@
 import { describe, it, test, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BrowserRouter, Link, MemoryRouter, useLocation } from "react-router-dom";
 import SetLanguage from "./SetLanguage";
 import { applyLanguage, loadDictionary } from "./dictionary";
@@ -75,6 +76,26 @@ describe("the language switch", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "EN" }));
     fireEvent.click(screen.getByRole("button"));
     await waitFor(() => expect(marked()).toEqual(["EN"]));
+  });
+
+  // As in SetTheme.test.jsx, and with the same two limits of jsdom.
+  it("can be opened and used from the keyboard", async () => {
+    localStorage.setItem("lang", "ua");
+    const user = userEvent.setup();
+    open("/help");
+    await user.tab();
+    const button = screen.getByRole("button");
+    expect(button).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "EN" })).toHaveFocus());
+    const goesOn = fireEvent.keyDown(document.activeElement, { key: "Enter", keyCode: 13 });
+    // Or the browser would press the button with the same key and open it again.
+    expect(goesOn).toBe(false);
+    expect(button).toHaveFocus();
+    await waitFor(() => expect(button).toHaveAccessibleName("Language: EN"));
+    expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
   it("moves to the twin of a page that has one, and remembers the choice", async () => {
