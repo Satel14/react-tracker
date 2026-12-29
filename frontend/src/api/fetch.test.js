@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { setDefaultLanguage, setLanguage, setTranslations } from "react-switch-lang";
+import en from "../Language/en.json";
+import ua from "../Language/ua.json";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
 import openNotification from "../component/Notification";
@@ -22,7 +25,27 @@ describe("fetch helpers", () => {
   it("notifies on non-ok only when notificationErr is true", async () => {
     global.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ message: "boom" }) }));
     await expect(post("/z", {}, true)).rejects.toThrow("boom");
-    expect(openNotification).toHaveBeenCalledWith("error", "Request error", "boom");
+    expect(openNotification).toHaveBeenCalledTimes(1);
+  });
+
+  // The server's own message is English and written for us; it stays on the error.
+  it.each([
+    ["en", en, 429, "tooMany"],
+    ["ua", ua, 429, "tooMany"],
+    ["en", en, 500, "failed"],
+    ["ua", ua, 502, "failed"],
+    ["ua", ua, 422, "failed"],
+  ])("notifies in the visitor's language: %s", async (language, words, status, reason) => {
+    setTranslations({ en, ua });
+    setDefaultLanguage("en");
+    setLanguage(language);
+    try {
+      global.fetch = vi.fn(async () => ({ ok: false, status, json: async () => ({ message: "Too many requests" }) }));
+      await expect(get("/z", true)).rejects.toMatchObject({ message: "Too many requests", status });
+      expect(openNotification).toHaveBeenCalledWith("error", words.other.request.title, words.other.request[reason]);
+    } finally {
+      setTranslations({});
+    }
   });
 });
 
