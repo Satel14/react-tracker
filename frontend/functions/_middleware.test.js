@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { onRequest } from "./_middleware.js";
 import { SITE_ORIGIN, routeMetaFor } from "../src/helpers/routeMeta.js";
-import { MAY_COUNT_UNASKED } from "../src/helpers/consentRule.js";
+import { MAY_COUNT_UNASKED, MUST_ASK } from "../src/helpers/consentRule.js";
 import { renderHead } from "../src/helpers/renderHead.js";
 import { prerenderBody } from "../src/helpers/prerenderBody.jsx";
 
@@ -252,6 +252,13 @@ describe("what a page is told about its visitor's country", () => {
 
   it.each(["/", "/ranks", "/ua/ranks", "/player/steam/shroud", "/nope"])("%s has to ask a visitor from Germany", async (path) => {
     expect(await told("DE", path)).toBe("ask-first");
+  });
+
+  // This is how cookieChoice.js asks when a browser hides the header of the page.
+  it.each([["UA", MAY_COUNT_UNASKED], ["DE", MUST_ASK]])("a request for the headers alone is told the same, %s", async (country, word) => {
+    const request = Object.assign(new Request("https://www.pubgtracker.top/", { method: "HEAD" }), { cf: { country } });
+    const response = await onRequest({ request, next: () => new Response(null, { headers: { "content-type": "text/html" } }) });
+    expect(response.headers.get("server-timing")).toBe(word);
   });
 
   it("has to ask when the edge does not know the country", async () => {
