@@ -1,8 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { existsSync } = require("node:fs");
+const { resolve } = require("node:path");
 const {
+  WEAPON_CATEGORY,
   readableWeaponName,
   weaponCategory,
+  weaponImageKey,
   telemetryWeaponName,
   telemetryWeaponCategory,
   canonicalWeaponKey,
@@ -139,6 +143,14 @@ test("a body as the cause is told apart by the kind of damage", () => {
 });
 
 // Shots are counted under the item id and hits under the causer name.
+// The Weapons tab leaves an empty space where a picture is missing.
+test("every weapon has a picture, unless PUBG has published none", () => {
+  const dir = resolve(__dirname, "../../frontend/public/images/weapons");
+  const missing = Object.keys(WEAPON_CATEGORY).filter((raw) => !existsSync(resolve(dir, `${weaponImageKey(raw)}.webp`)));
+  // The M79 fires smoke only, so nobody has numbers with it.
+  assert.deepEqual(missing.sort(), ["Item_Weapon_M79_C", "Item_Weapon_RPD_C", "Item_Weapon_Revo7_C"]);
+});
+
 test("both names of one weapon lead to the same key", () => {
   for (const [item, ...causers] of [
     ["Item_Weapon_Crossbow_C", "WeapCrossbow_1_C"],
