@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -14,6 +14,7 @@ import { renderSitemap, SITEMAP_FILE } from './src/helpers/sitemap.js';
 import { renderLlmsTxt, LLMS_TXT_FILE } from './src/helpers/llmsTxt.js';
 import { codePreloadScript, ownChunks } from './src/helpers/codePreload.js';
 import { CENSUS_FROM_PAGE, CENSUS_TAG_ID, censusJson } from './src/helpers/censusInPage.js';
+import { contentPolicy } from './src/helpers/contentPolicy.js';
 
 // Writes the sitemap from the route table instead of keeping a hand-written
 // copy in public/. The point is <lastmod>: a static file cannot carry a date,
@@ -242,6 +243,44 @@ const inlineCriticalCss = () => ({
   },
 });
 
+// Fills the policy into build/_headers. Last of all and waiting for the others:
+// inline-critical-css puts a handler of its own into every page.
+const emitContentPolicy = () => {
+  let apiUrl = null;
+
+  return {
+    name: 'emit-content-policy',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      apiUrl = resolveApiUrl({ mode: config.mode, override: config.env?.VITE_API_URL });
+    },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      handler() {
+        const buildDir = new URL('./build/', import.meta.url);
+        const read = (file) => readFileSync(fileURLToPath(new URL(file, buildDir)), 'utf8');
+        const scripts = readdirSync(fileURLToPath(new URL('assets/', buildDir))).filter((name) => name.endsWith('.js'));
+        const policy = contentPolicy({
+          pages: ROUTE_META.map((route) => read(route.file)),
+          code: scripts.map((name) => read(`assets/${name}`)).join('\n'),
+          apiUrl,
+        });
+
+        const headers = read('_headers');
+        if (headers.split('__CONTENT_POLICY__').length !== 2) {
+          throw new Error('emit-content-policy: _headers must name __CONTENT_POLICY__ exactly once');
+        }
+        // Pages ignores a rule with a longer line.
+        if (policy.length > 1900) throw new Error(`emit-content-policy: ${policy.length} characters do not fit one header line`);
+        writeFileSync(fileURLToPath(new URL('_headers', buildDir)), headers.replace('__CONTENT_POLICY__', () => policy));
+        this.info(`wrote a policy of ${policy.length} characters`);
+      },
+    },
+  };
+};
+
 // index.html is the document Pages serves for every /player/:platform/:gameId,
 // so an inline script there is the earliest point at which the URL is known --
 // earlier than any module, which is the whole point of it.
@@ -334,6 +373,7 @@ export default defineConfig({
     emitSitemap(),
     emitLlmsTxt(),
     inlineCriticalCss(),
+    emitContentPolicy(),
   ],
   server: {
     port: 3000,

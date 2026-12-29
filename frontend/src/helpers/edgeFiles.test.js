@@ -60,3 +60,19 @@ describe("a rewrite that has to answer 200", () => {
     expect(routes.exclude).toContain(from);
   });
 });
+
+describe("the headers of every page", () => {
+  const everyPage = /^\/\*\n((?:\s+.+\n)+)/m.exec(read("_headers"))[1];
+
+  it("keep the site out of frames and away from the camera and the like", () => {
+    expect(everyPage).toMatch(/X-Frame-Options: DENY/);
+    expect(everyPage).toMatch(/Permissions-Policy: .*camera=\(\)/);
+    // Both are used by the site itself: the replay, and "copy link".
+    expect(everyPage).not.toMatch(/fullscreen|clipboard/);
+  });
+
+  // The build puts the real policy here; see contentPolicy.js.
+  it("leave the place the build writes the content policy into", () => {
+    expect(everyPage).toMatch(/Content-Security-Policy: __CONTENT_POLICY__\n/);
+  });
+});
