@@ -1,6 +1,6 @@
-const { getMapMeta } = require("./mapMeta");
-const { loadMatchBundle } = require("./matchLoader");
-const { shardForMatch } = require("./pubgTelemetry");
+const { getMatchRecord, telemetryOf, matchHeader, playerIn } = require("./matchRecord");
+const { matchAnswer } = require("./matchAnswers");
+const { runMatchJob } = require("./matchJobs");
 const { isFocalActor, readXY, buildMatchClock } = require("./telemetryUtils");
 const { readKill } = require("./killEvent");
 const { telemetryWeaponName, canonicalWeaponKey } = require("./weaponMeta");
@@ -11,64 +11,10 @@ const { throwCountsFor } = require("./replay/throwables");
 const { buildLoadout } = require("./loadout");
 const { buildEnvironment } = require("./environment");
 
-const analysisCache = new Map();
-const ANALYSIS_CACHE_LIMIT = 30;
-
 function focalKeys({ accountId, playerName }) {
   const accountKey = typeof accountId === "string" && accountId.trim() ? accountId.trim() : null;
   const lowerName = typeof playerName === "string" && playerName.trim() ? playerName.trim().toLowerCase() : null;
   return { accountKey, lowerName };
-}
-
-function parseScoreboard(matchPayload, { accountId = null, playerName = null } = {}) {
-  const included = Array.isArray(matchPayload?.included) ? matchPayload.included : [];
-  const { accountKey, lowerName } = focalKeys({ accountId, playerName });
-
-  const statsById = new Map();
-  const rosters = [];
-  for (const item of included) {
-    if (item?.type === "participant") statsById.set(item.id, item.attributes?.stats || {});
-    else if (item?.type === "roster") rosters.push(item);
-  }
-
-  let focalAccountId = null;
-  let focalTeamId = null;
-  const teams = [];
-  for (const roster of rosters) {
-    const rstats = roster.attributes?.stats || {};
-    const rank = Number(rstats.rank) || null;
-    const teamId = rstats.teamId ?? null;
-    const won = String(roster.attributes?.won) === "true";
-    const refs = roster.relationships?.participants?.data || [];
-    const players = [];
-    for (const ref of refs) {
-      const s = statsById.get(ref?.id);
-      if (!s) continue;
-      const pAccountId = typeof s.playerId === "string" ? s.playerId : null;
-      const name = typeof s.name === "string" ? s.name : "Unknown";
-      const isFocal = isFocalActor({ accountId: pAccountId, name }, accountKey, lowerName);
-      if (isFocal) { focalAccountId = pAccountId; focalTeamId = teamId; }
-      players.push({
-        name,
-        accountId: pAccountId,
-        kills: Number(s.kills) || 0,
-        damageDealt: Math.round(Number(s.damageDealt) || 0),
-        assists: Number(s.assists) || 0,
-        DBNOs: Number(s.DBNOs ?? s.dBNOs) || 0,
-        headshotKills: Number(s.headshotKills) || 0,
-        timeSurvived: Number(s.timeSurvived) || 0,
-        deathType: typeof s.deathType === "string" ? s.deathType : null,
-        isFocal,
-      });
-    }
-    players.sort((a, b) => b.kills - a.kills || b.damageDealt - a.damageDealt);
-    teams.push({ rank, teamId, won, players });
-  }
-  teams.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999));
-  for (const team of teams) team.isFocalTeam = focalTeamId != null && team.teamId === focalTeamId;
-
-  const totalPlayers = teams.reduce((n, t) => n + t.players.length, 0);
-  return { teams, totalTeams: teams.length, totalPlayers, focalAccountId, focalTeamId };
 }
 
 function buildNameToTeam(telemetry) {
@@ -357,59 +303,32 @@ function parseTimeline(telemetry, { clock, accountId = null, playerName = null }
   return { events, accuracy, thirdParties: findThirdParties(enemyHits) };
 }
 
-async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }) {
-  if (!matchId) throw new Error("matchId is required");
-  const focalTag = accountId || playerName || "-";
-  const cacheKey = `${shardForMatch(shard)}:${matchId}:${focalTag}`;
-  if (analysisCache.has(cacheKey)) return analysisCache.get(cacheKey);
-
-  const { matchAttributes, matchPayload, telemetry } = await loadMatchBundle({ shard, matchId });
-
-  const rawMapName = matchAttributes.mapName || "";
-  const meta = getMapMeta(rawMapName);
+// Everything the tabs of a match page show about one player and the lobby's kills.
+function analyseTelemetry(telemetry, { accountId = null, playerName = null } = {}) {
+  const who = { accountId, playerName };
   // One clock for the whole page. These tabs sit beside the replay, so a kill
-  // has to carry the same timestamp in both; the wall clock they used before
-  // drifts 5-19 s away from the in-game one across a match.
+  // has to carry the same timestamp in both.
   const clock = buildMatchClock(telemetry);
-  const scoreboard = parseScoreboard(matchPayload, { accountId, playerName });
-  const killFeed = parseKillFeed(telemetry, { clock, accountId, playerName });
-  const damage = parseDamage(telemetry, { accountId, playerName });
-  const meds = parseMeds(telemetry, { accountId, playerName });
-  const throws = throwCountsFor(telemetry, { accountId, playerName });
-  const loadout = buildLoadout(telemetry, { accountId, playerName });
-  const environment = buildEnvironment(telemetry, { accountId, playerName });
-  const timeline = parseTimeline(telemetry, { clock, accountId, playerName });
-
-  const { region, weather } = readMatchContext(telemetry);
-
-  const result = {
-    matchId,
-    rawMapName,
-    mapName: meta.displayName,
-    mapMax: meta.mapMax,
-    duration: Number(matchAttributes.duration) || 0,
-    createdAt: matchAttributes.createdAt || null,
-    region,
-    weather,
-    focalAccountId: scoreboard.focalAccountId,
-    focalTeamId: scoreboard.focalTeamId,
-    scoreboard,
-    killFeed,
-    damage,
-    meds,
-    throws,
-    loadout,
-    environment,
-    timeline,
+  return {
+    ...readMatchContext(telemetry),
+    killFeed: parseKillFeed(telemetry, { clock, ...who }),
+    damage: parseDamage(telemetry, who),
+    meds: parseMeds(telemetry, who),
+    throws: throwCountsFor(telemetry, who),
+    loadout: buildLoadout(telemetry, who),
+    environment: buildEnvironment(telemetry, who),
+    timeline: parseTimeline(telemetry, { clock, ...who }),
   };
-
-  analysisCache.set(cacheKey, result);
-  while (analysisCache.size > ANALYSIS_CACHE_LIMIT) {
-    const oldest = analysisCache.keys().next().value;
-    if (!oldest) break;
-    analysisCache.delete(oldest);
-  }
-  return result;
 }
 
-module.exports = { getMatchAnalysis, parseScoreboard, parseKillFeed, parseDamage, parseMeds, parseTimeline };
+async function getMatchAnalysis({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+  const record = await getMatchRecord({ shard, matchId });
+  const focal = playerIn(record, { accountId, playerName });
+  const viewer = focal ? focal.accountId ?? focal.name : "-";
+  const { bytes } = await matchAnswer(`analysis:${record.key}:${viewer}`, signal, (wanted) =>
+    runMatchJob({ kind: "analysis", match: telemetryOf(record), focal }, wanted));
+  const head = JSON.stringify(matchHeader(record, focal));
+  return Buffer.concat([Buffer.from(`${head.slice(0, -1)},`), bytes.subarray(1)]);
+}
+
+module.exports = { getMatchAnalysis, analyseTelemetry, parseKillFeed, parseDamage, parseMeds, parseTimeline };

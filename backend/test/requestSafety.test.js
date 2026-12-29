@@ -129,6 +129,7 @@ test("every route that costs something has a per-visitor limit", async (t) => {
     ["/api/player/nintendo/x/card.png"],
     [`/api/match/${"x".repeat(65)}/replay`],
     [`/api/match/${"x".repeat(65)}/analysis`],
+    [`/api/match/${"x".repeat(65)}/scoreboard`],
     ["/api/leaderboard/nowhere/squad"],
     ["/api/seasons/nowhere"],
     ["/api/census/distribution"],

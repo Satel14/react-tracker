@@ -1,0 +1,195 @@
+const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const zlib = require("node:zlib");
+const path = require("node:path");
+const { Worker } = require("node:worker_threads");
+const express = require("express");
+
+const registerPlayerRoutes = require("../routes/player");
+const { __setWorker } = require("../modules/matchJobs");
+const { __clearAnswers } = require("../modules/matchAnswers");
+
+// The match routes from the request to the answer, with the real worker thread.
+// PUBG and its file host are a local server; the worker downloads from it.
+const at = (x, y) => ({ x: x * 100, y: y * 100, z: 0 });
+const actor = (id, teamId, x, y) => ({ accountId: `account.${id}`, name: id, teamId, health: 100, location: at(x, y) });
+const alice = actor("alice", 1, 1000, 1000);
+const mate = actor("mate", 1, 1010, 1000);
+const bob = actor("bob", 2, 2000, 2000);
+const iso = (t) => new Date(Date.UTC(2026, 11, 20, 18, 0, t)).toISOString();
+const event = (_T, t, body) => ({ _T, ...body, common: { isGame: 1 }, _D: iso(t) });
+const played = (padding = 0) => [
+  event("LogMatchDefinition", 0, { MatchId: "match.bro.official.pc-2018-44.steam.squad-fpp.eu.2026.12.20.18.x" }),
+  event("LogMatchStart", 0, { weatherId: "Clear", characters: [alice, mate, bob].map((character) => ({ character })) }),
+  ...Array.from({ length: 60 }, (_, i) => [alice, mate, bob].map((character) =>
+    event("LogPlayerPosition", i * 10, { character, elapsedTime: i * 10 }))).flat(),
+  event("LogParachuteLanding", 60, { character: alice, distance: 100 }),
+  event("LogItemEquip", 100, { character: alice, item: { itemId: "Item_Weapon_HK416_C", category: "Weapon", subCategory: "Main" } }),
+  event("LogItemEquip", 100, { character: bob, item: { itemId: "Item_Weapon_AK47_C", category: "Weapon", subCategory: "Main" } }),
+  event("LogPlayerKillV2", 500, { killer: alice, victim: bob, killerDamageInfo: { damageCauserName: "WeapHK416_C", distance: 5000 } }),
+  ...Array.from({ length: padding }, (_, i) => event("LogPlayerPosition", 600 + i, { character: alice, elapsedTime: 600 + i, padding: "x".repeat(200) })),
+];
+const participant = (id, a) => ({ type: "participant", id, attributes: { stats: { playerId: a.accountId, name: a.name, kills: a === alice ? 1 : 0 } } });
+const roster = (teamId, rank, ids) => ({
+  type: "roster", id: `r${teamId}`, attributes: { won: String(rank === 1), stats: { rank, teamId } },
+  relationships: { participants: { data: ids.map((id) => ({ type: "participant", id })) } },
+});
+
+const realFetch = globalThis.fetch;
+let upstream;
+let api;
+let base;
+let calls;
+let hold;
+
+const listen = (handler) => new Promise((resolve) => {
+  const server = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(server));
+});
+const addressOf = (server) => `http://127.0.0.1:${server.address().port}`;
+
+before(async () => {
+  upstream = await listen(async (req, res) => {
+    const id = req.url.split("/").at(-1);
+    const json = (body, headers = {}) => { res.writeHead(200, headers); res.end(body); };
+    if (req.url.includes("/matches/")) {
+      calls.push(`record ${id}`);
+      if (id === "gone") { res.writeHead(404); return res.end("{}"); }
+      return json(JSON.stringify({
+        data: { id, attributes: { mapName: "Baltic_Main", duration: 700, createdAt: iso(0) }, relationships: { assets: { data: [{ id: "a" }] } } },
+        included: [participant("p1", alice), participant("p2", mate), participant("p3", bob), roster(1, 1, ["p1", "p2"]), roster(2, 2, ["p3"]),
+          { type: "asset", id: "a", attributes: { URL: `${addressOf(upstream)}/telemetry/${id}` } }],
+      }));
+    }
+    calls.push(`telemetry ${id}`);
+    await hold;
+    if (id === "refused") { res.writeHead(503); return res.end(); }
+    if (id === "damaged") return json("[{\"_T\":\"LogMatchStart\",oops}]");
+    return json(zlib.gzipSync(JSON.stringify(played(id === "huge" ? 60_000 : 0))), { "content-encoding": "gzip" });
+  });
+  globalThis.fetch = (url, options) => realFetch(String(url).replace("https://api.pubg.com", addressOf(upstream)), options);
+  const app = express();
+  app.use(express.json());
+  registerPlayerRoutes(app);
+  api = await new Promise((resolve) => { const server = app.listen(0, "127.0.0.1", () => resolve(server)); });
+  base = addressOf(api);
+});
+after(() => {
+  globalThis.fetch = realFetch;
+  for (const server of [api, upstream]) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+beforeEach(() => {
+  __clearAnswers();
+  calls = [];
+  hold = null;
+});
+
+const get = async (url, options) => {
+  const res = await realFetch(base + url, options);
+  return { status: res.status, cache: res.headers.get("cache-control"), type: res.headers.get("content-type"), body: await res.json() };
+};
+const downloads = () => calls.filter((call) => call.startsWith("telemetry"));
+let n = 0;
+const fresh = () => `m${(n += 1)}`;
+
+test("a replay travels from the worker to the page, highlighted for its viewer", async () => {
+  const id = fresh();
+  const { status, cache, type, body } = await get(`/api/match/${id}/replay?accountId=account.alice&playerName=alice`);
+  assert.equal(status, 200);
+  assert.match(type, /application\/json/);
+  assert.equal(cache, "public, max-age=86400");
+  assert.equal(body.status, 200);
+  assert.deepEqual([body.data.matchId, body.data.format, body.data.mapName, body.data.region], [id, 8, "Erangel", "eu"]);
+  assert.deepEqual(body.data.players.map((p) => [p.name, p.isFocal, p.deathTime]), [["alice", true, null], ["mate", true, null], ["bob", false, 500]]);
+});
+
+test("the tabs of one match cost one download, another viewer's replay none", async () => {
+  const id = fresh();
+  await get(`/api/match/${id}/replay?accountId=account.alice`);
+  const { body, cache } = await get(`/api/match/${id}/analysis?accountId=account.alice`);
+  assert.equal(cache, "public, max-age=86400");
+  assert.deepEqual(body.data.loadout.weapons.map((w) => w.name), ["M416"]);
+  assert.equal(body.data.killFeed[0].isFocalKill, true);
+  assert.equal(body.data.scoreboard.teams[0].isFocalTeam, true);
+
+  const other = await get(`/api/match/${id}/replay?accountId=account.bob`);
+  assert.equal(other.body.data.focalTeamId, 2);
+  assert.deepEqual(calls, [`record ${id}`, `telemetry ${id}`]);
+});
+
+test("the scoreboard needs no telemetry", async () => {
+  const id = fresh();
+  const { body, cache } = await get(`/api/match/${id}/scoreboard?accountId=account.bob`);
+  assert.equal(cache, "public, max-age=86400");
+  assert.deepEqual([body.data.focalTeamId, body.data.scoreboard.totalPlayers], [2, 3]);
+  assert.deepEqual(calls, [`record ${id}`]);
+});
+
+test("a failure is named, never kept by the browser, and logged only when it is news", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const failure = async (id, page = "replay") => {
+    const { status, cache, body } = await get(`/api/match/${id}/${page}`);
+    assert.equal(status, 200);
+    assert.equal(cache, "no-store");
+    assert.equal(body.data, undefined);
+    assert.ok(body.message);
+    return body.code;
+  };
+  assert.equal(await failure("gone"), "not_found");
+  assert.equal(await failure("gone", "scoreboard"), "not_found");
+  assert.equal(log.mock.callCount(), 0);
+  assert.equal(await failure("refused"), "unavailable");
+  assert.equal(await failure("damaged", "analysis"), "error");
+  assert.equal(log.mock.callCount(), 2);
+  assert.match(log.mock.calls[1].arguments[0], /^\[MATCH\] analysis of damaged failed: SyntaxError: .* \| at /);
+});
+
+test("a match too large for the worker ends the worker, not the API", async (t) => {
+  t.mock.method(console, "log", () => {});
+  __setWorker(() => new Worker(path.join(__dirname, "../modules/matchWorker.js"), { resourceLimits: { maxOldGenerationSizeMb: 12 } }));
+  t.after(() => __setWorker(null));
+
+  const [huge, waiting] = await Promise.all([
+    get("/api/match/huge/analysis?accountId=account.alice"),
+    get(`/api/match/${fresh()}/replay?accountId=account.alice`),
+  ]);
+  assert.equal(huge.body.code, "unavailable");
+  assert.equal(waiting.body.data?.format, 8, "whoever stood behind it gets his answer");
+});
+
+test("a visitor who leaves the line costs no download", async () => {
+  let release;
+  hold = new Promise((resolve) => { release = resolve; });
+  const [running, left] = [fresh(), fresh()];
+  const first = get(`/api/match/${running}/replay`);
+  while (!downloads().length) await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const gone = new AbortController();
+  const second = get(`/api/match/${left}/replay`, { signal: gone.signal }).catch((e) => e.name);
+  while (!calls.includes(`record ${left}`)) await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  gone.abort();
+  assert.equal(await second, "AbortError");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  assert.equal((await first).body.data.format, 8);
+  const next = fresh();
+  await get(`/api/match/${next}/replay`);
+  assert.deepEqual(downloads(), [`telemetry ${running}`, `telemetry ${next}`]);
+});
+
+test("the maps read landings and kills, and say what could not be read", async (t) => {
+  t.mock.method(console, "log", () => {});
+  t.mock.method(require("node:fs/promises"), "writeFile", async () => {});
+  const ask = async (matchIds) => (await get("/api/player/heatmap/aggregate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shard: "steam", accountId: "account.alice", playerName: "alice", map: "Baltic_Main", matchIds }),
+  })).body;
+  const { data } = await ask([fresh(), "gone", "refused"]);
+  assert.equal(data.failed, 2);
+  assert.equal(data.mapMax, 8160);
+});

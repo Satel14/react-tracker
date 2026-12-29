@@ -1,67 +1,99 @@
-const { test } = require("node:test");
+const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-// getMatchReplay.js does `const { loadMatchBundle } = require("./matchLoader")` at
-// module load, so we must stub the export BEFORE requiring getMatchReplay and then
-// force it to reload so it captures the stub instead of the real network loader.
-const matchLoader = require("./matchLoader");
-let bundle = null;
-let loadCalls = 0;
-matchLoader.loadMatchBundle = async () => {
-  loadCalls += 1;
-  return bundle;
+// The record and the worker are replaced before getMatchReplay.js picks them up.
+const matchRecord = require("./matchRecord");
+const matchJobs = require("./matchJobs");
+let builds;
+let failNext;
+matchJobs.wakeWorker = () => {};
+matchRecord.getMatchRecord = async ({ shard, matchId }) => ({
+  key: matchRecord.matchKey({ shard, matchId }), matchId, telemetryUrl: "https://telemetry.example/t.json", attributes,
+  teams: [{ teamId: 1, players: [{ accountId: "account.alpha", name: "Alpha" }] }, { teamId: 2, players: [{ accountId: "account.bravo", name: "Bravo" }] }],
+});
+matchJobs.runMatchJob = async (task) => {
+  builds.push(task);
+  if (failNext) {
+    failNext = false;
+    throw new Error("telemetry failed");
+  }
+  return packReplay({ matchId: task.match.matchId, ...parseReplayTelemetry(telemetry, { matchAttributes: task.match.attributes }) });
 };
 delete require.cache[require.resolve("./getMatchReplay")];
-const { getMatchReplay } = require("./getMatchReplay");
+const { getMatchReplay, parseReplayTelemetry, packReplay, replayFor } = require("./getMatchReplay");
+const { __clearAnswers } = require("./matchAnswers");
 
-const matchAttributes = { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
+const attributes = { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
+const seat = (accountId, name, teamId) => ({ character: { accountId, name, teamId } });
+const position = (accountId, name, teamId, x) => ({
+  _T: "LogPlayerPosition", common: { isGame: 1 }, elapsedTime: 10,
+  character: { accountId, name, teamId, location: { x, y: x, z: 0 } },
+});
 const telemetry = [
   { _T: "LogMatchStart", characters: [
-    { character: { accountId: "account.alpha", name: "Alpha", teamId: 1 } },
-    { character: { accountId: "account.bravo", name: "Bravo", teamId: 2 } },
+    seat("account.alpha", "Alpha", 1), seat("account.mate", "Ґанок", 1), seat("account.bravo", "Bravo", 2), seat("ai.1", "x\",\"isFocal\":false", null),
   ] },
-  { _T: "LogPlayerPosition", common: { isGame: 1 }, elapsedTime: 10, character: { accountId: "account.alpha", name: "Alpha", teamId: 1, location: { x: 100000, y: 100000, z: 0 } } },
-  { _T: "LogPlayerPosition", common: { isGame: 1 }, elapsedTime: 10, character: { accountId: "account.bravo", name: "Bravo", teamId: 2, location: { x: 200000, y: 200000, z: 0 } } },
+  position("account.alpha", "Alpha", 1, 100000),
+  position("account.bravo", "Bravo", 2, 200000),
 ];
 
-test("getMatchReplay keys its cache by focal identity so two players against the same match do not share focal highlighting", async () => {
-  bundle = { matchShard: "steam", matchAttributes, telemetry };
+const open = async (matchId, who, shard = "steam") => JSON.parse(await getMatchReplay({ shard, matchId, ...who }));
+const highlighted = (replay) => replay.players.filter((p) => p.isFocal).map((p) => p.name);
 
-  const first = await getMatchReplay({ shard: "steam", matchId: "m1", accountId: "account.alpha" });
-  const second = await getMatchReplay({ shard: "steam", matchId: "m1", accountId: "account.bravo" });
-
-  // Two focal identities are two cache keys, so both miss the replay cache and reach the loader.
-  assert.equal(loadCalls, 2);
-
-  assert.equal(first.players.find((p) => p.accountId === "account.alpha").isFocal, true);
-  assert.equal(first.players.find((p) => p.accountId === "account.bravo").isFocal, false);
-
-  assert.equal(second.players.find((p) => p.accountId === "account.alpha").isFocal, false);
-  assert.equal(second.players.find((p) => p.accountId === "account.bravo").isFocal, true);
-
-  // A cache key of only `shard:matchId` would return the very same object for both focal players.
-  assert.notEqual(first, second);
+beforeEach(() => {
+  __clearAnswers();
+  builds = [];
+  failNext = false;
 });
 
-test("a warm replay result is served without loading the telemetry bundle", async () => {
-  bundle = { matchShard: "steam", matchAttributes, telemetry };
+test("one build serves every viewer of a match, each with his own team highlighted", async () => {
+  const alpha = await open("m1", { accountId: "account.alpha" });
+  const bravo = await open("m1", { accountId: "account.bravo" });
+  assert.equal(builds.length, 1);
 
-  const before = loadCalls;
-  const first = await getMatchReplay({ shard: "steam", matchId: "warm-1", accountId: "account.alpha" });
-  assert.equal(loadCalls - before, 1);
-
-  const second = await getMatchReplay({ shard: "steam", matchId: "warm-1", accountId: "account.alpha" });
-  assert.equal(loadCalls - before, 1, "a cached replay must not re-download the telemetry bundle");
-  assert.equal(second, first);
+  assert.deepEqual(highlighted(alpha), ["Alpha", "Ґанок"]);
+  assert.deepEqual([alpha.focalAccountId, alpha.focalTeamId], ["account.alpha", 1]);
+  assert.deepEqual(highlighted(bravo), ["Bravo"]);
+  assert.deepEqual([bravo.focalAccountId, bravo.focalTeamId], ["account.bravo", 2]);
 });
 
-test("psn and xbox fold to one console cache key, so the second platform reuses the result", async () => {
-  bundle = { matchShard: "console", matchAttributes, telemetry };
+test("the highlighted answer is exactly what a build for that viewer would be", () => {
+  const packed = packReplay({ matchId: "m1", ...parseReplayTelemetry(telemetry, { matchAttributes: attributes }) });
+  for (const who of [{ accountId: "account.alpha" }, { accountId: "account.bravo", playerName: "Alpha" }, { playerName: "alpha" }, { accountId: "ai.1" }, { accountId: "account.nobody" }, { playerName: "" }, {}]) {
+    const own = { matchId: "m1", ...parseReplayTelemetry(telemetry, { matchAttributes: attributes, ...who }) };
+    assert.deepEqual(JSON.parse(replayFor(packed, who)), JSON.parse(JSON.stringify(own)), JSON.stringify(who));
+  }
+});
 
-  const before = loadCalls;
-  const viaPsn = await getMatchReplay({ shard: "psn", matchId: "warm-2", accountId: "account.alpha" });
-  const viaXbox = await getMatchReplay({ shard: "xbox", matchId: "warm-2", accountId: "account.alpha" });
+test("an id with somebody else's name does not change what the next viewer sees", async () => {
+  const mixed = await open("m1", { accountId: "account.alpha", playerName: "Bravo" });
+  const honest = await open("m1", { accountId: "account.alpha", playerName: "Alpha" });
+  assert.deepEqual(highlighted(mixed), ["Alpha", "Ґанок"]);
+  assert.deepEqual(honest, mixed);
+});
 
-  assert.equal(loadCalls - before, 1);
-  assert.equal(viaXbox, viaPsn);
+test("twenty requests at once are one build", async () => {
+  const all = await Promise.all(Array.from({ length: 20 }, (_, i) => open("m1", { accountId: i % 2 ? "account.alpha" : "account.bravo" })));
+  assert.equal(builds.length, 1);
+  assert.deepEqual(highlighted(all[0]), ["Bravo"]);
+  assert.deepEqual(highlighted(all[1]), ["Alpha", "Ґанок"]);
+});
+
+test("a warm replay is served without another build, a failed one is tried again", async () => {
+  failNext = true;
+  await assert.rejects(open("m1", {}), /telemetry failed/);
+  const first = await open("m1", { accountId: "account.alpha" });
+  assert.deepEqual(await open("m1", { accountId: "account.alpha" }), first);
+  assert.equal(builds.length, 2);
+});
+
+test("every console link of a match shares one build", async () => {
+  for (const shard of ["psn", "xbox", "xbl"]) await open("m2", { accountId: "account.alpha" }, shard);
+  assert.equal(builds.length, 1);
+});
+
+test("the worker is told whose own events the next tabs will need", async () => {
+  await open("m1", { accountId: "account.bravo", playerName: "Alpha" });
+  assert.deepEqual(builds[0].focal, { accountId: "account.bravo", name: "Bravo", teamId: 2 });
+  assert.equal(builds[0].match.teams, undefined, "the scoreboard stays on this side");
 });

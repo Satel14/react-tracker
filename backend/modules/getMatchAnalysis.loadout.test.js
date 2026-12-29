@@ -1,23 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { analyseTelemetry } = require("./getMatchAnalysis");
 
-// Same stubbing shape as getMatchAnalysis.cache.test.js: replace the bundle
-// loader before the module under test requires it, so the payload can be
-// asserted for real rather than by reading the source.
-const matchLoader = require("./matchLoader");
-let bundle = null;
-matchLoader.loadMatchBundle = async () => bundle;
-delete require.cache[require.resolve("./getMatchAnalysis")];
-const { getMatchAnalysis } = require("./getMatchAnalysis");
-
-const matchAttributes = { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
-const matchPayload = {
-  data: { attributes: matchAttributes },
-  included: [
-    { type: "participant", id: "p1", attributes: { stats: { playerId: "account.me", name: "Me", kills: 1, damageDealt: 100 } } },
-    { type: "roster", id: "r1", attributes: { won: "true", stats: { rank: 1, teamId: 10 } }, relationships: { participants: { data: [{ id: "p1" }] } } },
-  ],
-};
 const at = (s) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
 const me = { accountId: "account.me", name: "Me", teamId: 10 };
 
@@ -33,9 +17,8 @@ const telemetry = [
   { _T: "LogItemUnequip", _D: at(31), character: me, item: { itemId: "Item_Weapon_HK416_C", category: "Weapon", subCategory: "Main" } },
 ];
 
-test("the analysis payload carries the loadout at the moment of death", async () => {
-  bundle = { matchShard: "steam", matchAttributes, matchPayload, telemetry };
-  const result = await getMatchAnalysis({ shard: "steam", matchId: "loadout-1", accountId: "account.me" });
+test("the analysis payload carries the loadout at the moment of death", () => {
+  const result = analyseTelemetry(telemetry, { accountId: "account.me" });
 
   assert.equal(result.loadout.cutoff, "death");
   assert.equal(result.loadout.weapons.length, 1, "the post-death unequip must not apply");

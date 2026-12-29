@@ -1,10 +1,6 @@
-// Recalled players die more than once. Deaths are in the log; the return is the
-// first sign of life after one.
-//
-// A body reports its position for about a minute too, standing still with no
-// health left (539 such samples in one real match). So a position counts only
-// with health, away from the body, and well after the death: the two clocks may
-// disagree by a second or two.
+// A body goes on reporting its position for a minute, without health (539 such
+// samples in one real match). So a position is a return only with health, away from
+// the body and well after the death, as the two clocks differ by a second or two.
 const SETTLE_SECONDS = 10;
 const BODY_METRES = 20;
 
@@ -22,9 +18,8 @@ const isBack = (sign, death) =>
   !(sign.sampled && death.x !== null && Math.hypot(sign.x - death.x, sign.y - death.y) < BODY_METRES);
 
 // deaths: [{ t, x, y }]; signs: [{ t, x, y, sampled }], positions with health
-// (sampled) and returns; both in seconds and in any order. Gives the `absences`
-// from a death to the return, and the `death` nobody came back from. A second
-// report while a player is out changes nothing.
+// (sampled) and returns; in seconds. Gives the `absences` from a death to a return,
+// and the `death` nobody came back from. A second report in between changes nothing.
 function followLives(deaths, signs) {
   const absences = [];
   let death = null;

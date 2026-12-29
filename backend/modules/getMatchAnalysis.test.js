@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { parseScoreboard } = require("./getMatchAnalysis");
+const { parseScoreboard } = require("./matchRecord");
 
 const matchPayload = {
   data: { attributes: { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" } },

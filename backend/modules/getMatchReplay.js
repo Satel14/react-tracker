@@ -1,7 +1,8 @@
 const { getMapMeta } = require("./mapMeta");
 const { readXY, isFocalActor, buildMatchClock } = require("./telemetryUtils");
-const { loadMatchBundle } = require("./matchLoader");
-const { shardForMatch } = require("./pubgTelemetry");
+const { matchKey, getMatchRecord, telemetryOf, playerIn } = require("./matchRecord");
+const { matchAnswer } = require("./matchAnswers");
+const { runMatchJob, wakeWorker } = require("./matchJobs");
 const { encodePositions } = require("./replay/positions");
 const { extractFlight } = require("./replay/flight");
 const { extractLandings } = require("./replay/landings");
@@ -21,9 +22,6 @@ const { readMatchContext } = require("./matchContext");
 // rather than silently mis-decoded. 2 = delta-coded position columns.
 // 6 = region and weather. 7 = thrown items. 8 = players who came back (`out`).
 const REPLAY_FORMAT = 8;
-
-const replayCache = new Map();
-const REPLAY_CACHE_LIMIT = 30;
 
 // The map draws six vehicle shapes, and LogPlayerPosition names the vehicle it
 // carries. Measured across 8 real matches, 54 distinct vehicleIds appear on
@@ -340,28 +338,52 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
   };
 }
 
-async function getMatchReplay({ shard, matchId, accountId, playerName }) {
-  if (!matchId) throw new Error("matchId is required");
-  const focalTag = accountId || playerName || "-";
-  // REPLAY_FORMAT is in the key because the cached value is a parsed payload,
-  // not a raw response: bump the format and every entry already in here is the
-  // shape the code no longer expects. In-process, so a deploy clears it anyway
-  // -- this is what makes that true by construction rather than by luck.
-  const cacheKey = `${REPLAY_FORMAT}:${shardForMatch(shard)}:${matchId}:${focalTag}`;
-  if (replayCache.has(cacheKey)) return replayCache.get(cacheKey);
+const FLAG = '"isFocal":false';
 
-  const { matchAttributes, telemetry } = await loadMatchBundle({ shard, matchId });
-
-  const parsed = parseReplayTelemetry(telemetry, { matchAttributes, accountId, playerName });
-  const result = { matchId, ...parsed };
-
-  replayCache.set(cacheKey, result);
-  while (replayCache.size > REPLAY_CACHE_LIMIT) {
-    const oldest = replayCache.keys().next().value;
-    if (!oldest) break;
-    replayCache.delete(oldest);
+// The replay as it is sent, with nobody highlighted yet, so that one build serves
+// every viewer. `flags` are the places of the players' isFocal values.
+function packReplay(replay) {
+  const shared = { ...replay };
+  delete shared.focalAccountId;
+  delete shared.focalTeamId;
+  const bytes = new TextEncoder().encode(JSON.stringify(shared));
+  const text = Buffer.from(bytes.buffer);
+  const flags = [];
+  for (let at = text.indexOf(FLAG); at >= 0; at = text.indexOf(FLAG, at + 1)) {
+    flags.push(at + FLAG.length - "false".length);
   }
-  return result;
+  return { bytes, flags, players: replay.players.map(({ accountId, name, teamId }) => ({ accountId, name, teamId })) };
 }
 
-module.exports = { getMatchReplay, parseReplayTelemetry };
+// The JSON of a packed replay with one viewer's player and team highlighted.
+function replayFor({ bytes, flags, players }, { accountId = null, playerName = null }) {
+  const accountKey = accountId?.trim() || null;
+  const lowerName = lower(playerName) || null;
+  const focal = players.find((p) => isFocalActor(p, accountKey, lowerName)) ?? null;
+  const team = focal?.teamId ?? null;
+
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const head = JSON.stringify({ focalAccountId: focal?.accountId ?? null, focalTeamId: team });
+  const parts = [Buffer.from(`${head.slice(0, -1)},`)];
+  let from = 1;
+  players.forEach((player, i) => {
+    if (player !== focal && (team === null || player.teamId !== team)) return;
+    parts.push(text.subarray(from, flags[i]), Buffer.from("true"));
+    from = flags[i] + "false".length;
+  });
+  parts.push(text.subarray(from));
+  return Buffer.concat(parts);
+}
+
+async function getMatchReplay({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+  if (!matchId) throw new Error("matchId is required");
+  const who = { accountId, playerName };
+  const packed = await matchAnswer(`replay:${REPLAY_FORMAT}:${matchKey({ shard, matchId })}`, signal, async (wanted) => {
+    wakeWorker();
+    const record = await getMatchRecord({ shard, matchId });
+    return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, wanted);
+  });
+  return replayFor(packed, who);
+}
+
+module.exports = { getMatchReplay, parseReplayTelemetry, packReplay, replayFor };

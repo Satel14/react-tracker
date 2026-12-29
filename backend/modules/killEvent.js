@@ -7,10 +7,9 @@ function metres(raw) {
   return Number.isFinite(cm) && cm >= 0 ? Math.round(cm / 100) : null;
 }
 
-// What a LogPlayerKillV2 says, read one way for the replay, the kill feed and
-// the heatmap. A bleed-out ships a present but blank killerDamageInfo, so the
-// first block that names a cause counts, and the knock goes before the finish:
-// there the finish names the body that stopped bleeding.
+// A bleed-out ships a present but blank killerDamageInfo, so the first block that
+// names a cause counts, and the knock goes before the finish, which then names the
+// body that stopped bleeding.
 function readKill(ev) {
   const killer = ev.killer || ev.finisher || ev.dBNOMaker || null;
   const info = [ev.killerDamageInfo, ev.dBNODamageInfo, ev.finishDamageInfo].find(namesCause) || {};

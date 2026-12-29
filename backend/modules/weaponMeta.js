@@ -229,9 +229,8 @@ function prettifyCauser(name) {
     .trim() || "Unknown";
 }
 
-// Things that kill without being weapons, by the start of their asset name: the
-// variants differ only in the tail. Names follow PUBG's own dictionary
-// (test/fixtures/damageCauserName.json) without its notes in brackets.
+// What kills without being a weapon, by the start of the asset name: variants differ
+// in the tail. The names follow PUBG's dictionary, test/fixtures/damageCauserName.json.
 const CAUSER_LABELS = [
   [/^RedZone/i, "Red Zone"],
   [/^BlueZone/i, "Blue Zone"],

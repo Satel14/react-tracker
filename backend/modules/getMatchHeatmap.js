@@ -1,23 +1,13 @@
-const { getMapMeta } = require("./mapMeta");
 const { aggregateKey, addMatchPoints } = require("./heatmapAggregate");
+const { getMatchRecord, telemetryOf, playerIn } = require("./matchRecord");
+const { matchAnswer } = require("./matchAnswers");
+const { runMatchJob } = require("./matchJobs");
+const { logMatchFailure } = require("./matchLog");
 const { shardForMatch } = require("./pubgTelemetry");
-const { loadMatchBundle } = require("./matchLoader");
 const { readKill } = require("./killEvent");
 const { readXY, eventTime, isFocalActor } = require("./telemetryUtils");
-const { isRateLimited } = require("./playerRank/state");
 
-const heatmapCache = new Map();
-const inFlightHeatmap = new Map();
-
-const HEATMAP_CACHE_LIMIT = 200;
-
-function trimCache() {
-  while (heatmapCache.size > HEATMAP_CACHE_LIMIT) {
-    const oldestKey = heatmapCache.keys().next().value;
-    if (!oldestKey) break;
-    heatmapCache.delete(oldestKey);
-  }
-}
+const MAX_MATCHES_PER_REQUEST = 12;
 
 function extractHeatmapEvents(telemetry, { matchStartMs = 0, accountId = null, playerName = null } = {}) {
   const lowerName = typeof playerName === "string" && playerName.trim()
@@ -101,77 +91,42 @@ function extractHeatmapEvents(telemetry, { matchStartMs = 0, accountId = null, p
   return events;
 }
 
-async function buildHeatmap({ shard, matchId, accountId, playerName }) {
-  const bundle = await loadMatchBundle({ shard, matchId });
-  const matchAttributes = bundle.matchAttributes || {};
-  const rawMapName = matchAttributes.mapName || "";
-  const mapMeta = getMapMeta(rawMapName);
-  const matchStart = matchAttributes.createdAt || null;
-  const matchStartMs = matchStart ? Date.parse(matchStart) : NaN;
-
-  const telemetry = bundle.telemetry;
-  if (!Array.isArray(telemetry)) throw new Error("Telemetry payload malformed");
-
-  const events = extractHeatmapEvents(telemetry, { matchStartMs, accountId, playerName });
-
+// Where a player landed, killed and died, as the store and the map take it.
+function heatPoints(telemetry, { createdAt } = {}, who = {}) {
   const points = { drop: [], kill: [], death: [] };
-  for (const ev of events) {
-    if (points[ev.type]) points[ev.type].push({ x: ev.x, y: ev.y });
+  for (const { type, x, y } of extractHeatmapEvents(telemetry, { matchStartMs: Date.parse(createdAt), ...who })) {
+    points[type].push({ x, y });
   }
-  if (rawMapName && (accountId || playerName)) {
-    const key = aggregateKey({ shard: shardForMatch(shard), accountId, playerName, rawMapName });
-    addMatchPoints({ key, matchId, points }).catch(() => {});
-  }
-
-  return {
-    matchId,
-    rawMapName,
-    mapName: mapMeta.displayName,
-    mapSize: mapMeta.mapMax,
-    duration: Number(matchAttributes.duration) || null,
-    createdAt: matchStart,
-    events,
-  };
+  return points;
 }
 
-async function getMatchHeatmap({ shard, matchId, accountId, playerName }) {
-  if (!matchId) throw new Error("matchId is required");
-  if (!accountId && !playerName) throw new Error("accountId or playerName is required");
-
-  const cacheKey = `${shardForMatch(shard)}:${matchId}:${accountId || playerName}`;
-  const cached = heatmapCache.get(cacheKey);
-  if (cached) return cached;
-
-  const inFlight = inFlightHeatmap.get(cacheKey);
-  if (inFlight) return inFlight;
-
-  const run = (async () => {
-    try {
-      const result = await buildHeatmap({ shard, matchId, accountId, playerName });
-      heatmapCache.set(cacheKey, result);
-      trimCache();
-      return result;
-    } finally {
-      inFlightHeatmap.delete(cacheKey);
-    }
-  })();
-
-  inFlightHeatmap.set(cacheKey, run);
-  return run;
+async function getMatchPoints({ shard, matchId, accountId = null, playerName = null }, signal = null) {
+  const record = await getMatchRecord({ shard, matchId });
+  const focal = playerIn(record, { accountId, playerName });
+  if (!focal) return { rawMapName: record.attributes.mapName, points: null };
+  const points = await matchAnswer(`points:${record.key}:${focal.accountId ?? focal.name}`, signal, (wanted) =>
+    runMatchJob({ kind: "points", match: telemetryOf(record), focal }, wanted));
+  return { rawMapName: record.attributes.mapName, points };
 }
 
-async function warmHeatmapMatches({ shard, matchIds, accountId = null, playerName = null }, deps = {}) {
-  const buildOne = deps.buildOne || getMatchHeatmap;
-  const rateLimited = deps.isRateLimited || isRateLimited;
-  const ids = Array.isArray(matchIds) ? matchIds.slice(0, 12) : [];
-  for (const matchId of ids) {
-    if (rateLimited()) break;
+// Adds the points of these matches to the player's maps, and says how many of the
+// matches could not be read.
+async function warmHeatmapMatches({ shard, matchIds, accountId = null, playerName = null }, { signal = null, readOne = getMatchPoints, store = addMatchPoints } = {}) {
+  const read = [];
+  let failed = 0;
+  for (const matchId of (Array.isArray(matchIds) ? matchIds : []).slice(0, MAX_MATCHES_PER_REQUEST)) {
+    if (signal?.aborted) break;
     try {
-      await buildOne({ shard, matchId, accountId, playerName });
-    } catch (_e) {
-      // skip matches that fail to build (404 after retention, rate limit, etc.)
+      const { rawMapName, points } = await readOne({ shard, matchId, accountId, playerName }, signal);
+      const key = aggregateKey({ shard: shardForMatch(shard), accountId, playerName, rawMapName });
+      if (rawMapName && points) read.push({ key, matchId, points });
+    } catch (error) {
+      failed += 1;
+      logMatchFailure("heatmap", matchId, error);
     }
   }
+  if (read.length) await store({ matches: read });
+  return { failed };
 }
 
-module.exports = { getMatchHeatmap, extractHeatmapEvents, warmHeatmapMatches, shardForMatch };
+module.exports = { extractHeatmapEvents, heatPoints, warmHeatmapMatches, shardForMatch };

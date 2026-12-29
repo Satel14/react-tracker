@@ -4,7 +4,7 @@ const { clientKey } = require("./clientKey");
 const createHeatmapAggregateLimiter = (options = {}) =>
   rateLimit({
     windowMs: options.windowMs ?? 60 * 1000,
-    limit: options.limit ?? 10,
+    limit: options.limit ?? 40,
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: clientKey,
