@@ -1243,6 +1243,8 @@ const PlayerPage = ({ t }) => {
       },
     ];
 
+    // No matches means no average, and a zero would read as a very bad player.
+    const recent = (text) => (Number(matchSummary.total) > 0 ? text : "—");
     const resultBars = [
       {
         key: "wlPercentage",
@@ -1262,14 +1264,14 @@ const PlayerPage = ({ t }) => {
         key: "recentAvgKills",
         labelKey: "pages.player.charts.recentAvgKills",
         value: Number(matchSummary.avgKills || 0),
-        displayValue: Number(matchSummary.avgKills || 0).toFixed(2),
+        displayValue: recent(Number(matchSummary.avgKills || 0).toFixed(2)),
         max: 5,
       },
       {
         key: "recentAvgDamage",
         labelKey: "pages.player.charts.recentAvgDamage",
         value: Number(matchSummary.avgDamage || 0),
-        displayValue: `${Math.round(Number(matchSummary.avgDamage || 0))}`,
+        displayValue: recent(`${Math.round(Number(matchSummary.avgDamage || 0))}`),
         max: 500,
       },
     ];

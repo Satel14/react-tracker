@@ -77,6 +77,20 @@ test("the headshot bar names its matches when ranked ones are left out", async (
   expect(within(pane()).getByText("K/D")).toBeInTheDocument();
 });
 
+// "0.00 kills" reads as a very bad player; there is simply nothing to average.
+test("without recent matches their averages are a dash, not a zero", async () => {
+  const bar = (label) => within(pane()).getByText(label).parentElement.querySelector("strong").textContent;
+  await open({}, "/player/steam/PlayerA?tab=charts");
+  expect(bar(en.pages.player.charts.recentAvgKills)).toBe("—");
+  expect(bar(en.pages.player.charts.recentAvgDamage)).toBe("—");
+  document.body.innerHTML = "";
+
+  stubApi({ rank: () => found(profileOf("PlayerA", { matches: { summary: { total: 2, avgKills: 0, avgDamage: 41.6 }, items: [] } })) });
+  await openProfile("/player/steam/PlayerA?tab=charts");
+  expect(bar(en.pages.player.charts.recentAvgKills)).toBe("0.00");
+  expect(bar(en.pages.player.charts.recentAvgDamage)).toBe("42");
+});
+
 test("the labels are there in Ukrainian", async () => {
   setLanguage("ua");
   await open({ timePlayed: normal(45121, "13h") });
