@@ -51,7 +51,7 @@ describe("colour tokens", () => {
       "--accent", "--bg", "--border", "--brand", "--crate", "--danger",
       "--flight", "--nav-height", "--ok", "--rest", "--surface", "--text",
       "--text-faint", "--text-muted", "--text-strong", "--tier-gold", "--warn",
-      "--win", "--zone-emp", "--zone-red", "--zone-storm",
+      "--win", "--zone-blue", "--zone-emp", "--zone-red", "--zone-storm",
     ]);
   });
 
@@ -74,7 +74,7 @@ describe("colour tokens", () => {
   // band the map sits in, and a lighter ground than --bg, so it is the harder
   // of the two backgrounds to stay legible on.
   const overlayTokens = [
-    "--warn", "--zone-red", "--zone-storm", "--zone-emp", "--crate", "--flight",
+    "--warn", "--zone-red", "--zone-storm", "--zone-emp", "--zone-blue", "--crate", "--flight",
   ];
 
   it.each(overlayTokens)("%s clears the 3:1 non-text bar against --surface", (name) => {

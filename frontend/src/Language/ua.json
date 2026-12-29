@@ -534,7 +534,7 @@
             "aliveOf": "{alive} з {total} живих",
             "legend": "Позначення",
             "legendFocal": "Твоя команда",
-            "legendEnemy": "Суперник",
+            "legendEnemy": "Суперник, колір за командою",
             "legendDead": "Загиблий",
             "legendVehicle": "У транспорті",
             "legendParachute": "На парашуті",
@@ -544,6 +544,8 @@
             "legendKill": "Вбивство",
             "legendCrate": "Аірдроп",
             "legendFlight": "Маршрут літака і висадки",
+            "legendBlueZone": "Синя зона",
+            "legendNextZone": "Наступне коло",
             "legendHazard": "Небезпечна зона",
             "follow": "Стежити",
             "followHint": "Камера стежить за вибраним гравцем"

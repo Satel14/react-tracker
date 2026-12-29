@@ -341,6 +341,29 @@ describe("sharing the page with the map", () => {
   });
 });
 
+it("paints the blue zone blue and the next circle white, as the game does", () => {
+  const zones = [{ t: 0, bx: 4000, by: 4000, br: 3000, wx: 4200, wy: 4200, wr: 1000, phase: 1 }];
+  const rings = () => {
+    const seen = {};
+    const { container, unmount } = mount({ data: { ...data, zones } });
+    const { ctx } = container.querySelector(".replay-stage__layer--fx");
+    let radius = 0;
+    ctx.arc = (_x, _y, r) => { radius = Math.round((r * MAP) / 400); };
+    ctx.stroke = () => { seen[radius] = ctx.strokeStyle; };
+    fireEvent.pointerMove(container.querySelector(".replay-stage"), { pointerId: 9, clientX: 498, clientY: 298 });
+    run();
+    unmount();
+    return [seen[3000], seen[1000]];
+  };
+  vi.spyOn(window, "getComputedStyle").mockReturnValue({ getPropertyValue: (name) => name });
+  expect(rings()).toEqual(["--zone-blue", "--text-strong"]);
+  // Without a stylesheet the stand-ins keep the same meaning.
+  window.getComputedStyle.mockReturnValue({ getPropertyValue: () => "" });
+  const [blue, white] = rings().map((colour) => colour.match(/\d+/g).map(Number));
+  expect(blue[2]).toBeGreaterThan(blue[0] + 80);
+  expect(Math.min(...white)).toBeGreaterThan(220);
+});
+
 it("redraws at the new density when the browser zoom changes and the size does not", () => {
   const listeners = [];
   vi.stubGlobal("devicePixelRatio", 1);

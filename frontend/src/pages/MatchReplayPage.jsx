@@ -20,14 +20,17 @@ import { decodeReplay } from "../helpers/replayModel";
 import { buildFeedEvents } from "../helpers/replayFeed";
 import ReplayOverlays from "../component/charts/ReplayOverlays";
 import { LAYER_KEYS, readLayerPrefs, writeLayerPrefs } from "../helpers/replayPrefs";
+import { teamColor } from "../component/charts/replaySprites";
 
 const SPEEDS = [1, 2, 4, 8, 16];
+// Three of the map's team colours: an enemy has no colour of his own, his team has.
+const ENEMY_COLOURS = `conic-gradient(${[2, 6, 11].map((i, n) => `${teamColor(i)} ${n * 120}deg ${(n + 1) * 120}deg`).join(", ")})`;
 // A dozen things can be on the canvas at once and none of them is
 // self-explanatory. The swatch classes are styled to match what the canvas
 // paints, so the legend is the one place a viewer can learn the encoding.
 const LEGEND = [
   { key: "legendFocal", cls: "is-focal" },
-  { key: "legendEnemy", cls: "is-enemy" },
+  { key: "legendEnemy", cls: "is-enemy", background: ENEMY_COLOURS },
   { key: "legendKnocked", cls: "is-knocked" },
   { key: "legendDead", cls: "is-dead" },
   { key: "legendVehicle", cls: "is-vehicle" },
@@ -39,6 +42,8 @@ const LEGEND = [
   { key: "legendKill", cls: "is-kill" },
   { key: "legendCrate", cls: "is-crate" },
   { key: "legendFlight", cls: "is-flight" },
+  { key: "legendBlueZone", cls: "is-blue-zone" },
+  { key: "legendNextZone", cls: "is-next-zone" },
   { key: "legendHazard", cls: "is-hazard" },
 ];
 
@@ -384,7 +389,11 @@ const MatchReplayPage = ({ t }) => {
                   <span className="match-replay__legend-title">{t("pages.replay.legend")}</span>
                   {LEGEND.map((item) => (
                     <span key={item.key} className="match-replay__legend-item">
-                      <span className={`match-replay__swatch ${item.cls}`} aria-hidden="true" />
+                      <span
+                        className={`match-replay__swatch ${item.cls}`}
+                        style={item.background ? { background: item.background } : undefined}
+                        aria-hidden="true"
+                      />
                       {t(`pages.replay.${item.key}`)}
                     </span>
                   ))}

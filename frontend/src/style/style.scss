@@ -6578,6 +6578,8 @@ body {
     &.is-kill { background: var(--danger); border-radius: 1px; height: 3px; width: 14px; }
     &.is-crate { background: var(--crate); border-radius: 1px; }
     &.is-flight { background: var(--flight); border-radius: 1px; height: 3px; width: 14px; }
+    &.is-blue-zone { background: none; border: 2px solid var(--zone-blue); }
+    &.is-next-zone { background: none; border: 2px solid var(--text-strong); }
     &.is-hazard { background: var(--zone-red); }
   }
   &__layer {

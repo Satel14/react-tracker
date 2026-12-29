@@ -534,7 +534,7 @@
       "aliveOf": "{alive} of {total} alive",
       "legend": "Legend",
       "legendFocal": "Your team",
-      "legendEnemy": "Enemy",
+      "legendEnemy": "Enemy, coloured by team",
       "legendDead": "Dead",
       "legendVehicle": "In a vehicle",
       "legendParachute": "Parachuting",
@@ -544,6 +544,8 @@
       "legendKill": "Kill",
       "legendCrate": "Care package",
       "legendFlight": "Flight path and landings",
+      "legendBlueZone": "Blue zone",
+      "legendNextZone": "Next circle",
       "legendHazard": "Hazard zone",
       "follow": "Follow",
       "followHint": "Camera follows the selected player"
