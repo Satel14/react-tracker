@@ -1,6 +1,6 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { setRateLimited } = require("./state");
+const { setRateLimited, setCachedAccountId, lifetimeStatsCache } = require("./state");
 const { createParsePlayerRank } = require("./parsePlayerRank");
 
 const realFetch = global.fetch;
@@ -26,6 +26,9 @@ test("getPlayerExtras fails fast during cooldown when nothing is cached", async 
     return { ok: false, status: 429, statusText: "Too Many Requests", json: async () => ({}) };
   };
   const { getPlayerExtras } = createParsePlayerRank({ pubgApiKey: "test-key" });
+  const accountId = `account.${"c".repeat(32)}`;
+  setCachedAccountId("steam", "CooldownExtrasNeo", accountId);
+  lifetimeStatsCache.set(`steam:${accountId}:lifetime`, { value: {}, asOf: Date.now() });
 
   await assert.rejects(getPlayerExtras("steam", "CooldownExtrasNeo"), /Rate Limit/);
   assert.equal(calls.length, 0);

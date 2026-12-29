@@ -1033,3 +1033,25 @@ test("without the player's own record the party is unknown, not empty", async ()
   assert.equal(extras.party, null);
   assert.equal(extras.status, "partial");
 });
+
+// The region is a letter or two on a match card. Nobody should wait for it.
+test("reading a match's region is given up after three seconds", async (t) => {
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return AbortSignal.abort(new DOMException("timeout", "TimeoutError"));
+  });
+  t.mock.method(global, "fetch", async (_url, { signal }) => { throw signal.reason; });
+
+  const { doRequest } = createFakeDoRequest([
+    [`/players/${ENRICH_ACCOUNT}/survival_mastery`, { ok: true, json: async () => ({ data: { attributes: {} } }) }],
+    [`/players/${ENRICH_ACCOUNT}/weapon_mastery`, { ok: true, json: async () => ({ data: { attributes: { weaponSummaries: {} } } }) }],
+    [`/players/${ENRICH_ACCOUNT}`, { ok: true, json: async () => profileWithMatches(2) }],
+    ["/matches/", (url) => ({ ok: true, json: async () => matchWithAsset(url.split("/matches/")[1]) })],
+  ]);
+  const extras = await createService(async (url) => (await doRequest(url)).json())
+    .getMasteryExtras({ shard: "steam", accountId: ENRICH_ACCOUNT, playerName: "EnrichNeo" });
+  assert.deepEqual(limits, [3000, 3000]);
+  assert.deepEqual(extras.matchRegions, {});
+  assert.equal(extras.status, "ok");
+});

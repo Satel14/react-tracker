@@ -684,6 +684,8 @@ function createPlayerEnrichmentService({
     }
 
     return {
+      // Not for the page: this visitor's limit was reached, others may do better.
+      ownShare: [clanResult, masteryResult, weaponResult, partyResult].some(({ reason }) => reason?.ownShare),
       status: errors.length > 0 ? "partial" : "ok",
       error: errors.length > 0 ? errors.join("; ") : null,
       banType: profile?.banType || null,

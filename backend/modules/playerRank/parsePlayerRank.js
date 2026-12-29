@@ -620,7 +620,10 @@ function createParsePlayerRank({
   async function getPlayerExtras(platform, gameid) {
     const shard = resolveShard(platform);
     const text = String(gameid || "").trim();
-    const accountId = await findAccount(shard, text);
+    const accountId = getCachedAccountId(shard, text) || (isStrictAccountId(text) ? text : null);
+    // About seven requests a player, so only for one whose stats were looked up.
+    // The page always does that first.
+    if (!accountId || !lifetimeStatsCache.has(`${shard}:${accountId}:lifetime`)) throw playerNotFound();
 
     const extrasKey = `${shard}:${accountId}`;
     const cached = extrasCache.get(extrasKey);
@@ -641,8 +644,8 @@ function createParsePlayerRank({
     const run = (async () => {
       try {
         const playerName = currentName(shard, accountId) || text;
-        const extras = await getMasteryExtras({ shard, accountId, playerName });
-        extrasCache.set(extrasKey, { data: extras, timestamp: Date.now() });
+        const { ownShare, ...extras } = await getMasteryExtras({ shard, accountId, playerName });
+        if (!ownShare) extrasCache.set(extrasKey, { data: extras, timestamp: Date.now() });
         return extras;
       } finally {
         inFlightExtrasRequests.delete(extrasKey);

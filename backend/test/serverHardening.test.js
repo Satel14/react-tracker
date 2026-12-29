@@ -108,15 +108,15 @@ test("one visitor cannot use up PUBG for everybody", async () => {
       headers: { "Content-Type": "application/json", "cf-connecting-ip": visitor },
       body: JSON.stringify({ platform: "steam", gameId: name }),
     });
+  const board = (visitor) =>
+    json("/api/leaderboard/pc-eu/squad?season=division.bro.official.pc-2018-44", { headers: { "cf-connecting-ip": visitor } });
 
   const answers = [];
-  for (let i = 0; i < 40; i += 1) {
-    answers.push((await lookUp("203.0.113.50", "rank", `one${i}`)).body.message);
-    answers.push((await lookUp("203.0.113.50", "extras", `two${i}`)).body.message);
-  }
+  for (let i = 0; i < 40; i += 1) answers.push((await lookUp("203.0.113.50", "rank", `one${i}`)).body.message);
+  for (let i = 0; i < 10; i += 1) await lookUp("203.0.113.50", "locate", `two${i}`);
   assert.match(answers[0], /did not answer/, "the first lookups do go out");
-  assert.match(answers.at(-1), /Rate Limit/, "the share is spent");
-  assert.match((await lookUp("203.0.113.51", "rank", "three")).body.message, /did not answer/, "a neighbour has their own");
+  assert.match((await board("203.0.113.50")).body.message, /Rate Limit/, "the share is spent");
+  assert.match((await board("203.0.113.51")).body.message, /did not answer/, "a neighbour has their own");
 });
 
 test("security headers and the origin list are in force", async () => {
