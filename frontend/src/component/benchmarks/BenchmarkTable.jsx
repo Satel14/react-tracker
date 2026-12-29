@@ -63,6 +63,7 @@ const BenchmarkTable = ({ rows, t }) => {
 
   return (
     <table className="stats-by-rank__table">
+      <caption className="sr-only">{t("pages.statsByRank.table.caption")}</caption>
       <thead>
         <tr>
           <th scope="col">{t("pages.statsByRank.table.tier")}</th>

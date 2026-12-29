@@ -270,6 +270,7 @@
         "reports": "No PUBG Report encounters found for this player."
       },
       "reports": {
+        "filter": "Which encounters to show",
         "all": "All",
         "kill": "Kill",
         "death": "Death",
@@ -747,7 +748,7 @@
           "a": "PUBG’s data has no player pictures in it, and it does not say which Steam account belongs to whom, so there is no photo to show. In lists of players you see a drawn picture with the first two letters of the nickname instead. Privacy settings on Steam have nothing to do with it."
         },
         "reports": {
-          "q": "What is the PUBG Report tab?",
+          "q": "What is the Twitch Reports tab?",
           "a": "It looks up kills and deaths that were captured on Twitch streams, through the third-party pubg.report service. When a kill in a match happened to be on someone’s stream, that tab is where the clip is. It is separate from the official API, so a match can be complete here and have nothing in that tab."
         },
         "favorites": {
@@ -1067,6 +1068,7 @@
         "minutesAlive": "Minutes alive",
         "placement": "Teams beaten",
         "noKillShare": "Matches with no kills",
+        "caption": "What each tier does in a ranked match",
         "spread": "The large number is the match in the middle: half of that tier's sampled matches came out higher, half lower. The range under it holds the middle half of those matches. It would be wide even for a single player, because matches differ that much. Your profile shows averages, so compare yourself with the average.",
         "average": "average {mean}",
         "cellTitle": "Average {mean} ({low} – {high})"

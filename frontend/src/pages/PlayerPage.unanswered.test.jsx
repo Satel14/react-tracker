@@ -40,10 +40,12 @@ test("a name PUBG did not send is the saved one, or said to be unknown, never an
   const nameless = { platformInfo: { platformSlug: "steam", platformUserId: id, platformUserHandle: id }, unanswered: ["matches"] };
   const shownName = () => document.querySelector(".player-identity__name").textContent;
 
+  document.title = "PUBG player stats";
   stubApi({ rank: () => found(profileOf("Neo", nameless)) });
   const { unmount } = await openProfile(`/player/steam/${id}`, { wait: false });
   await settle();
   expect(shownName()).toBe(en.pages.favorites.nameless);
+  expect(document.title).toBe("PUBG player stats");
   unmount();
 
   window.localStorage.setItem("favorites", JSON.stringify({ [`steam:${id}`]: { id: `steam:${id}`, gameId: id, accountId: id, nickname: "Neo", platform: "steam", addedAt: 1 } }));
@@ -51,6 +53,7 @@ test("a name PUBG did not send is the saved one, or said to be unknown, never an
   await openProfile(`/player/steam/${id}`, { wait: false });
   await settle();
   expect(shownName()).toBe("Neo");
+  expect(document.title, "the address has only the id").toBe("Neo - PUBG stats, ranked RP and match history");
   openTab("Twitch Reports");
   await waitFor(() => expect(api.to("reports")[0].body.playerName).toBe("Neo"));
 });

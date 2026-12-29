@@ -35,6 +35,7 @@ import { resolveHistoryCandidate } from "../helpers/playerHistory";
 import { statNumber, statDisplay } from "../helpers/playerStats";
 import { withKnownName } from "../helpers/knownName";
 import { countWord } from "../helpers/countWord";
+import { playerTitle } from "../helpers/playerHeadMeta";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
@@ -705,6 +706,13 @@ const PlayerPage = ({ t }) => {
       cancelled = true;
     };
   }, [data?.profile?.status, platform, gameId]);
+
+  // Favourites open a player by account id, and the head made from the address
+  // has no name for one.
+  const handle = data?.platformInfo?.platformUserHandle;
+  useEffect(() => {
+    if (isAccountIdentifier(gameId) && handle && !isAccountIdentifier(handle)) document.title = playerTitle(handle);
+  }, [gameId, handle]);
 
   const handleUpdate = () => {
     fetchData(pastSeasonOf(data), { refresh: true });
@@ -1629,6 +1637,7 @@ const PlayerPage = ({ t }) => {
               size="small"
               className="player-season-select"
               value={reportsFilter}
+              aria-label={t("pages.player.reports.filter")}
               options={REPORT_FILTER_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
               onChange={(value) => reportsDispatch({ type: "setFilter", filter: value })}
             />

@@ -48,9 +48,12 @@ it("claims nothing about what is typical", async () => {
   expect(screen.getByTestId("lookup-answer").textContent).not.toMatch(/typical|normal/i);
 });
 
+// There from the start: a screen reader announces only what changes in a place
+// it already knows.
 it("answers nothing until a number is entered", () => {
   render(<DamageLookup rows={rows} t={t} />);
-  expect(screen.queryByTestId("lookup-answer")).not.toBeInTheDocument();
+  expect(screen.getByTestId("lookup-answer")).toBeEmptyDOMElement();
+  expect(screen.getByTestId("lookup-answer")).toHaveAttribute("aria-live", "polite");
 });
 
 // The note is what stops the control being read as "which tier am I". It is

@@ -40,7 +40,7 @@ const MapsTab = ({ matches = [], shard, accountId, playerName, t }) => {
         <>
           <div className="maps-tab__controls">
             <span className="maps-tab__label">{t("pages.maps.selectMap")}</span>
-            <Select className="maps-tab__select" value={selectedMap} onChange={setPicked} options={playedMaps} />
+            <Select className="maps-tab__select" aria-label={t("pages.maps.selectMap")} value={selectedMap} onChange={setPicked} options={playedMaps} />
           </div>
 
           <Suspense fallback={<HeatmapPlaceholder />}>

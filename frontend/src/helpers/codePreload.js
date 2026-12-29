@@ -5,7 +5,7 @@
 export const codePreloadScript = ({ player, ukrainian }) => `(function () {
   var files = location.pathname.indexOf("/player/") === 0 ? ${JSON.stringify(player)} : [];
   try {
-    if (location.pathname.indexOf("/ua/") === 0 || localStorage.getItem("lang") === "ua") {
+    if (location.pathname.indexOf("/ua/") === 0 || (localStorage.getItem("lang") || sessionStorage.getItem("visitLanguage")) === "ua") {
       files = files.concat(${JSON.stringify(ukrainian)});
     }
   } catch (e) {

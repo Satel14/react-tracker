@@ -9,6 +9,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.doUnmock("./ua.json");
   localStorage.clear();
+  sessionStorage.clear();
   document.documentElement.lang = "en";
   dictionary = await import("./dictionary");
   lang = await import("react-switch-lang");
@@ -104,5 +105,33 @@ describe("the language of an address", () => {
 
     localStorage.setItem("lang", "en");
     expect(dictionary.languageAt("/help")).toBe("en");
+  });
+
+  it("stays what it was when the page is loaded again", async () => {
+    await dictionary.openLanguage("ua");
+    const reload = async () => {
+      vi.resetModules();
+      return import("./dictionary");
+    };
+    dictionary = await reload();
+    expect(dictionary.languageAt("/help")).toBe("ua");
+    expect(dictionary.languageAt("/ranks")).toBe("en");
+
+    await dictionary.openLanguage("en");
+    expect(dictionary.languageAt("/help"), "from then on the language on screen counts").toBe("en");
+
+    sessionStorage.setItem("visitLanguage", "xx");
+    expect((await reload()).languageAt("/help")).toBe("en");
+  });
+
+  it("survives a browser that refuses storage", async () => {
+    const refuse = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+    try {
+      expect(dictionary.languageAt("/help")).toBe("en");
+      await dictionary.openLanguage("ua");
+      expect(dictionary.languageAt("/help")).toBe("ua");
+    } finally {
+      refuse.mockRestore();
+    }
   });
 });

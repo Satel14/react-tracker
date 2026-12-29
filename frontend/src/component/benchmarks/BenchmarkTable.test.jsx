@@ -20,6 +20,11 @@ const gold = {
     noKillShare: { share: 0.38, low: 0.35, high: 0.41 },
   },
 };
+it("says what the table is about to those who cannot see the heading above it", () => {
+  render(<BenchmarkTable rows={[gold]} t={(key) => key} />);
+  expect(screen.getByRole("table", { name: "pages.statsByRank.table.caption" })).toBeInTheDocument();
+});
+
 const diamond = {
   tier: "diamond", accounts: 600, lobbies: 320, publishable: true,
   metrics: {

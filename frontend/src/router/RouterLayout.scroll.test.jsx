@@ -70,6 +70,30 @@ test("a link to a section leaves the position to that section", () => {
   expect(scrollTo).not.toHaveBeenCalled();
 });
 
+// The address printed on every exported chart.
+test("a visit that begins at a section shows that section, a reload keeps its place", () => {
+  const scrollIntoView = vi.fn();
+  const section = document.body.appendChild(Object.assign(document.createElement("div"), { id: "matches", scrollIntoView }));
+  const loaded = vi.spyOn(performance, "getEntriesByType");
+  try {
+    loaded.mockReturnValue([{ type: "navigate" }]);
+    mount(["/player/1#matches"]).unmount();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    for (const type of ["reload", "back_forward"]) {
+      loaded.mockReturnValue([{ type }]);
+      mount(["/player/1#matches"]).unmount();
+    }
+    loaded.mockReturnValue([{ type: "navigate" }]);
+    mount(["/player/1#nowhere"]).unmount();
+    mount(["/player/1"]).unmount();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  } finally {
+    loaded.mockRestore();
+    section.remove();
+  }
+});
+
 // Without this a screen reader stays on a link that is no longer there and says
 // nothing about the page having changed.
 test("focus moves to the new page, and only then", () => {
