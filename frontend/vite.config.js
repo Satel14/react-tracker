@@ -13,6 +13,7 @@ import { CENSUS_DATA_FILES } from './src/helpers/censusDataFiles.js';
 import { renderSitemap, SITEMAP_FILE } from './src/helpers/sitemap.js';
 import { renderLlmsTxt, LLMS_TXT_FILE } from './src/helpers/llmsTxt.js';
 import { codePreloadScript, ownChunks } from './src/helpers/codePreload.js';
+import { CENSUS_FROM_PAGE, CENSUS_TAG_ID, censusJson } from './src/helpers/censusInPage.js';
 
 // Writes the sitemap from the route table instead of keeping a hand-written
 // copy in public/. The point is <lastmod>: a static file cannot carry a date,
@@ -268,6 +269,43 @@ const injectRankPreloadPlugin = () => {
   };
 };
 
+// See censusInPage.js. A virtual module, so Vite's own JSON handling never sees
+// the file.
+const censusInPage = () => {
+  const file = fileURLToPath(new URL('./src/data/tierCensus.json', import.meta.url));
+  const snapshot = JSON.parse(readFileSync(file, 'utf8'));
+  const moduleId = '\0tier-census';
+
+  return {
+    name: 'census-in-page',
+    apply: 'build',
+    enforce: 'pre',
+    resolveId(source) {
+      return source.endsWith('/data/tierCensus.json') ? moduleId : null;
+    },
+    load(id) {
+      return id === moduleId ? CENSUS_FROM_PAGE : null;
+    },
+    // At the end of the body: the app's own script waits for the whole document
+    // anyway, and the static text does not have to wait for these numbers.
+    transformIndexHtml: () => [{
+      tag: 'script',
+      attrs: { type: 'application/json', id: CENSUS_TAG_ID },
+      injectTo: 'body',
+      children: censusJson(snapshot),
+    }],
+    // Once the files are written: a build that stops earlier is reported by
+    // prerender-head as a missing index.html, whatever the reason was.
+    writeBundle(_options, bundle) {
+      const stamp = snapshot.capturedAt;
+      const holding = Object.values(bundle).filter((item) => stamp && item.type === 'chunk' && item.code.includes(stamp));
+      if (holding.length) {
+        this.error(`census-in-page: the nightly numbers are inside ${holding.map((item) => item.fileName).join(', ')}, which would rename it every day`);
+      }
+    },
+  };
+};
+
 // After the bundle, because the file names it writes are known only then.
 const injectCodePreload = () => ({
   name: 'inject-code-preload',
@@ -289,6 +327,7 @@ const injectCodePreload = () => ({
 
 export default defineConfig({
   plugins: [
+    censusInPage(),
     react(),
     injectRankPreloadPlugin(),
     injectCodePreload(),
