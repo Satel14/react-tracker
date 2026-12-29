@@ -114,7 +114,27 @@ test("the part PUBG did not send comes from the last answer, and the page is tol
   pubg.minutes(2);
   const healed = await look();
   assert.ok(!("stale" in healed));
-  assert.equal(healed.asOf, pubg.now - 2 * MIN, "lifetime was asked two minutes ago and is still good");
+  assert.equal(healed.asOf, pubg.now - 2 * MIN, "what did come two minutes ago is still good");
+});
+
+test("the normal half of the season is carried over the same way", async () => {
+  pubg.newPlayer();
+  await look();
+  pubg.minutes(31);
+  pubg.faults.season = 503;
+  const data = await look();
+  assert.equal(data.season.breakdown.normal.kills.value, 40);
+  assert.equal(data.stale, true);
+  assert.ok(!("unanswered" in data));
+});
+
+test("the lifetime numbers are not asked for again with every season", async () => {
+  pubg.newPlayer();
+  await look();
+  pubg.minutes(5);
+  await look(LAST_SEASON);
+  assert.equal(pubg.count("season"), 2, "sanity: the other season was asked for");
+  assert.equal(pubg.count("lifetime"), 1);
 });
 
 test("an incomplete answer does not cost the last complete one", async () => {
@@ -209,6 +229,18 @@ test("when no match file loads the list is unknown", async () => {
   assert.equal(data.matches.missing, 3);
 });
 
+test("match files that failed are asked for again with the next lookup, not with every view", async () => {
+  pubg.newPlayer(4);
+  pubg.faults.match = 503;
+  await look();
+  const asked = pubg.count("match");
+  for (let view = 0; view < 2; view += 1) {
+    pubg.now += 50 * 1000;
+    assert.deepEqual((await look()).unanswered, ["matches"]);
+  }
+  assert.equal(pubg.count("match"), asked);
+});
+
 test("without a season list the season is unknown, not empty", async () => {
   pubg.newPlayer();
   seasonCatalogCache.clear();
@@ -220,6 +252,16 @@ test("without a season list the season is unknown, not empty", async () => {
   pubg.faults = {};
   pubg.minutes(2);
   assert.equal(rankOf(await look()), "Crystal 1");
+});
+
+test("a season shown without the list of seasons is asked for again soon", async () => {
+  pubg.newPlayer();
+  seasonCatalogCache.clear();
+  pubg.faults.seasons = 503;
+  const data = await look(SEASON);
+  assert.equal(rankOf(data), "Crystal 1");
+  assert.deepEqual(data.seasons, []);
+  assert.equal(data.nextUpdateAt, pubg.now + 2 * MIN);
 });
 
 // One visitor who has used up their share must not decide what the others see.

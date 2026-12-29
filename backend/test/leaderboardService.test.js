@@ -116,6 +116,24 @@ test("an older copy served because PUBG did not answer says so and keeps its own
   assert.strictEqual(fresh.fetchedAt, clock.now);
 });
 
+test("a failure that is news leaves its stack in the log although an older board was served", async (t) => {
+  withClock(t);
+  const logged = t.mock.method(console, "error", () => {});
+  let broken = false;
+  const { service } = makeService({
+    cacheDuration: -1,
+    doRequest: async () => {
+      if (broken) throw new TypeError("odd shape");
+      return rawPayload;
+    },
+  });
+  await service.getLeaderboard(board);
+  broken = true;
+  assert.strictEqual((await service.getLeaderboard(board)).stale, true);
+  assert.strictEqual(logged.mock.callCount(), 1);
+  assert.match(logged.mock.calls[0].arguments[0], /TypeError: odd shape\n\s+at /);
+});
+
 test("visitors asking for one board at the same time share one request", async () => {
   let asked = 0;
   let release;

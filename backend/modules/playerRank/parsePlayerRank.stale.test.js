@@ -94,6 +94,19 @@ test("during the pause a known player is answered however he is asked for", asyn
   assert.deepEqual(pubg.asked, []);
 });
 
+test("during the pause an old copy is found by an id or a season nobody has asked with before", async () => {
+  for (const wayToAsk of [({ id }) => [id], ({ name }) => [name, SEASON], ({ id }) => [id, SEASON]]) {
+    pubg.newDay();
+    pubg.newPlayer();
+    await look();
+    pubg.minutes(40);
+    setRateLimited();
+    const data = await look(...wayToAsk(pubg.player));
+    assert.equal(data.season.rankedInfo.label, "Crystal 1", String(wayToAsk));
+    assert.equal(data.stale, true);
+  }
+});
+
 test("the mark belongs to the answer, not to the copy in memory", async () => {
   pubg.newPlayer();
   await look();
