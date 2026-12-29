@@ -85,42 +85,70 @@ test("extractHeatmapEvents classifies a kill when the focal player is only named
   assert.equal(kill.distance, 30); // 3000 cm -> 30 m
 });
 
-// --- batch warming respects the rate-limit cooldown ---
-const { warmHeatmapMatches } = require("./getMatchHeatmap");
+// --- reading a player's matches ---
+const { warmHeatmapMatches, heatPoints } = require("./getMatchHeatmap");
+const { setRateLimited } = require("./playerRank/state");
 
-test("warmHeatmapMatches builds each match id in order until rate-limited", async () => {
+const points = { drop: [{ x: 1, y: 2 }], kill: [], death: [] };
+const warm = async (matchIds, readOne, signal) => {
+  const stored = [];
+  const store = async ({ matches }) => { stored.push(matches); };
+  const { failed } = await warmHeatmapMatches({ shard: "psn", matchIds, accountId: "account.me", playerName: "Me" }, { readOne, store, signal });
+  return { failed, stored };
+};
+
+test("warmHeatmapMatches reads each match in order and stores them in one go", async () => {
   const calls = [];
-  let limited = false;
-  await warmHeatmapMatches(
-    { shard: "steam", matchIds: ["m1", "m2", "m3", "m4"], accountId: "account.me" },
-    {
-      buildOne: async ({ matchId }) => { calls.push(matchId); if (matchId === "m2") limited = true; },
-      isRateLimited: () => limited,
-    }
-  );
-  assert.deepEqual(calls, ["m1", "m2"]); // m3/m4 skipped once the cooldown trips
+  const { failed, stored } = await warm(["m1", "m2"], async ({ matchId }) => { calls.push(matchId); return { rawMapName: "Baltic_Main", points }; });
+  assert.deepEqual(calls, ["m1", "m2"]);
+  assert.equal(failed, 0);
+  assert.deepEqual(stored, [[
+    { key: "console:account.me:Baltic_Main", matchId: "m1", points },
+    { key: "console:account.me:Baltic_Main", matchId: "m2", points },
+  ]]);
 });
 
-test("warmHeatmapMatches swallows per-match build errors and keeps going", async () => {
+test("a match that cannot be read is counted and the rest go on", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const { failed, stored } = await warm(["m1", "m2", "m3"], async ({ matchId }) => {
+    if (matchId !== "m2") throw new Error("build failed");
+    return { rawMapName: "Baltic_Main", points };
+  });
+  assert.equal(failed, 2);
+  assert.deepEqual(stored[0].map((m) => m.matchId), ["m2"]);
+  assert.match(log.mock.calls[0].arguments[0], /heatmap of m1 failed: Error: build failed/);
+});
+
+test("a pause on player lookups does not stop matches, which PUBG does not count", async () => {
+  setRateLimited();
+  const { failed, stored } = await warm(["m1"], async () => ({ rawMapName: "Baltic_Main", points }));
+  assert.deepEqual([failed, stored.length], [0, 1]);
+});
+
+test("a match the player was not in adds nothing and is no failure", async () => {
+  const { failed, stored } = await warm(["m1"], async () => ({ rawMapName: "Baltic_Main", points: null }));
+  assert.deepEqual([failed, stored], [0, []]);
+});
+
+test("nothing more is read for a visitor who left", async () => {
+  const gone = new AbortController();
   const calls = [];
-  await warmHeatmapMatches(
-    { shard: "steam", matchIds: ["m1", "m2"], accountId: "account.me" },
-    {
-      buildOne: async ({ matchId }) => { calls.push(matchId); throw new Error("build failed"); },
-      isRateLimited: () => false,
-    }
-  );
-  assert.deepEqual(calls, ["m1", "m2"]);
+  await warm(["m1", "m2", "m3"], async ({ matchId }) => { calls.push(matchId); gone.abort(); return { rawMapName: "Baltic_Main", points }; }, gone.signal);
+  assert.deepEqual(calls, ["m1"]);
 });
 
 test("warmHeatmapMatches caps the batch at 12 matches", async () => {
   const calls = [];
-  const ids = Array.from({ length: 20 }, (_, i) => `m${i}`);
-  await warmHeatmapMatches(
-    { shard: "steam", matchIds: ids, accountId: "account.me" },
-    { buildOne: async ({ matchId }) => { calls.push(matchId); }, isRateLimited: () => false }
-  );
+  await warm(Array.from({ length: 20 }, (_, i) => `m${i}`), async ({ matchId }) => { calls.push(matchId); return { rawMapName: "Baltic_Main", points }; });
   assert.equal(calls.length, 12);
+});
+
+test("heatPoints keeps the places alone, one list per layer", () => {
+  assert.deepEqual(heatPoints(telemetry, { createdAt: "2026-01-01T00:00:00Z" }, { accountId: "account.me" }), {
+    drop: [{ x: 3000, y: 4000 }],
+    kill: [{ x: 5100, y: 5200 }],
+    death: [{ x: 6000, y: 7000 }],
+  });
 });
 
 // Players land 1-5 times a match (Taego's Comeback BR, redeploy towers) and the
@@ -163,4 +191,9 @@ test("a blank damage block loses to the one that names the weapon", () => {
 
   assert.equal(kill.weapon, "WeapHK416_C");
   assert.equal(kill.distance, 50);
+});
+
+test("somebody else's kills are not added because the name in the request is theirs", () => {
+  const events = extractHeatmapEvents(telemetry, { matchStartMs: 0, accountId: "account.me", playerName: "X" });
+  assert.deepEqual(events.map((e) => e.type), ["drop", "kill", "death"]);
 });

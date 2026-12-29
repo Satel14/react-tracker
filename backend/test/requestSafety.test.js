@@ -75,6 +75,7 @@ test("names and ids are short single-line text", async (t) => {
     ["/api/player/reports", { playerName: "ok", accountId: long }],
     ["/api/player/reports", { playerName: "a\nb" }],
     ["/api/player/steamid", { text: "x".repeat(301) }],
+    ["/api/player/heatmap/aggregate", { accountId: ACCOUNT, map: "Baltic_Main", matchIds: ["../players"] }],
   ];
   for (const [path, body] of cases) {
     const res = await app.post(path, body);
@@ -149,6 +150,7 @@ test("every route that costs something has a per-visitor limit", async (t) => {
     ["/api/player/nintendo/x/card.png"],
     [`/api/match/${"x".repeat(65)}/replay`],
     [`/api/match/${"x".repeat(65)}/analysis`],
+    [`/api/match/${"x".repeat(65)}/scoreboard`],
     ["/api/leaderboard/nowhere/squad"],
     ["/api/seasons/nowhere"],
     ["/api/census/distribution"],

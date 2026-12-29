@@ -214,3 +214,14 @@ test("degenerate inputs never throw and stay usable", () => {
     assert.equal(clock.timeOf({ _T: "LogPlayerKillV2", _D: wallAt(10) }), null);
   }
 });
+
+test("the account id decides who the focal player is, the name only without one", () => {
+  const { isFocalActor } = require("./telemetryUtils");
+  const alice = { accountId: "account.alice", name: "Alice" };
+  assert.equal(isFocalActor(alice, "account.alice", "bob"), true);
+  assert.equal(isFocalActor(alice, "account.bob", "alice"), false, "another player's id with this name");
+  assert.equal(isFocalActor(alice, null, "alice"), true);
+  assert.equal(isFocalActor({ name: "Alice" }, "account.alice", "alice"), true, "an actor the log gave no id");
+  assert.equal(isFocalActor({ accountId: "", name: "" }, "account.alice", null), false);
+  assert.equal(isFocalActor(null, "account.alice", "alice"), false);
+});

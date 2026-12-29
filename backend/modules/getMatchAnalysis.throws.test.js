@@ -1,23 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-
-// Same stubbing shape as getMatchAnalysis.cache.test.js: replace the bundle
-// loader before the module under test requires it, so the payload can be
-// asserted for real rather than by reading the source.
-const matchLoader = require("./matchLoader");
-let bundle = null;
-matchLoader.loadMatchBundle = async () => bundle;
-delete require.cache[require.resolve("./getMatchAnalysis")];
-const { getMatchAnalysis } = require("./getMatchAnalysis");
-
-const matchAttributes = { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
-const matchPayload = {
-  data: { attributes: matchAttributes },
-  included: [
-    { type: "participant", id: "p1", attributes: { stats: { playerId: "account.me", name: "Me", kills: 1, damageDealt: 100 } } },
-    { type: "roster", id: "r1", attributes: { won: "true", stats: { rank: 1, teamId: 10 } }, relationships: { participants: { data: [{ id: "p1" }] } } },
-  ],
-};
+const { analyseTelemetry } = require("./getMatchAnalysis");
 
 const actor = (accountId, name, x = 100000, y = 100000) => ({
   accountId, name, teamId: 10, health: 100, location: { x, y, z: 0 },
@@ -44,12 +27,11 @@ const telemetry = [
     damageTypeCategory: "Damage_Explosion_Grenade", damageCauserName: "ProjGrenade_C" },
 ];
 
-test("the analysis payload carries the focal player's own throw counts", async () => {
+test("the analysis payload carries the focal player's own throw counts", () => {
   // The Damage tab renders this block, and it waits on THIS payload -- the
   // replay payload is heavier and loads separately, so reading throws from
   // there would make the block appear late.
-  bundle = { matchShard: "steam", matchAttributes, matchPayload, telemetry };
-  const result = await getMatchAnalysis({ shard: "steam", matchId: "throws-1", accountId: "account.me" });
+  const result = analyseTelemetry(telemetry, { accountId: "account.me" });
 
   assert.equal(result.throws.totalThrown, 3, "the enemy frag must not be counted");
   assert.equal(result.throws.totalDamage, 55, "only my own frag's damage");
@@ -59,12 +41,11 @@ test("the analysis payload carries the focal player's own throw counts", async (
   );
 });
 
-test("grenade damage never exceeds the dealt total it is quoted against", async () => {
+test("grenade damage never exceeds the dealt total it is quoted against", () => {
   // The panel prints "of your N damage, grenades dealt M". parseDamage keeps
   // Damage_Explosion, so M is inside N by construction -- and if the attackId
   // join ever picked up another player's damage, this is what would catch it.
-  bundle = { matchShard: "steam", matchAttributes, matchPayload, telemetry };
-  const result = await getMatchAnalysis({ shard: "steam", matchId: "throws-2", accountId: "account.me" });
+  const result = analyseTelemetry(telemetry, { accountId: "account.me" });
 
   assert.ok(
     result.throws.totalDamage <= result.damage.dealt.total,

@@ -21,8 +21,7 @@ const DAMAGE_CAPABLE = new Set([
   "Item_Weapon_BluezoneGrenade_C",
 ]);
 
-// What an unnamed throwable is called. weaponMeta names 8 of the 9 kinds seen
-// live; Item_Weapon_CoverStructDropHandFlare_C is the one it does not.
+// What a throwable without a name of its own is called.
 const GENERIC_NAME = "Throwable";
 
 // A dead-centre origin is telemetry's "unknown", not a real map position. Same
@@ -35,21 +34,21 @@ function readPoint(loc) {
 }
 
 // attackId -> { damage, at, x, y } for the earliest LOCATED damage of that
-// attack. Sum over every hit, but keep only the first point.
+// attack. Sum over every hit `counts` lets through, but keep only the first point.
 //
 // A zero-damage event is a hit that took nothing off, and there are plenty: 16
 // of the 27 damage events on a throw in one measured match. Twelve of those were
 // one molotov burning a victim already at 0 health -- the fire keeps ticking on a
 // body. Excluded on purpose, because both the map legend ("throw that dealt
 // damage") and the Damage tab claim damage, and counting a zero contradicts them.
-function indexHits(events, timeOf) {
+function indexHits(events, timeOf, counts = () => true) {
   const hits = new Map();
   for (const ev of events) {
     if (ev?._T !== "LogPlayerTakeDamage") continue;
     const id = ev.attackId;
     if (id == null) continue;
     const amount = Number(ev.damage);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (!Number.isFinite(amount) || amount <= 0 || !counts(ev)) continue;
     const at = timeOf ? timeOf(ev) : null;
     const point = readPoint(ev.victim?.location);
     const entry = hits.get(id) || { damage: 0, at: null, x: null, y: null };
@@ -142,7 +141,8 @@ function throwCountsFor(telemetry, { accountId = null, playerName = null } = {})
   const accountKey = typeof accountId === "string" && accountId.trim() ? accountId.trim() : null;
   const lowerName = typeof playerName === "string" && playerName.trim() ? playerName.trim().toLowerCase() : null;
 
-  const hits = indexHits(events, null);
+  // The tab quotes this against the damage dealt, which leaves out damage to oneself.
+  const hits = indexHits(events, null, (ev) => !isFocalActor(ev.victim, accountKey, lowerName));
   const kinds = new Map();
   let totalThrown = 0;
   let totalDamage = 0;
