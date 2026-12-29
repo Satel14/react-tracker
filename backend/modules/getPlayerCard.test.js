@@ -98,6 +98,30 @@ test("the card says which matches its numbers count", async () => {
   assert.match(lastSvg, /Normal matches, all seasons/);
 });
 
+test("a rank PUBG did not send is left out, not called unranked", async () => {
+  const lineUnderTheName = async (unanswered) => {
+    rankImpl = async () => ({ data: { ...rankResult.data, season: { rankedInfo: null }, unanswered } });
+    await buildCardPng({ platform: "steam", gameId: "Ninja" });
+    return /letter-spacing="3">\s*(STEAM[^<]*?)\s*</.exec(lastSvg)[1];
+  };
+  assert.equal(await lineUnderTheName(["ranked"]), "STEAM");
+  assert.equal(await lineUnderTheName(["season", "matches"]), "STEAM - Unranked");
+  assert.equal(await lineUnderTheName(undefined), "STEAM - Unranked");
+});
+
+test("a card without the rank gets it two minutes later", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T12:00:00Z") });
+  const card = () => getPlayerCard({ platform: "steam", gameId: "Waiting" });
+  rankImpl = async () => ({ data: { ...rankResult.data, season: { rankedInfo: null }, unanswered: ["ranked"] } });
+  await card();
+  assert.doesNotMatch(lastSvg, / RP/);
+
+  rankImpl = async () => rankResult;
+  t.mock.timers.tick(2 * 60 * 1000);
+  await card();
+  assert.match(lastSvg, /Diamond - 4,200 RP/);
+});
+
 test("buildCardPng throws 'Player not found' when parsePlayerRank yields nothing", async () => {
   rankImpl = async () => null;
   await assert.rejects(

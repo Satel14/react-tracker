@@ -2,7 +2,9 @@ const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
 const RAW_ID = `account.${"a".repeat(32)}`;
+const RANKED = { label: "Gold 2", currentRankPoint: 2300, iconUrl: "/gold-2.webp" };
 let handle;
+let unanswered; // the parts of the profile PUBG did not send
 
 // Before the controller loads, so that no lookup leaves the machine.
 const rankPath = require.resolve("../modules/getPlayerRank");
@@ -14,7 +16,8 @@ require.cache[rankPath] = {
     parsePlayerRank: async () => ({
       data: {
         platformInfo: { platformSlug: "steam", platformUserHandle: handle, avatarUrl: "data:image/svg+xml;utf8,x" },
-        season: { rankedInfo: { label: "Gold 2", currentRankPoint: 2300, iconUrl: "/gold-2.webp" } },
+        season: { rankedInfo: unanswered?.includes("ranked") ? null : RANKED },
+        unanswered,
       },
     }),
   },
@@ -29,6 +32,7 @@ beforeEach(() => {
   statements = [];
   answer = async () => ({ rows: [] });
   handle = "Neo";
+  unanswered = undefined;
   __setRecentSearchesPool({
     query: (text) => {
       statements.push(text.trim().split(/\s/)[0]);
@@ -91,6 +95,23 @@ test("a player is listed by name, and not at all while the name is unknown", asy
   handle = "Trinity";
   await lookUp({ gameId: RAW_ID });
   assert.deepEqual(await listed(), ["Trinity"]);
+});
+
+// The home page shows a row without a rank as "Unranked".
+test("a rank PUBG did not send does not replace the one in the list", async () => {
+  const ranks = async () => (await getRecentSearches(10)).map((item) => [item.gameId, item.rankLabel]);
+  await lookUp();
+
+  unanswered = ["ranked"];
+  const res = await lookUp();
+  assert.ok(res.body.data.data.platformInfo, "the page still gets its answer");
+  handle = "Trinity";
+  await lookUp({ gameId: "Trinity" });
+  assert.deepEqual(await ranks(), [["Neo", "Gold 2"]]);
+
+  unanswered = ["season", "matches"];
+  await lookUp({ gameId: "Trinity" });
+  assert.deepEqual(await ranks(), [["Trinity", "Gold 2"], ["Neo", "Gold 2"]], "the list has no use for the other parts");
 });
 
 test("a look at an older season is not a search", async () => {

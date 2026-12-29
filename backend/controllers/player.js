@@ -55,6 +55,8 @@ module.exports.getPlayerData = async (req, res) => {
       if (canonicalHandle && canonicalHandle !== platformInfo.platformUserHandle) {
         platformInfo.platformUserHandle = canonicalHandle;
       }
+      // The list shows a row without a rank as unranked, which PUBG did not say.
+      if (data.data.unanswered?.includes("ranked")) return res.status(200).json({ status: 200, data });
 
       if (!NOT_A_SEARCH.has(source)) {
         const rankedInfo = data?.data?.season?.rankedInfo || null;
@@ -226,7 +228,7 @@ module.exports.getPlayerCard = async (req, res) => {
     const buffer = await getPlayerCard({ platform, gameId, onlyKnown: isEmbedded(req) });
     res.set({
       "Content-Type": "image/png",
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": "public, max-age=120",
       "Content-Length": buffer.length,
       "Cross-Origin-Resource-Policy": "cross-origin",
     });

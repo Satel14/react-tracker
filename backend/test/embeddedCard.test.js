@@ -73,6 +73,7 @@ test("a player who was just looked up can be shown on any page", async (t) => {
   assert.equal(res.headers.get("content-type"), "image/png");
   assert.equal(res.body.subarray(1, 4).toString(), "PNG");
   assert.equal(res.headers.get("cross-origin-resource-policy"), "cross-origin", "or a browser refuses to show it there");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=120", "no longer than the server keeps it");
 
   // Past the half hour in which the numbers count as fresh.
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 40 * 60 * 1000 });
