@@ -1,4 +1,6 @@
-// Wire decoder for the replay payload (format 2).
+import { readOut } from "./replayLives";
+
+// Wire decoder for the replay payload (format 2 and later).
 //
 // The backend ships positions and shots column-wise: parallel arrays instead of
 // arrays of objects, with t/x/y first-difference coded so a steady walk becomes
@@ -82,7 +84,7 @@ const decodePositions = (positions) => {
 const decodePlayers = (players) =>
   asArray(players).map((p) => {
     const player = p && typeof p === "object" ? p : {};
-    return { ...player, positions: decodePositions(player.positions) };
+    return { ...player, positions: decodePositions(player.positions), out: readOut(player.out) };
   });
 
 // The row count is the SHORTEST column, so a key listed here that the backend
