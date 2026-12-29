@@ -712,9 +712,16 @@ const PlayerPage = ({ t }) => {
       syncFavoriteState();
     };
 
+    // How the other tabs announce it. Without a key the whole storage was wiped.
+    const onStorageUpdated = (event) => {
+      if (event.key === "favorites" || event.key === null) syncFavoriteState();
+    };
+
     window.addEventListener(FAVORITES_UPDATED_EVENT, onFavoritesUpdated);
+    window.addEventListener("storage", onStorageUpdated);
     return () => {
       window.removeEventListener(FAVORITES_UPDATED_EVENT, onFavoritesUpdated);
+      window.removeEventListener("storage", onStorageUpdated);
     };
   }, [syncFavoriteState]);
 

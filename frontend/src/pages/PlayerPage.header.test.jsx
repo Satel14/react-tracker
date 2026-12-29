@@ -1,7 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
+import { clearFavorites, getFavorites, toggleFavorite } from "../cookie/store";
 import { S43, S44, browserStubs, extrasOf, found, openProfile, openTab, profileOf, reply, seasonOf, settle, stubApi } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -40,6 +41,48 @@ test("the rank of the season being played needs no name", async () => {
   await openProfile();
   expect(header().queryByText(/Season #/)).not.toBeInTheDocument();
   expect(chips()).toEqual(["STEAM", "Gold 3"]);
+});
+
+// The click goes by what is stored, so a heart that shows something else does the
+// opposite of what it says: "Add Favorite" removed the player.
+describe("the heart follows what another tab does", () => {
+  const { addFavorite: add, removeFavorite: remove } = en.other.words;
+  const heart = (name) => screen.findByRole("button", { name: new RegExp(name) });
+  const storageEvent = (key) => act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+  const inAnotherTab = async (change, key = "favorites") => {
+    // Another tab changes the storage without telling this window anything but
+    // the browser's own event.
+    const silence = vi.spyOn(window, "dispatchEvent").mockImplementation(() => true);
+    await change();
+    silence.mockRestore();
+    await storageEvent(key);
+  };
+
+  test("added there, it is removed here with one click, and the other way round", async () => {
+    stubApi();
+    await openProfile();
+    fireEvent.click(await heart(add));
+    await heart(remove);
+    const saved = Object.values(await getFavorites())[0];
+
+    await inAnotherTab(() => toggleFavorite(saved));
+    expect(await heart(add)).toBeInTheDocument();
+    await inAnotherTab(() => toggleFavorite(saved));
+    expect(await heart(remove)).toBeInTheDocument();
+
+    fireEvent.click(await heart(remove));
+    await waitFor(async () => expect(Object.keys(await getFavorites())).toHaveLength(0));
+  });
+
+  test("a storage wiped as a whole counts as a change too", async () => {
+    stubApi();
+    await openProfile();
+    fireEvent.click(await heart(add));
+    await heart(remove);
+    // localStorage.clear() elsewhere arrives without a key.
+    await inAnotherTab(clearFavorites, null);
+    expect(await heart(add)).toBeInTheDocument();
+  });
 });
 
 // Both arrive after the profile. Without their room the tabs below jumped 100 px
