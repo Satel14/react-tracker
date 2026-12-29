@@ -162,3 +162,10 @@ test("an empty board is never kept and never replaces a good one", async (t) => 
   assert.strictEqual(kept.entries[0].name, "Alpha");
   assert.strictEqual(kept.stale, true);
 });
+
+test("the season list is the one of the shard behind a region or platform", async () => {
+  const asked = [];
+  const { service } = makeService({ getSeasonCatalog: async (shard) => { asked.push(shard); return { currentSeasonId: "s" }; } });
+  for (const platform of ["pc-eu", "pc-kakao", "steam", "psn", "xbl", undefined]) await service.getSeasons(platform);
+  assert.deepStrictEqual(asked, ["steam", "steam", "steam", "psn", "xbox", "steam"]);
+});

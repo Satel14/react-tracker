@@ -43,8 +43,8 @@ test("validate(unknown) returns an empty array", () => {
   assert.deepStrictEqual(LeaderboardController.validate("nope"), []);
 });
 
-// The page asks for the season list of the region it shows, not of a platform.
-test("the season list is only given for a region the page has", async () => {
+// The page asks for the season list of the region it shows.
+test("the season list is given for every region and platform, and for nothing else", async () => {
   const { validationResult } = require("express-validator");
   const accepts = async (platform) => {
     const req = { params: { platform }, query: {} };
@@ -52,5 +52,6 @@ test("the season list is only given for a region the page has", async () => {
     return validationResult(req).isEmpty();
   };
   for (const region of ["pc-na", "pc-eu", "pc-as", "pc-sea", "pc-sa", "pc-kakao"]) assert.strictEqual(await accepts(region), true, region);
-  for (const other of ["steam", "nowhere", "pc-eu/../x", ""]) assert.strictEqual(await accepts(other), false, other);
+  for (const platform of ["steam", "kakao", "xbox", "xbl", "psn", "stadia"]) assert.strictEqual(await accepts(platform), true, platform);
+  for (const other of ["nowhere", "pc-eu/../x", ""]) assert.strictEqual(await accepts(other), false, other);
 });

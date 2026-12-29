@@ -1,12 +1,14 @@
 const { mapLeaderboard } = require("./leaderboardMapper");
-const { resolveRegion, SEASON_SHARD } = require("./regions");
+const { resolveRegion, LEADERBOARD_REGIONS, SEASON_SHARD } = require("./regions");
+const { resolveShard } = require("../playerRank/platform");
 const { logFailure } = require("../logFailure");
 
 function createLeaderboardService({ doRequest, getSeasonCatalog, leaderboardCache, cacheDuration }) {
   const inFlight = new Map();
 
-  async function getSeasons() {
-    return getSeasonCatalog(SEASON_SHARD);
+  // All board regions share the season list of PC accounts, consoles have theirs.
+  async function getSeasons(platform = SEASON_SHARD) {
+    return getSeasonCatalog(LEADERBOARD_REGIONS.includes(platform) ? SEASON_SHARD : resolveShard(platform));
   }
 
   // Everybody who asks for a board while it is on its way gets the same answer.

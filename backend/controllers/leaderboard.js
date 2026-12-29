@@ -1,5 +1,6 @@
 const { param, query, validationResult } = require("express-validator");
 const MESSAGE = require("../constant/responseMessage");
+const { PLATFORMS } = require("../constant/anyConfig");
 const { sendFailure } = require("../modules/failure");
 const { getLeaderboard, getSeasons } = require("../modules/getLeaderboard");
 const { LEADERBOARD_REGIONS } = require("../modules/leaderboard/regions");
@@ -33,7 +34,7 @@ module.exports.getSeasons = async (req, res) => {
     if (!errors.isEmpty()) {
       return res.status(422).json({ status: 422, message: MESSAGE.VALIDATOR.ERROR });
     }
-    const data = await getSeasons();
+    const data = await getSeasons(req.params.platform);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
     return fail(req, res, e);
@@ -58,9 +59,9 @@ module.exports.validate = (method) => {
           .trim()
           .matches(/^division\.bro\.official\.[a-z0-9.-]{1,48}$/i),
       ];
-    // The page names the region it shows. All of them share the PC season list.
+    // The page names the region it shows.
     case "getSeasons":
-      return [param("platform").isIn(LEADERBOARD_REGIONS)];
+      return [param("platform").isIn([...LEADERBOARD_REGIONS, ...PLATFORMS])];
     default:
       return [];
   }
