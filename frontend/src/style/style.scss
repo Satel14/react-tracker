@@ -158,6 +158,12 @@ body {
     padding: 96px 0;
   }
 
+  // The footer waits for the page. Under the spinner it would stand in the first
+  // screen and jump out of it a moment later.
+  .content:has(> .content__loading) + .footer {
+    visibility: hidden;
+  }
+
   .playerpage {
     &-buttons {
       align-items: center;
