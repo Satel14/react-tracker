@@ -36,6 +36,13 @@ test("a past season is named beside its rank, on every tab", async () => {
   }
 });
 
+test("a past season keeps its name when PUBG did not send the list of seasons", async () => {
+  stubApi({ rank: () => found(past({ season: null, seasons: [], currentSeasonId: null, unanswered: ["season", "ranked"] })) });
+  await openProfile();
+  expect(rankBlock()).toContain("Season #43");
+  expect(screen.queryByText(en.pages.player.seasons.current)).not.toBeInTheDocument();
+});
+
 test("the rank of the season being played needs no name", async () => {
   stubApi();
   await openProfile();

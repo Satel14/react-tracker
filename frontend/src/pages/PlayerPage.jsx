@@ -684,7 +684,6 @@ const PlayerPage = ({ t }) => {
     reportsDispatch({ type: "again" });
   };
 
-
   useEffect(() => {
     const candidate = resolveHistoryCandidate({ data, routeGameId: gameId, routePlatform: platform });
     if (!candidate) return;
@@ -809,7 +808,8 @@ const PlayerPage = ({ t }) => {
   const seasonModes = season?.modes || {};
   const activeSeasonId = season?.id || data?.selectedSeasonId || null;
   const activeSeasonMeta = seasons.find((item) => item.id === activeSeasonId) || null;
-  const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t) || (season ? getSeasonLabel(season.id, t) : t("pages.player.seasons.current"));
+  const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t)
+    || (activeSeasonId ? getSeasonLabel(activeSeasonId, t) : t("pages.player.seasons.current"));
   const normalUnanswered = didNotAnswer(data, "season");
   const rankedUnanswered = didNotAnswer(data, "ranked");
   const seasonSubtitle = season?.includesRanked && !normalUnanswered ? t("pages.player.seasons.normalAndRanked") : null;
@@ -945,11 +945,11 @@ const PlayerPage = ({ t }) => {
     const totalMatches = seasonGap ? "—" : getDisplay(seasonStats, "matchesPlayed", "0");
     const rankedInfo = season?.rankedInfo || null;
     const rankedPlacement = formatRankPlacement(rankedInfo, t);
+    const sharedItems = (items) => items.filter((item) => !isNormalOnly(seasonStats, item.key));
+    const normalOnlyItems = [...OVERVIEW_ITEMS, ...ADVANCED_ITEMS].filter((item) => isNormalOnly(seasonStats, item.key));
     const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank, t);
     // Tier, RP and this average all come from the one mode the badge headlines,
     // so the hint names that mode instead of claiming every ranked match.
-    const sharedItems = (items) => items.filter((item) => !isNormalOnly(seasonStats, item.key));
-    const normalOnlyItems = [...OVERVIEW_ITEMS, ...ADVANCED_ITEMS].filter((item) => isNormalOnly(seasonStats, item.key));
     const rankedAvgPlacementHint = rankedInfo?.mode
       ? t("pages.player.rank.avgPlaceModeHint", { mode: translateModeLabel(rankedInfo.mode, t) })
       : t("pages.player.rank.avgPlaceHint");
