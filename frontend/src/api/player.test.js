@@ -10,7 +10,7 @@ vi.mock("./fetch", () => ({
   adoptResponse: (...args) => adoptResponse(...args),
 }));
 
-import { getMatchReplay, getPlayerData, prefetchMatchReplay } from "./player";
+import { getMatchReplay, getPlayerData } from "./player";
 import { API_TIMEOUT_MS } from "./apiBase";
 import { RANK_PRELOAD_GLOBAL } from "./rankPreload";
 import { getLiveSnapshot, getPlayerSteamName, getRecentSearches } from "./player";
@@ -22,15 +22,15 @@ beforeEach(() => {
 });
 
 describe("replay request cache", () => {
-  it("reuses an intent-prefetch request when the replay page opens", async () => {
+  it("shares one request between two callers", async () => {
     const response = { data: { matchId: "cache-1", players: [] } };
     get.mockResolvedValue(response);
 
-    const prefetched = prefetchMatchReplay("cache-1", "steam", "account.me", "Me");
-    const opened = getMatchReplay("cache-1", "steam", "account.me", "Me");
+    const first = getMatchReplay("cache-1", "steam", "account.me", "Me");
+    const second = getMatchReplay("cache-1", "steam", "account.me", "Me");
 
-    expect(opened).toBe(prefetched);
-    await expect(opened).resolves.toBe(response);
+    expect(second).toBe(first);
+    await expect(second).resolves.toBe(response);
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(
       "/match/cache-1/replay?shard=steam&accountId=account.me&playerName=Me",
@@ -38,12 +38,12 @@ describe("replay request cache", () => {
     );
   });
 
-  it("drops failed prefetches so opening the page can retry", async () => {
+  it("drops a failed request so that the next one can succeed", async () => {
     get
       .mockRejectedValueOnce(new Error("temporary"))
       .mockResolvedValueOnce({ data: { matchId: "retry-1", players: [] } });
 
-    await expect(prefetchMatchReplay("retry-1", "steam", null, null)).rejects.toThrow("temporary");
+    await expect(getMatchReplay("retry-1", "steam", null, null)).rejects.toThrow("temporary");
     await expect(getMatchReplay("retry-1", "steam", null, null)).resolves.toMatchObject({
       data: { matchId: "retry-1" },
     });

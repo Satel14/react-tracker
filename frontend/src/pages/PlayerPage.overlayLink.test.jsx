@@ -14,7 +14,6 @@ vi.mock("../api/player", () => ({
   }),
   getPlayerReports: () => never(),
   getPlayerExtras: () => never(),
-  prefetchMatchReplay: () => never(),
   locatePlayer: () => never(),
   checkPcLauncher: () => never(),
 }));

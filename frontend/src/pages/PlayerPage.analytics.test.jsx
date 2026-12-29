@@ -11,7 +11,6 @@ vi.mock("../api/player", () => ({
   getPlayerData: (...args) => getPlayerData(...args),
   getPlayerReports: (...args) => getPlayerReports(...args),
   getPlayerExtras: (...args) => getPlayerExtras(...args),
-  prefetchMatchReplay: () => Promise.resolve({ data: {} }),
 }));
 
 vi.mock("../cookie/store", () => ({

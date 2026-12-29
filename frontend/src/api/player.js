@@ -142,7 +142,6 @@ export const getAggregateHeatmap = ({ shard, accountId, playerName, map, matchId
   );
 
 export const getMatchReplay = matchLoader("replay");
-export const prefetchMatchReplay = getMatchReplay;
 export const getMatchAnalysis = matchLoader("analysis");
 
 const loadMatchScoreboard = matchLoader("scoreboard");

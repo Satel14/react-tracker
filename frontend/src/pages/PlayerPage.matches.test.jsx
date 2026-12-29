@@ -9,13 +9,13 @@ import PlayerPage from "./PlayerPage";
 const getPlayerData = vi.fn();
 const getPlayerReports = vi.fn();
 const getPlayerExtras = vi.fn();
-const prefetchMatchReplay = vi.fn();
+const getMatchReplay = vi.fn();
 
 vi.mock("../api/player", () => ({
   getPlayerData: (...args) => getPlayerData(...args),
   getPlayerReports: (...args) => getPlayerReports(...args),
   getPlayerExtras: (...args) => getPlayerExtras(...args),
-  prefetchMatchReplay: (...args) => prefetchMatchReplay(...args),
+  getMatchReplay: (...args) => getMatchReplay(...args),
 }));
 
 vi.mock("../cookie/store", () => ({
@@ -36,10 +36,10 @@ beforeEach(() => {
   getPlayerData.mockReset();
   getPlayerReports.mockReset();
   getPlayerExtras.mockReset();
-  prefetchMatchReplay.mockReset();
+  getMatchReplay.mockReset();
   getPlayerReports.mockResolvedValue({ data: { summary: {}, encounters: [] } });
   getPlayerExtras.mockResolvedValue({ data: null });
-  prefetchMatchReplay.mockResolvedValue({ data: {} });
+  getMatchReplay.mockResolvedValue({ data: {} });
   window.matchMedia = window.matchMedia || ((query) => ({
     matches: false, media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
@@ -180,7 +180,7 @@ test("asks for no replay before the link is clicked", async () => {
   }
   await new Promise((resolve) => setTimeout(resolve, 250));
 
-  expect(prefetchMatchReplay).not.toHaveBeenCalled();
+  expect(getMatchReplay).not.toHaveBeenCalled();
 });
 
 test("states a grouped gain in words, and keeps the rows themselves at a dash", async () => {
