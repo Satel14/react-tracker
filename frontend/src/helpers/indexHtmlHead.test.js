@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 
 // index.html is not built from anything -- it is hand-edited and shipped almost
 // as written, so the only thing standing between it and a regression is a test
-// that reads it. Both rules below were measured: Lighthouse on mobile charged
-// the font stylesheet 798 ms of render-blocking time, and the analytics library
-// is 165 KB competing for a throttled connection during the critical window.
+// that reads it. The rule for the font was measured: Lighthouse on mobile
+// charged its stylesheet 798 ms of render-blocking time.
 const head = readFileSync(
   fileURLToPath(new URL("../../index.html", import.meta.url)),
   "utf8"
@@ -53,21 +52,10 @@ describe("the font stylesheet", () => {
   });
 });
 
-describe("the analytics library", () => {
-  it("is not fetched by a tag the parser finds", () => {
-    expect(head).not.toMatch(/<script[^>]*src=["'][^"']*googletagmanager\.com/i);
-  });
-
-  // The inline snippet only pushes onto an array, so a pageview recorded before
-  // the library arrives is queued and replayed when it does. Removing it would
-  // lose the pageview outright, which is the opposite of the point.
-  it("still queues the pageview from an inline snippet", () => {
-    expect(head).toMatch(/window\.dataLayer = window\.dataLayer \|\| \[\]/);
-    expect(head).toMatch(/gtag\('config', 'G-45MK19MZZS'\)/);
-  });
-
-  it("is loaded once the page has finished, not during it", () => {
-    expect(head).toMatch(/addEventListener\(["']load["']/);
-    expect(head).toMatch(/googletagmanager\.com\/gtag\/js\?id=G-45MK19MZZS/);
+// Whether Google may count a visitor is known only to the app, see
+// helpers/analytics.js. A tag here would start before anybody was asked.
+describe("Google Analytics", () => {
+  it("is nowhere in the page itself", () => {
+    expect(head).not.toMatch(/googletagmanager|google-analytics|gtag|dataLayer/i);
   });
 });

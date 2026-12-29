@@ -54,7 +54,6 @@ export const contentPolicy = ({ pages, apiUrl }) => {
       // Avatars in players saved before the site stopped using Steam's.
       "https://*.steamstatic.com",
       "https://*.google-analytics.com",
-      "https://www.googletagmanager.com",
     ],
     "connect-src": unique([
       "'self'",
@@ -64,7 +63,6 @@ export const contentPolicy = ({ pages, apiUrl }) => {
       "https://analytics.google.com",
       // Where Google's script turns when google-analytics.com does not answer.
       "https://www.google.com/g/collect",
-      "https://www.googletagmanager.com",
       "https://cloudflareinsights.com",
     ]),
     "manifest-src": ["'self'"],

@@ -71,11 +71,10 @@ describe("the content policy", () => {
       "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       "font-src": ["https://fonts.gstatic.com"],
       // data: for pictures in the styles OBS users add, blob: for the PNG downloads.
-      "img-src": ["'self'", "data:", "blob:", "https://*.steamstatic.com", "https://*.google-analytics.com", "https://www.googletagmanager.com"],
+      "img-src": ["'self'", "data:", "blob:", "https://*.steamstatic.com", "https://*.google-analytics.com"],
       "connect-src": [
         "'self'", "https://*.google-analytics.com", "https://*.analytics.google.com",
-        "https://analytics.google.com", "https://www.google.com/g/collect", "https://www.googletagmanager.com",
-        "https://cloudflareinsights.com",
+        "https://analytics.google.com", "https://www.google.com/g/collect", "https://cloudflareinsights.com",
       ],
       "manifest-src": ["'self'"],
     };
@@ -83,6 +82,12 @@ describe("the content policy", () => {
     for (const [name, sources] of Object.entries(needed)) {
       expect(directive(policy, name), name).toEqual(expect.arrayContaining(sources));
     }
+  });
+
+  // One load in a hundred Google's library sends its maker a report on itself,
+  // and the report has the real address in it. The statistics do not need it.
+  it("lets Google's library in, but not its reports on itself out", () => {
+    expect(build().match(/[\w.*]*googletagmanager\.com[^\s;]*/g)).toEqual(["www.googletagmanager.com/gtag/js"]);
   });
 
   it("talks to the API the build was made for", () => {
