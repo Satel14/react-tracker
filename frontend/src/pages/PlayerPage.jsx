@@ -814,6 +814,8 @@ const PlayerPage = ({ t }) => {
   const headerRankedInfo = season?.rankedInfo || null;
   const headerRankPlacement = formatRankPlacement(headerRankedInfo, t);
   const rankUnknown = !headerRankedInfo && rankedUnanswered;
+  // The rank in the header is the season's on screen, whatever tab is open.
+  const pastSeasonLabel = pastSeasonOf(data) ? seasonLabel : null;
   const rankBadgeUrl = headerRankedInfo?.iconUrl || headerRankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
   const rankTitle = rankUnknown
     ? t("pages.player.unanswered.rank")
@@ -1788,6 +1790,7 @@ const PlayerPage = ({ t }) => {
             />
           )}
           <div className="player-hero-rank__progress">
+            {pastSeasonLabel ? <div className="player-rank-progress__season">{pastSeasonLabel}</div> : null}
             <div className="player-rank-progress__path">
               <span>{rankProgress.leftLabel}</span>
               {rankProgress.rightLabel ? <ArrowRightOutlined /> : null}
@@ -1817,6 +1820,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}</div>
               <div className="player-identity__badges">
                 <span>{(data?.platformInfo?.platformSlug || platform || "steam").toUpperCase()}</span>
+                {pastSeasonLabel ? <span>{pastSeasonLabel}</span> : null}
                 <span>{rankTitle}</span>
                 {headerRankPlacement ? <span>{headerRankPlacement}</span> : null}
                 {clan?.tag ? <span>[{clan.tag}]</span> : null}

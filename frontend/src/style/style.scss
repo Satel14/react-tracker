@@ -817,6 +817,13 @@ body {
         gap: 8px;
       }
 
+      .player-rank-progress__season {
+        color: var(--text-strong);
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
+      }
+
       .player-rank-progress__path,
       .player-rank-progress__details {
         display: flex;
