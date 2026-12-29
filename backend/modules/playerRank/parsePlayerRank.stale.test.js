@@ -107,6 +107,18 @@ test("during the pause an old copy is found by an id or a season nobody has aske
   }
 });
 
+// A favourite opens the player by id, a search by name.
+test("a player opened by id is known by name too, also while PUBG cannot look names up", async () => {
+  pubg.newPlayer();
+  const { asOf } = await look(pubg.player.id);
+  pubg.minutes(5);
+  pubg.faults.search = 503;
+  for (const seasonId of [null, SEASON]) {
+    assert.equal((await look(pubg.player.name, seasonId)).asOf, asOf, String(seasonId));
+  }
+  assert.equal(pubg.count("search"), 0, "his record has said the name already");
+});
+
 test("the mark belongs to the answer, not to the copy in memory", async () => {
   pubg.newPlayer();
   await look();

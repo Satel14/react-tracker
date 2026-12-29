@@ -191,6 +191,7 @@ function createParsePlayerRank({
     try {
       const { name } = await getPlayerProfile(shard, accountId);
       setCachedPlayerName(shard, accountId, name);
+      setCachedAccountId(shard, name, accountId);
       return null;
     } catch (error) {
       if (error.status === 404) throw error;
