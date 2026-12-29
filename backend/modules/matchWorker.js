@@ -3,6 +3,7 @@ const { loadEvents, loadPointEvents } = require("./matchLoader");
 const { parseReplayTelemetry, packReplay } = require("./getMatchReplay");
 const { analyseTelemetry } = require("./getMatchAnalysis");
 const { heatPoints } = require("./getMatchHeatmap");
+const { rootCause } = require("./matchLog");
 
 const whoIs = (focal) => ({ accountId: focal?.accountId ?? null, playerName: focal?.name ?? null });
 
@@ -30,7 +31,7 @@ parentPort?.on("message", async (task) => {
     parentPort.postMessage({ result }, result.bytes ? [result.bytes.buffer] : []);
   } catch (error) {
     const { message, stack, status, unreachable } = error;
-    parentPort.postMessage({ error: { message, stack, ...(status && { status }), ...(unreachable && { unreachable }) } });
+    parentPort.postMessage({ error: { message, stack, status, unreachable, cause: rootCause(error) } });
   }
 });
 

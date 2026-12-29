@@ -1,6 +1,6 @@
 const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
-const { logMatchFailure } = require("./matchLog");
+const { logMatchFailure, rootCause } = require("./matchLog");
 
 const failure = (details) => Object.assign(new Error("went wrong"), details);
 const lines = () => console.log.mock.calls.map((call) => call.arguments[0]);
@@ -22,6 +22,15 @@ test("an outage is worth a line, everyday answers are not", () => {
     logMatchFailure("replay", "m-1", failure(details));
   }
   assert.equal(lines().length, 2);
+});
+
+test("an outage says what broke underneath, however deep it sits", () => {
+  const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  const terminated = new TypeError("terminated", { cause: reset });
+  logMatchFailure("replay", "m-1", failure({ unreachable: true, cause: terminated }));
+  logMatchFailure("replay", "m-1", failure({ unreachable: true, cause: rootCause(terminated) }));
+  for (const line of lines()) assert.match(line, /failed: Error: went wrong \| .* \(ECONNRESET: read ECONNRESET\)$/);
+  assert.equal(rootCause(new Error("alone")), null);
 });
 
 test("twenty visitors of one failed match are one line", () => {

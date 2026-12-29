@@ -147,6 +147,7 @@ test("a failure is named, never kept by the browser, and logged only when it is 
   assert.equal(log.mock.callCount(), 0);
   assert.equal(await failure("refused"), "unavailable");
   assert.equal(await failure("cut-off"), "unavailable");
+  assert.match(log.mock.calls[1].arguments[0], /replay of cut-off failed: .* \(ECONNRESET: aborted\)$/, "with what broke underneath");
   assert.equal(await failure("damaged", "analysis"), "error");
   assert.equal(log.mock.callCount(), 3);
   assert.match(log.mock.calls[2].arguments[0], /^\[MATCH\] analysis of damaged failed: SyntaxError: .* \| at /);
