@@ -2467,8 +2467,13 @@ body {
     color: var(--text-muted);
   }
 
-  &__mail {
+  &__link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
     color: var(--text);
+    cursor: pointer;
     text-decoration: underline;
     text-underline-offset: 2px;
     transition: color 0.15s ease;
@@ -5788,38 +5793,28 @@ body {
 }
 
 .site-cookie {
-  width: 100%;
-  max-width: 280px;
-  margin: 0 auto;
-  transition-delay: 1s;
-  font-weight: 400;
+  box-sizing: border-box;
   position: fixed;
   bottom: 40px;
   left: 25px;
   z-index: 40;
-  border-radius: 15px;
-  transition: bottom 0.3s ease-in-out;
-  color: var(--text-muted);
-  font-size: 14px;
+  width: 310px;
   padding: 15px;
-  background-color: #0b0b0b;
-  box-shadow: inset 2px 2px 20px #00000059, 3px 3px 0px 0px #f8ccaf;
-  border: 1px #f8ccaf solid;
+  border-radius: 15px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
 
-  &-block {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    text-align: left;
-    flex-direction: column;
+  p {
+    margin: 0 0 12px;
+  }
 
-    > div {
-      overflow-wrap: anywhere;
-    }
+  &__buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
 
     button {
-      margin-top: 10px;
-      display: block;
       background: transparent;
 
       &:hover {
@@ -5828,15 +5823,28 @@ body {
     }
   }
 
-  @media (max-width: 480px) {
-    left: 10px;
+  @media (max-width: 480px), (max-height: 480px) {
     right: 10px;
-    bottom: 16px;
-    max-width: none;
+    bottom: 10px;
+    left: 10px;
     width: auto;
-    box-sizing: border-box;
-    font-size: 13px;
     padding: 12px;
+    font-size: 13px;
+  }
+
+  // A phone on its side: one low strip, or it would lie on the search box.
+  @media (max-height: 480px) {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    bottom: 6px;
+    padding: 6px 12px;
+    line-height: 1.35;
+
+    p {
+      flex: 1;
+      margin: 0;
+    }
   }
 }
 

@@ -1093,6 +1093,12 @@
       "seeRankPoints": "Is your rank point total good? Find out where it stands"
     }
   },
+  "consent": {
+    "label": "Cookies",
+    "question": "May we count your visits with Google Analytics? It keeps two cookies in your browser and never learns which players you look up.",
+    "accept": "Accept",
+    "decline": "Decline"
+  },
   "footer": {
     "tagline": "Real-time PUBG stats for every platform.",
     "summary": "K/D, damage, win rate and ranked progression, match by match - save the players you follow and watch a season take shape.",
@@ -1102,6 +1108,7 @@
     "supportNote": "Everything here is free and stays free.",
     "developed": "Built by Satel for the PUBG community",
     "contact": "Email the developer",
+    "cookies": "Cookie settings",
     "disclaimer": "PUBG Tracker is not affiliated with KRAFTON, Inc. PUBG is a registered trademark of KRAFTON, Inc.",
     "trademark": "PUBG, PLAYERUNKNOWN'S BATTLEGROUNDS and all related logos are trademarks of PUBG Corporation or its affiliates."
   },
@@ -1131,10 +1138,6 @@
       "title": "Could not load the data",
       "tooMany": "Too many requests in a short time. Try again in a minute.",
       "failed": "Something went wrong on our side. Try again in a moment."
-    },
-    "cookie": {
-      "text": "We use cookies on our website to save searched players history, and for page Favorites. By clicking 'Accept', you consent to the use All the cookies",
-      "accept": "Accept"
     }
   }
 }

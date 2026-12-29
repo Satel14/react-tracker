@@ -9,7 +9,7 @@ import Footer from "../component/Footer";
 import CookieRules from "../component/CookieRule";
 import RouteErrorBoundary from "../component/RouteErrorBoundary";
 import { savedTheme } from "../component/config/themes";
-import { showPage, startCounting } from "../helpers/analytics";
+import { showPage } from "../helpers/analytics";
 import { useAddressLanguage } from "../Language/useAddressLanguage";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { usePageStart } from "./usePageStart";
@@ -52,11 +52,8 @@ const RouterLayout = () => {
   const { pathname, search } = location;
   const isChromeless = pathname.startsWith("/overlay/");
 
-  // The overlay is a source in OBS that runs for hours, not a visit.
   useEffect(() => {
-    if (isChromeless) return;
-    showPage({ pathname, search });
-    startCounting();
+    if (!isChromeless) showPage({ pathname, search });
   }, [isChromeless, pathname, search]);
 
   const page = languageReady ? (
@@ -78,16 +75,18 @@ const RouterLayout = () => {
     <RouteFallback />
   );
 
+  // Without CookieRules nothing is counted: the overlay is a source in OBS that
+  // runs for hours, not a visit.
   if (isChromeless) return <div className="app app--chromeless">{page}</div>;
 
   return (
     <div className={"app " + currentTheme}>
+      <CookieRules />
       <Navbar />
       <main className="content" ref={mainRef} tabIndex={-1}>
         {page}
       </main>
       <Footer />
-      <CookieRules />
     </div>
   );
 };

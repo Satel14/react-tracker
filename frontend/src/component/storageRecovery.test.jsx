@@ -45,7 +45,7 @@ test.each(["getter", "getItem"])("shell controls render when storage %s throws",
   else vi.spyOn(Storage.prototype, "getItem").mockImplementation(deny);
   render(<MemoryRouter initialEntries={["/ua/ranks"]}><Language /><SetTheme /><CookieRule /></MemoryRouter>);
   expect(screen.getByText("UA", { selector: "span" })).toBeInTheDocument();
-  expect(screen.getByText("other.cookie.accept")).toBeInTheDocument();
+  expect(screen.getByText("consent.accept")).toBeInTheDocument();
   expect(screen.getByText("green", { selector: "button" })).toBeInTheDocument();
 });
 
@@ -80,10 +80,10 @@ test("theme applies after a failed write and survives a shell remount", () => {
 
 test("cookie acceptance survives a failed write and remount", () => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
-  const first = render(<CookieRule />);
-  fireEvent.click(screen.getByText("other.cookie.accept"));
-  expect(screen.queryByText("other.cookie.accept")).not.toBeInTheDocument();
+  const first = render(<MemoryRouter><CookieRule /></MemoryRouter>);
+  fireEvent.click(screen.getByText("consent.accept"));
+  expect(screen.queryByText("consent.accept")).not.toBeInTheDocument();
   first.unmount();
-  render(<CookieRule />);
-  expect(screen.queryByText("other.cookie.accept")).not.toBeInTheDocument();
+  render(<MemoryRouter><CookieRule /></MemoryRouter>);
+  expect(screen.queryByText("consent.accept")).not.toBeInTheDocument();
 });

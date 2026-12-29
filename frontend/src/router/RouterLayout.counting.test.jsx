@@ -23,6 +23,7 @@ const Page = () => {
 
 beforeEach(async () => {
   vi.resetModules();
+  localStorage.setItem("analyticsConsent", "granted");
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   Router = await import("react-router-dom");
   ({ default: RouterLayout } = await import("./RouterLayout"));
@@ -30,6 +31,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  localStorage.clear();
   document.querySelector('script[src*="googletagmanager.com"]')?.remove();
   for (const name of ["gtag", "dataLayer", "App"]) delete window[name];
 });
