@@ -97,6 +97,9 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, unanswered = fa
     return <div className="season-recap season-recap--link-only">{previousLink}</div>;
   }
 
+  // The census samples Steam and, but for the first days after a reset, the
+  // season being played.
+  const awaitsStanding = shard === "steam" && !recap.finished && rankPoint !== null;
   const title = label(recap.finished ? "titleFinal" : "titleSoFar", { season: recap.season });
   const figures = recapFigures(recap, { language });
 
@@ -114,8 +117,10 @@ const SeasonRecap = ({ t, season, seasons, playerName, platform, unanswered = fa
           <span className="season-recap__peak">{label("peak", { rp: figures.peakRankPoint })}</span>
         ) : null}
       </div>
-      {percentile !== null ? (
-        <p className="season-recap__percentile">{t("pages.player.percentile.line", { n: percentile })}</p>
+      {percentile !== null || awaitsStanding ? (
+        <p className="season-recap__percentile">
+          {percentile !== null ? t("pages.player.percentile.line", { n: percentile }) : null}
+        </p>
       ) : null}
 
       <ul className="season-recap__stats" aria-label={title}>

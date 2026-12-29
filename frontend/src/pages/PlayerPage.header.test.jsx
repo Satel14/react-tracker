@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
-import { S43, browserStubs, found, openProfile, openTab, profileOf, seasonOf, stubApi } from "./PlayerPage.harness";
+import { S43, S44, browserStubs, extrasOf, found, openProfile, openTab, profileOf, reply, seasonOf, settle, stubApi } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
 vi.mock("./MapsTab", () => ({ default: () => null }));
@@ -40,6 +40,58 @@ test("the rank of the season being played needs no name", async () => {
   await openProfile();
   expect(header().queryByText(/Season #/)).not.toBeInTheDocument();
   expect(chips()).toEqual(["STEAM", "Gold 3"]);
+});
+
+// Both arrive after the profile. Without their room the tabs below jumped 100 px
+// away from the finger that reached for them.
+describe("what arrives late has its room from the start", () => {
+  const room = () => document.querySelector(".player-rank-standing__space");
+  const chipRoom = () => document.querySelector(".player-mastery-chip--space");
+
+  test("the standing among ranked players", async () => {
+    const census = { seasonId: S44, shard: "steam", accounts: 9000, days: 7, rpPercentiles: Array.from({ length: 101 }, (_, i) => 4000 - i * 30) };
+    stubApi({ distribution: () => reply({ status: 200, data: census }) });
+    await openProfile();
+    expect(room()).toHaveTextContent(en.pages.player.percentile.lobbyLink);
+    // For the eye only: nobody should hear a number that is not theirs.
+    expect(room()).toHaveAttribute("aria-hidden", "true");
+    expect(await screen.findByRole("link", { name: /Better than \d+ out of 100/ })).toBeInTheDocument();
+    // The line lies over its room, so the room stays.
+    expect(room()).not.toBeNull();
+  });
+
+  test("no room is kept where no standing can come", async () => {
+    const cases = [
+      ["/player/kakao/PlayerA", profileOf("PlayerA", { platformInfo: { platformSlug: "kakao", platformUserId: "account.x", platformUserHandle: "PlayerA" } })],
+      ["/player/steam/PlayerA", profileOf("PlayerA", { season: seasonOf(S44, { rankedInfo: null }) })],
+      ["/player/steam/PlayerA", past()],
+    ];
+    for (const [path, profile] of cases) {
+      stubApi({ rank: () => found(profile) });
+      const view = await openProfile(path);
+      expect(room(), path).toBeNull();
+      view.unmount();
+    }
+  });
+
+  test("the mastery chip", async () => {
+    const api = stubApi({ extras: () => new Promise(() => {}) });
+    const view = await openProfile();
+    expect(chipRoom()).not.toBeNull();
+    view.unmount();
+
+    api.answers.extras = () => reply({ status: 200, data: extrasOf() });
+    await openProfile();
+    await screen.findByText("Tier 5 - Lv 123");
+    expect(chipRoom()).toBeNull();
+  });
+
+  test("a mastery that never comes leaves the room, so nothing moves back either", async () => {
+    stubApi({ extras: () => reply({ status: 200, message: "Rate Limit Reached" }) });
+    await openProfile();
+    await settle();
+    expect(chipRoom()).not.toBeNull();
+  });
 });
 
 test("a past season is named when its rank did not load, and in Ukrainian", async () => {

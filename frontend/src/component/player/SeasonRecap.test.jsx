@@ -96,6 +96,25 @@ test("places the player against the census when the census measured that season"
   expect(await screen.findByText("Better than 72 out of 100 ranked players")).toBeInTheDocument();
 });
 
+// The answer comes after the card; the numbers below must not move for it.
+test("keeps the line of the standing free while it is on its way", async () => {
+  const running = season({ isCurrentSeason: true, id: "division.bro.official.pc-2018-44" });
+  const line = (container) => container.querySelector(".season-recap__percentile");
+  const pending = { loadDistribution: () => new Promise(() => {}) };
+
+  const waiting = renderRecap({ props: { ...pending, season: running } });
+  expect(line(waiting.container)).toBeInTheDocument();
+  expect(line(waiting.container)).toBeEmptyDOMElement();
+  waiting.unmount();
+
+  // Nothing will come for these: a finished season, another ladder, no rank points.
+  for (const props of [{}, { season: running, platform: "kakao" }, { season: { ...running, rankedInfo: { tier: "gold", label: "Gold 1" } } }]) {
+    const { container, unmount } = renderRecap({ props: { ...pending, ...props } });
+    expect(line(container), JSON.stringify(props).slice(0, 60)).toBeNull();
+    unmount();
+  }
+});
+
 test("says nothing about standing for a Kakao profile, whose ladder the census does not sample", async () => {
   const { loadDistribution } = renderRecap({ props: { platform: "kakao" } });
   await waitFor(() => expect(loadDistribution).toHaveBeenCalled());

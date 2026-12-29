@@ -35,7 +35,7 @@ import { statNumber, statDisplay } from "../helpers/playerStats";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
-import RankPercentile from "../component/ranks/RankPercentile";
+import RankPercentile, { RankPercentileSpace } from "../component/ranks/RankPercentile";
 import PlayerElsewhere from "../component/player/PlayerElsewhere";
 import SeasonRecap from "../component/player/SeasonRecap";
 import PcLauncherHint from "../component/player/PcLauncherHint";
@@ -715,6 +715,9 @@ const PlayerPage = ({ t }) => {
     };
   }, [syncFavoriteState]);
 
+  // The census samples Steam lobbies alone.
+  const standingRoom = normalizePlatform(platform) === "steam" ? <RankPercentileSpace t={t} /> : null;
+
   if (loading || routeChanged) {
     return (
       <PlayerPageSkeleton
@@ -722,6 +725,7 @@ const PlayerPage = ({ t }) => {
         overviewTiles={OVERVIEW_ITEMS.length}
         advancedTiles={ADVANCED_ITEMS.length}
         quickScope={t("pages.player.scope.lifetime")}
+        standing={standingRoom}
       />
     );
   }
@@ -876,6 +880,15 @@ const PlayerPage = ({ t }) => {
         .filter((mate) => mate.shared > 1 && isAccountIdentifier(mate.accountId))
         .map((mate) => mate.accountId)
   );
+  const standing = (
+    <RankPercentile
+      t={t}
+      rankPoint={headerRankedInfo?.currentRankPoint}
+      seasonId={activeSeasonId}
+      platform={data?.platformInfo?.platformSlug || platform}
+    />
+  );
+  const awaitsStanding = standingRoom && !pastSeasonLabel && Number.isFinite(headerRankedInfo?.currentRankPoint);
   const banLabel = getBanLabel(profile?.banType, t);
   const hasBanWarning = profile?.banType && profile.banType !== "Innocent";
 
@@ -1803,14 +1816,14 @@ const PlayerPage = ({ t }) => {
               {rankProgress.pointsLabel ? <strong>{rankProgress.pointsLabel}</strong> : null}
               <span>{rankProgress.remainingLabel || rankProgress.detail}</span>
             </div>
-            {/* Renders nothing unless the census has a sample for the season
-                on screen and this player has a ranked reading in it. */}
-            <RankPercentile
-              t={t}
-              rankPoint={headerRankedInfo?.currentRankPoint}
-              seasonId={activeSeasonId}
-              platform={data?.platformInfo?.platformSlug || platform}
-            />
+            {/* Nothing unless the census has a sample for the season on
+                screen and this player has a ranked reading in it. */}
+            {awaitsStanding ? (
+              <div className="player-rank-standing">
+                {standingRoom}
+                <div>{standing}</div>
+              </div>
+            ) : standing}
           </div>
         </div>
 
@@ -1846,7 +1859,7 @@ const PlayerPage = ({ t }) => {
                     </strong>
                   </div>
                 </div>
-              ) : null}
+              ) : <div className="player-mastery-chip player-mastery-chip--space" />}
             </div>
           </div>
 

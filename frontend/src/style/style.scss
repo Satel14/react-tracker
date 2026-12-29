@@ -832,6 +832,23 @@ body {
         gap: 8px;
       }
 
+      // The lines lie over the room kept for them, so their arrival moves
+      // nothing, whatever the language and the width.
+      .player-rank-standing {
+        display: grid;
+
+        > * {
+          grid-area: 1 / 1;
+          display: grid;
+          align-content: start;
+          gap: 8px;
+        }
+
+        &__space {
+          visibility: hidden;
+        }
+      }
+
       // A footnote on the RP figure above, not a second headline, so it is
       // muted and underlined rather than given a colour of its own.
       .player-rank-percentile {
@@ -1348,6 +1365,17 @@ body {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+        }
+
+        // Holds the chip's place until the mastery arrives, and after it did
+        // not. The height is the picture's, as in the chip itself.
+        &--space {
+          visibility: hidden;
+
+          &::before {
+            content: "";
+            height: 34px;
+          }
         }
       }
 
@@ -2877,6 +2905,7 @@ body {
 
 // Shares a row with the buttons, and takes one of its own where they wrap.
 .profile-age {
+  min-height: 1.4em;
   margin: 0 auto 0 0;
   color: var(--text-muted);
   font-size: 12px;
@@ -2971,9 +3000,11 @@ body {
   }
 
   &__percentile {
+    min-height: 1.5em;
     margin: 0 0 12px;
     color: var(--accent);
     font-size: 14px;
+    line-height: 1.5;
   }
 
   &__stats {
