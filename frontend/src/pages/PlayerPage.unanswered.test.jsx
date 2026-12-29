@@ -31,6 +31,7 @@ const normalOnly = seasonOf(S44, {
   includesRanked: false,
   rankedInfo: null,
   stats: { matchesPlayed: stat(60), wins: stat(4), kills: stat(100) },
+  modes: { squad: { stats: { matchesPlayed: stat(60), wins: stat(4) } } },
   breakdown: { normal: { matchesPlayed: stat(60) }, ranked: null },
 });
 
@@ -53,8 +54,10 @@ test("a rank PUBG did not answer about is unknown, not Unranked", async () => {
   expect(badge("Total matches")).toBe("—");
   expect(within(pane()).getByText(texts.ranked)).toBeInTheDocument();
   expect(within(pane()).queryByText("Normal + Ranked")).not.toBeInTheDocument();
-  openTab("Charts");
-  expect(within(pane()).getByText(texts.ranked)).toBeInTheDocument();
+  for (const tab of ["Modes", "Charts"]) {
+    openTab(tab);
+    expect(within(pane()).getByText(texts.ranked), tab).toBeInTheDocument();
+  }
 });
 
 test("a player who is unranked is still called so", async () => {

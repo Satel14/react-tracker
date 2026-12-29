@@ -1,11 +1,11 @@
 import React from "react";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { setTranslations, setDefaultLanguage, setLanguage } from "react-switch-lang";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import openNotification from "../component/Notification";
 import {
-  S43, S44, browserStubs, comeBackAfter, found, gate, goTo, matchOf, openProfile, openTab, profileOf, reply, seasonOf, settle, stat, stubApi,
+  S43, S44, browserStubs, comeBackAfter, found, gate, goTo, matchOf, openProfile, openTab, pane, profileOf, reply, seasonOf, settle, stat, stubApi,
 } from "./PlayerPage.harness";
 
 vi.mock("../component/Notification", () => ({ default: vi.fn() }));
@@ -175,6 +175,37 @@ test("a refresh nobody asked for fails without a word and changes nothing", asyn
     expect(openNotification).not.toHaveBeenCalled();
     view.unmount();
   }
+});
+
+test("coming back to a past season refreshes that season", async () => {
+  const past = () => found(profileOf("PlayerA", { selectedSeasonId: S43, season: seasonOf(S43) }));
+  const api = stubApi({ rank: (body) => (body.seasonId === S43 ? past() : found(profileOf(body.gameId))) });
+  await openProfile();
+  fireEvent.click(screen.getByRole("button", { name: "Season 43 recap →" }));
+  await screen.findByRole("heading", { name: "Season 43 · final" });
+
+  comeBackAfter(clock, 61_000);
+  await waitFor(() => expect(api.to("rank")).toHaveLength(3));
+  await settle();
+  expect(api.to("rank")[2].body).toEqual({ platform: "steam", gameId: "PlayerA", seasonId: S43, source: "refresh" });
+  expect(screen.getByRole("heading", { name: "Season 43 · final" })).toBeInTheDocument();
+});
+
+// The page tells what is missing in its place, or folds what nobody will miss.
+test("no request the page makes on its own raises a message when it is refused", async () => {
+  const refused = () => reply({ status: 429, message: "Too many requests, please try again in a minute." }, 429);
+  const asides = { extras: refused, reports: refused, launcher: refused, distribution: refused, locate: refused };
+  const api = stubApi(asides);
+  const view = await openProfile("/player/steam/PlayerA?tab=reports");
+  expect(await within(pane()).findByText(en.pages.player.reports.fetchError)).toBeInTheDocument();
+  view.unmount();
+
+  api.answers.rank = () => reply({ status: 200, message: "Player not found", code: "not_found" });
+  await openProfile("/player/steam/PlayerA", { wait: false });
+  await screen.findByRole("heading", { name: texts.not_found.title });
+  await settle();
+  for (const endpoint of Object.keys(asides)) expect(api.to(endpoint), endpoint).not.toHaveLength(0);
+  expect(openNotification).not.toHaveBeenCalled();
 });
 
 test("coming back while an Update is running starts nothing of its own", async () => {

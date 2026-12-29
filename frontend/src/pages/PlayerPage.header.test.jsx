@@ -110,6 +110,19 @@ describe("what arrives late has its room from the start", () => {
     expect(room()).not.toBeNull();
   });
 
+  test("the placeholder keeps it as well, or the profile would push the tabs down", async () => {
+    stubApi({ rank: () => new Promise(() => {}) });
+    const view = await openProfile("/player/steam/PlayerA", { wait: false });
+    const placeholder = screen.getByRole("status");
+    expect(placeholder).toContainElement(room());
+    expect(placeholder).toContainElement(chipRoom());
+    expect(placeholder).toHaveTextContent(en.pages.player.scope.lifetime);
+    view.unmount();
+
+    await openProfile("/player/kakao/PlayerA", { wait: false });
+    expect(room()).toBeNull();
+  });
+
   test("no room is kept where no standing can come", async () => {
     const cases = [
       ["/player/kakao/PlayerA", profileOf("PlayerA", { platformInfo: { platformSlug: "kakao", platformUserId: "account.x", platformUserHandle: "PlayerA" } })],
