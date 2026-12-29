@@ -63,6 +63,28 @@ describe("the content policy", () => {
     expect(policy).not.toContain("'unsafe-eval'");
   });
 
+  // A source that goes missing is blocked without an error anyone would see: the
+  // statistics stop, a download does nothing. Checked per directive, because a
+  // host that is allowed for pictures may still be blocked for scripts.
+  it("allows everything the site cannot do without", () => {
+    const needed = {
+      "script-src": ["'self'", "https://www.googletagmanager.com/gtag/js", "https://static.cloudflareinsights.com"],
+      "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      "font-src": ["https://fonts.gstatic.com"],
+      // data: for pictures in the styles OBS users add, blob: for the PNG downloads.
+      "img-src": ["'self'", "data:", "blob:", "https://*.steamstatic.com", "https://*.google-analytics.com", "https://www.googletagmanager.com"],
+      "connect-src": [
+        "'self'", "https://*.google-analytics.com", "https://*.analytics.google.com",
+        "https://analytics.google.com", "https://www.googletagmanager.com", "https://cloudflareinsights.com",
+      ],
+      "manifest-src": ["'self'"],
+    };
+    const policy = build();
+    for (const [name, sources] of Object.entries(needed)) {
+      expect(directive(policy, name), name).toEqual(expect.arrayContaining(sources));
+    }
+  });
+
   it("talks to the API the build was made for", () => {
     expect(directive(build(), "connect-src")).toContain("https://api.pubgtracker.top");
     const other = directive(build({ apiUrl: "http://localhost:3003/api" }), "connect-src");
