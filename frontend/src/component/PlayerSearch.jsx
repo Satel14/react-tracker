@@ -26,6 +26,10 @@ const PROBLEMS = {
   failed: "pages.search.steamLink.failed",
 };
 
+// Long enough to stand beside the numbers of a slow lookup.
+const GUESS_NOTICE_SEC = 20;
+let closeGuessNotice;
+
 const readSteamLink = async (link) => {
   try {
     return steamLinkTarget(await getPlayerSteamName(link));
@@ -59,7 +63,11 @@ const PlayerSearch = ({ t }) => {
   // answer about a link that is no longer here is dropped.
   const pendingLink = useRef(null);
 
-  useEffect(() => () => { pendingLink.current = null; }, []);
+  useEffect(() => {
+    // The visitor is at the box again: the last guess is not on screen any more.
+    closeGuessNotice?.();
+    return () => { pendingLink.current = null; };
+  }, []);
 
   const startOver = () => {
     pendingLink.current = null;
@@ -97,10 +105,11 @@ const PlayerSearch = ({ t }) => {
     // The visitor may have chosen another page, whose code is still loading.
     if (target.problem || window.location.pathname !== asked.pathname) return;
     open(target.name);
-    openNotification(
+    closeGuessNotice = openNotification(
       "info",
       t("pages.search.steamLink.searched", { name: target.name }),
       t("pages.search.steamLink.guess"),
+      { duration: GUESS_NOTICE_SEC },
     );
   };
 

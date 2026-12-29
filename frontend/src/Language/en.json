@@ -67,7 +67,7 @@
       "kakao": "Enter Kakao nickname",
       "steamLink": {
         "searched": "Searched for {name}",
-        "guess": "That is the name in the Steam link. If this is a different player, type the nickname from the game.",
+        "guess": "This name comes from the address of the Steam profile. If this is a different player, type the nickname from the game.",
         "notFound": "There is no Steam profile at this address. Type the nickname exactly as it appears in the game.",
         "failed": "We could not check this Steam link right now. Try again in a minute, or type the nickname from the game."
       }

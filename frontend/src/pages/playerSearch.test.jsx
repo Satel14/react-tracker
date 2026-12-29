@@ -197,10 +197,24 @@ describe.each(PAGES)("a Steam link pasted on %s", (_name, path, Page) => {
     expect(getPlayerSteamName).toHaveBeenCalledWith(LINK);
     expect(place()).toBe("/player/steam/kolya_ua");
     expect(openNotification).toHaveBeenCalledTimes(1);
-    const [kind, title, text] = openNotification.mock.calls[0];
+    const [kind, title, text, { duration }] = openNotification.mock.calls[0];
     expect(kind).toBe("info");
     expect(title).toContain("kolya_ua");
     expect(text).toBe(en.pages.search.steamLink.guess);
+    // Seconds. A lookup may take ten, and the notice has to be there after it.
+    expect(duration).toBeGreaterThanOrEqual(15);
+  });
+
+  test("leaves no notice behind for the next search", async () => {
+    const closeNotice = vi.fn();
+    openNotification.mockReturnValue(closeNotice);
+    getPlayerSteamName.mockResolvedValue({ status: 200, data: "kolya_ua", steamId: NUMBER });
+    renderAt(path, Page);
+    await search(LINK);
+    expect(closeNotice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("back"));
+    expect(place()).toBe(path);
+    expect(closeNotice).toHaveBeenCalledTimes(1);
   });
 
   // The second answer is what a server from before the split sends.
