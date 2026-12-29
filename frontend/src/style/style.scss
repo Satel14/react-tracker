@@ -5349,6 +5349,10 @@ body {
     input {
       background: transparent !important;
       color: var(--text-strong) !important;
+
+      &::placeholder {
+        color: var(--text-muted);
+      }
     }
 
     .ant-input-prefix .anticon {
