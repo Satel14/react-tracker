@@ -20,6 +20,7 @@ const { clientKey } = require("./modules/clientKey");
 const { logFailure } = require("./modules/logFailure");
 const { isEmbedded } = require("./modules/crossSite");
 const { closeGracefully } = require("./modules/gracefulShutdown");
+const { egressBudget } = require("./modules/egressBudget");
 
 const app = express();
 
@@ -63,6 +64,7 @@ app.get("/healthz", (_req, res) =>
     db: getDbHealth(),
     runtime: getRuntimeStats(),
     caches: getCacheSizes(),
+    egress: egressBudget.report(),
   })
 );
 
@@ -76,6 +78,7 @@ app.use("/api", (req, res, next) => {
   return next();
 });
 
+app.use("/api", egressBudget.limit);
 app.use(["/api/player", "/api/leaderboard", "/api/seasons"], (req, _res, next) => withClient(clientKey(req), next));
 
 routes(app);

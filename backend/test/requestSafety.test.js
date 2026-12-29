@@ -159,3 +159,17 @@ test("every route that costs something has a per-visitor limit", async (t) => {
     await res.arrayBuffer();
   }
 });
+
+test("bug reports from many addresses stop at a daily number", async (t) => {
+  const app = await startApp();
+  t.after(app.close);
+
+  const answers = [];
+  for (let i = 1; i <= 41; i += 1) {
+    answers.push((await app.post("/api/bugreport/send", { description: "text" }, `198.51.100.${i}`)).status);
+  }
+  // Other tests in this file have used a few of the forty already.
+  const refusedFrom = answers.indexOf(429);
+  assert.ok(refusedFrom > 20, `refused from number ${refusedFrom + 1}`);
+  assert.ok(answers.slice(refusedFrom).every((status) => status === 429));
+});
