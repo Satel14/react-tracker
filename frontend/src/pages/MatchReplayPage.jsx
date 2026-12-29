@@ -263,6 +263,7 @@ const MatchReplayPage = ({ t }) => {
               phases={data.phases}
               t={t}
               displayT={clock.displayT}
+              speed={clock.speed}
               focalTeamId={data.focalTeamId ?? null}
               feed={feedEvents}
             platform={platform}

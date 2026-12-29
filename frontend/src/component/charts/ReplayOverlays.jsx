@@ -1,5 +1,6 @@
 import React from "react";
-import { feedAt } from "../../helpers/replayFeed";
+import { FEED, feedAt } from "../../helpers/replayFeed";
+import { stretchFor } from "../../helpers/replayEvents";
 import { Link } from "react-router-dom";
 import { teamColor, teamColorIndex } from "./replaySprites";
 import { profilePath } from "../../helpers/profileLink";
@@ -147,12 +148,12 @@ const FeedSide = ({ side, focalTeamId, role, platform }) => {
   );
 };
 
-const ReplayOverlays = ({ rows = [], phases = [], t, displayT = 0, focalTeamId = null, feed = [], platform }) => {
+const ReplayOverlays = ({ rows = [], phases = [], t, displayT = 0, focalTeamId = null, feed = [], platform, speed = 1 }) => {
   const list = rows || [];
   // Windowed here rather than handed down already sliced, for the same reason
   // phaseAt is called here: it is a function of the playhead, so scrubbing --
   // in either direction -- needs no notification and no state to reset.
-  const shown = feedAt(feed, displayT);
+  const shown = feedAt(feed, displayT, { window: FEED.window * stretchFor(speed) });
   const alive = list.filter((row) => row && row.alive);
   const teamsAlive = new Set(alive.map((row) => row.teamId ?? "none")).size;
   const members = focalTeamId == null ? [] : list.filter((row) => row && row.teamId === focalTeamId);

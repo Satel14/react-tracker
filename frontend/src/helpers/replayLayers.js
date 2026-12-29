@@ -87,16 +87,18 @@ export const createShotWindow = (shots, options) => {
 
   const buffer = [];
 
-  const activeAt = (t, out) => {
+  // `stretch` lengthens the lifetime for fast playback; see stretchFor in replayEvents.
+  const activeAt = (t, out, stretch = 1) => {
     const dest = Array.isArray(out) ? out : buffer;
-    // A shot lives over [shot.t, shot.t + lifetime), i.e. shot.t in (t - lifetime, t].
-    let from = upperBound(T, t - lifetime);
+    const life = lifetime * stretch;
+    // A shot lives over [shot.t, shot.t + life), i.e. shot.t in (t - life, t].
+    let from = upperBound(T, t - life);
     const to = upperBound(T, t);
     if (to - from > cap) from = to - cap;
 
     let n = 0;
     for (let i = from; i < to; i += 1) {
-      const age = (t - T[i]) / lifetime;
+      const age = (t - T[i]) / life;
       const entry = dest[n];
       if (entry) {
         entry.ax = AX[i];
@@ -137,8 +139,8 @@ const toThrowColumns = (throws) => {
 };
 
 // A throw is an instant, so the marker needs a lifetime to be noticed at all.
-// Four seconds rather than the shot layer's 1.5: long enough to read at 1x
-// playback, short enough that ~170 throws a match never pile up on screen.
+// Four seconds rather than the shot layer's 1.5: long enough to read, short enough
+// that ~170 throws a match never pile up on screen.
 //
 // `kinds` is the payload's throwKinds table, because `k` is an index into it and
 // `damaging` lives there. The marker at (x, y) is where the item was THROWN
@@ -177,13 +179,14 @@ export const createThrowWindow = (throws, kinds, options) => {
 
   const buffer = [];
 
-  const activeAt = (t, out) => {
+  const activeAt = (t, out, stretch = 1) => {
     const dest = Array.isArray(out) ? out : buffer;
     if (!isNum(t)) {
       dest.length = 0;
       return dest;
     }
-    let from = upperBound(T, t - lifetime);
+    const life = lifetime * stretch;
+    let from = upperBound(T, t - life);
     const to = upperBound(T, t);
     if (to - from > cap) from = to - cap;
 
@@ -199,7 +202,7 @@ export const createThrowWindow = (throws, kinds, options) => {
         kind: kind ? kind.name : null,
         damaging: kind ? !!kind.damaging : false,
         hit: VX[i] !== null && VY[i] !== null,
-        age: (t - T[i]) / lifetime,
+        age: (t - T[i]) / life,
       };
       if (entry) Object.assign(entry, next);
       else dest.push(next);

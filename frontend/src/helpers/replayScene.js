@@ -1,5 +1,5 @@
 import { worldToScreen, scaleOf } from "./replayCamera";
-import { damageAt } from "./replayDamage";
+import { DAMAGE, damageAt } from "./replayDamage";
 import { STATE } from "./replayTracks";
 import { healthArc, planeAt } from "./replayLayers";
 import { vehicleGlyph, teamColorIndex, isFlatGlyph } from "../component/charts/replaySprites";
@@ -307,9 +307,9 @@ export const paintThrows = (ctx, { cam, vw, vh, throws, colors }) => {
 // A knock is not a kill: hollow ring at the victim, plus the attacker tracer.
 // A revive is the same event running backwards, so it reads as a ring too, in
 // the health colour. Both expire -- they are moments, not places.
-export const paintMarkers = (ctx, { cam, vw, vh, knocks, revives, t, colors }) => {
+export const paintMarkers = (ctx, { cam, vw, vh, knocks, revives, t, colors, stretch = 1 }) => {
   if (!ctx) return;
-  const age = (at) => (t - at) / SCREEN.markerLifetime;
+  const age = (at) => (t - at) / (SCREEN.markerLifetime * stretch);
   ctx.save();
   ctx.lineWidth = SCREEN.tracerWidth;
   for (const k of knocks || []) {
@@ -489,8 +489,8 @@ const radiusFor = (meta, selected) => {
 // Only what a player received, and the minus says so. Who dealt it is already
 // drawn: the tracer runs from the shooter to them, and a number on both ends
 // states the same hit twice.
-const paintDamage = (ctx, { cam, vw, vh, tracks, damage, t, colors }) => {
-  const numbers = damageAt(damage, t);
+const paintDamage = (ctx, { cam, vw, vh, tracks, damage, t, colors, stretch }) => {
+  const numbers = damageAt(damage, t, { lifetime: DAMAGE.lifetime * stretch });
   if (!numbers.length) return;
 
   ctx.save();
@@ -539,6 +539,8 @@ export const drawScene = (ctx, frame) => {
     t: frameT,
     flightAlpha: fAlpha = 1, landingsAlpha: lAlpha = 1, focalIds,
     layers = {},
+    // How much longer than at normal speed a moment stays up; see stretchFor.
+    stretch = 1,
   } = frame;
   // A missing flag means "on": a caller that knows nothing about layers gets
   // everything, and only an explicit false hides a layer.
@@ -557,7 +559,7 @@ export const drawScene = (ctx, frame) => {
   if (on("packages")) paintPackages(ctx, { cam, vw, vh, packages, colors, atlas, images: crateArt });
   if (on("shots")) paintShots(ctx, { cam, vw, vh, shots, colors });
   if (on("throwables")) paintThrows(ctx, { cam, vw, vh, throws, colors });
-  paintMarkers(ctx, { cam, vw, vh, knocks, revives, t: frameT, colors });
+  paintMarkers(ctx, { cam, vw, vh, knocks, revives, t: frameT, colors, stretch });
   drawFlashes(ctx, { cam, vw, vh, flashes, nowMs, colors });
 
   // Two lists, joined at the end, so labelCap trims the ones zoom added
@@ -656,7 +658,7 @@ export const drawScene = (ctx, frame) => {
   }
   ctx.globalAlpha = 1;
 
-  if (on("damage")) paintDamage(ctx, { cam, vw, vh, tracks, damage, t: frameT, colors });
+  if (on("damage")) paintDamage(ctx, { cam, vw, vh, tracks, damage, t: frameT, colors, stretch });
 };
 
 // The nearest marker within reach. Anybody alive beats any body, and a body that

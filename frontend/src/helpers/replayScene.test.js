@@ -588,6 +588,23 @@ test("a knock marker expires, so the map does not fill with old ones", () => {
   expect(stale.calls.length).toBeLessThan(fresh.calls.length);
 });
 
+test("knocks, revives and damage numbers stay readable when the replay runs fast", () => {
+  const frame = {
+    ...frameAt(1), zone: null, colors: P2_COLORS, t: 20,
+    knocks: [{ t: 10, v: "a.foe", vx: 4000, vy: 4000, ax: null, ay: null }],
+    revives: [{ t: 10, v: "a.foe", x: 4000, y: 4000 }],
+    damage: [{ t: 17, a: -1, v: 1, d: 19 }],
+  };
+  const drawn = (stretch) => {
+    const ctx = recordingCtx();
+    drawScene(ctx, { ...frame, stretch });
+    const rings = ctx.calls.filter((c) => c.name === "stroke").length;
+    return { rings, number: ctx.calls.some((c) => c.name === "fillText" && c.args[0] === "-19") };
+  };
+  expect(drawn(undefined)).toEqual({ rings: 0, number: false });
+  expect(drawn(2)).toEqual({ rings: 2, number: true });
+});
+
 test("a shot is not painted the same colour as a kill", () => {
   // Both used colors.tracer, so a exchange of fire looked identical to someone
   // dying -- the one distinction a viewer most wants at a glance.

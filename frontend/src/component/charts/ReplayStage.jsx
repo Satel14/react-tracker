@@ -1,7 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { getMapMeta, highResUrl, HIGH_RES_SIZES, wantedRasterTier } from "../../helpers/mapMeta";
 import { buildTracks, sampleTracks } from "../../helpers/replayTracks";
-import { createSweep, pruneFlashes } from "../../helpers/replayEvents";
+import { createSweep, pruneFlashes, stretchFor } from "../../helpers/replayEvents";
 import { drawBackground, drawScene, pickIndex, SCREEN } from "../../helpers/replayScene";
 import {
   createShotWindow, createThrowWindow, flightSegment, flightAlpha, landingsAlpha,
@@ -370,6 +370,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
           v.bgDirty = false;
         }
         const fxCtx = fx && fx.getContext("2d");
+        const stretch = stretchFor(core.speed);
         if (fxCtx) {
           drawScene(fxCtx, {
             cam: v.cam, vw: v.vw, vh: v.vh, tracks,
@@ -380,8 +381,8 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
             colors: v.colors, atlas: v.atlas,
             focalTeamId: data.focalTeamId ?? null,
             crateArt: v.crateArt,
-            shots: shotWindow.activeAt(t, v.shotBuf),
-            throws: throwWindow.activeAt(t, v.throwBuf),
+            shots: shotWindow.activeAt(t, v.shotBuf, stretch),
+            throws: throwWindow.activeAt(t, v.throwBuf, stretch),
             // Whole layer, not a window: damageAt walks it from the newest end
             // and stops at the first number too old, so a per-frame slice would
             // buy nothing and cost a cursor that scrubbing has to reset.
@@ -399,6 +400,7 @@ const ReplayStage = forwardRef(({ data, clockRef, focusedAccountId, onSelect, ma
             landingsAlpha: landingsAlpha(t),
             focalIds,
             layers: v.layers,
+            stretch,
           });
         }
       }
