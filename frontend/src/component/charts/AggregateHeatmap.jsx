@@ -20,6 +20,9 @@ const isUnread = ({ failed, matchesCount }) => (failed ?? (matchesCount ? 0 : 1)
 // on that map, so the one that counts the most matches is the one to show.
 const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
   const [answers, setAnswers] = useState({});
+  // One request at a time, across maps too: the server works through them one by
+  // one and refuses whoever fills its line.
+  const [asking, setAsking] = useState(false);
   // The map where a request itself failed: its other matches wait for Retry.
   const [stoppedOn, setStoppedOn] = useState(null);
 
@@ -27,10 +30,12 @@ const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
   const next = stoppedOn === rawMapName ? undefined : waiting[0];
 
   useEffect(() => {
-    if (!next) return;
+    if (!next || asking) return;
+    setAsking(true);
     // Kept even when the visitor has moved on to another map: it belongs to the
     // match, not to what is on screen.
     const settle = (data) => {
+      setAsking(false);
       if (data?.layers) setAnswers((all) => ({ ...all, [next]: data }));
       else setStoppedOn(rawMapName);
     };
@@ -38,7 +43,7 @@ const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
       (response) => settle(response?.data),
       () => settle(null)
     );
-  }, [next, rawMapName, shard, accountId, playerName]);
+  }, [asking, next, rawMapName, shard, accountId, playerName]);
 
   const retry = () => {
     setStoppedOn(null);

@@ -93,6 +93,24 @@ describe("one request per match", () => {
     expect(asked()).toEqual(["m1", "m2", "m3", "m4"]);
   });
 
+  it("skips the maps the visitor only passes while a match is being read", async () => {
+    let answerFirst;
+    getAggregateHeatmap
+      .mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValue(answer(1));
+    const all = [...matches, { id: "m5", rawMapName: "Tiger_Main" }, { id: "m6", rawMapName: "Neon_Main" }];
+    const { rerender } = render(heatmap({ matches: all }));
+    for (const rawMapName of ["Desert_Main", "Baltic_Main", "Tiger_Main", "Neon_Main"]) {
+      await act(async () => { rerender(heatmap({ matches: all, rawMapName })); });
+    }
+    expect(asked()).toEqual(["m1"]);
+    expect(text('pages.maps.reading:{"n":1,"total":1}')).toBeInTheDocument();
+
+    await act(async () => { answerFirst(answer(1)); });
+    expect(asked()).toEqual(["m1", "m6"]);
+    expect(text('pages.maps.sampleCount:{"count":1')).toBeInTheDocument();
+  });
+
   it("asks only for the new match when the profile was updated", async () => {
     getAggregateHeatmap.mockResolvedValue(answer(3));
     const { rerender } = render(heatmap());
