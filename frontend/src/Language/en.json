@@ -729,6 +729,11 @@
       "otherWays": "Other ways to report",
       "github": "Open an issue on GitHub"
     },
+    "notFound": {
+      "title": "404: page not found",
+      "text": "There is nothing at this address. The link may be old or have a typo in it.",
+      "home": "Back to home"
+    },
     "routeError": {
       "title": "This page failed to load",
       "description": "Part of the app could not be downloaded. This usually happens right after a new release - reloading picks up the current version.",
