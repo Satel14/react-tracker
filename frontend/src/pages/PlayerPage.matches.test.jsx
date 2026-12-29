@@ -236,14 +236,29 @@ test("a session that ended level says so rather than showing a zero", async () =
   );
 });
 
-test("explains RP lost without a ranked match as decay, and puts it on no row", async () => {
+test("explains RP lost to inactivity as decay, and puts it on no row", async () => {
   const card = await renderMatchesCard([matchItem({ id: "n", matchType: "official" })], {
-    rankPoints: { kind: "adjustment", value: -100, matches: 0, since: Date.parse("2026-08-20T18:00:00Z") },
+    rankPoints: { kind: "adjustment", value: -100, matches: 0, since: Date.parse("2026-08-20T18:00:00Z"), decay: true },
   });
   const line = card.querySelector(".player-rp-summary");
   expect(line).toHaveTextContent("Lost 100 RP without playing a ranked match");
   expect(line).toHaveTextContent("rank decay");
   expect(card.querySelectorAll(".player-rp-delta")).toHaveLength(0);
+});
+
+// Decay starts at Diamond, after a week without ranked. A Gold player's loss is
+// a match PUBG has not counted yet, or one that was left early.
+test("does not call it decay when the rule for decay does not apply", async () => {
+  const since = Date.parse("2026-08-20T18:00:00Z");
+  const said = async (value) => {
+    const card = await renderMatchesCard([matchItem()], { rankPoints: { kind: "adjustment", value, matches: 0, since } });
+    const text = card.querySelector(".player-rp-summary").textContent;
+    document.body.innerHTML = "";
+    return text;
+  };
+  const day = new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  expect(await said(-44)).toBe(`Lost 44 RP since ${day}. PUBG counted no ranked match in that time.`);
+  expect(await said(44)).toBe(`Gained 44 RP since ${day}. PUBG counted no ranked match in that time.`);
 });
 
 test("carries no summary line when every ranked row already shows its own number", async () => {

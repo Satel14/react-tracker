@@ -302,15 +302,17 @@ const RP_MATCH_FORMS = ["рейтинговий матч", "рейтингові
 
 const rpSummaryLine = (rankPoints, shown, t) => {
   if (!rankPoints) return null;
-  const { kind, value, matches, since } = rankPoints;
+  const { kind, value, matches, since, decay } = rankPoints;
   const amount = Math.abs(Number(value) || 0);
   const direction = Number(value) > 0 ? "Gained" : Number(value) < 0 ? "Lost" : "Flat";
 
   if (kind === "adjustment") {
     if (!amount) return null;
+    // The server says when the game's rule for inactivity applies. Any other
+    // change is a match PUBG has not counted, or will not.
     return {
       kind,
-      text: t(`pages.player.matches.rpSummaryDecay${direction === "Flat" ? "Lost" : direction}`, {
+      text: t(`pages.player.matches.${decay ? "rpSummaryDecay" : `rpSummaryUncounted${direction}`}`, {
         value: amount,
         since: formatMatchDate(since, t),
       }),
