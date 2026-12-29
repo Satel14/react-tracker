@@ -110,6 +110,7 @@ async function recordReading({ shard, accountId, seasonId }, reading, { latest =
     await ensureTable();
     if (latest && latest.id !== null && sameValues(latest, reading)) {
       await getPool().query(TOUCH_SQL, [latest.id, now]);
+      recordDbOk("rank-point-history");
       return { changed: false };
     }
     const { rows } = await getPool().query(INSERT_SQL, [
@@ -123,6 +124,7 @@ async function recordReading({ shard, accountId, seasonId }, reading, { latest =
       now,
     ]);
     await getPool().query(TRIM_SQL, [shard, accountId, seasonId, SNAPSHOT_LIMIT]);
+    recordDbOk("rank-point-history");
     return { changed: true, id: toNumber(rows[0]?.id) };
   } catch (e) {
     console.log(`[RP] Postgres write failed: ${e.message}`);

@@ -184,3 +184,22 @@ test("a failed read is reported to the health of its own store", async () => {
   assert.equal(isDbFailing("rank-point-history"), true);
   assert.equal(isDbFailing("census"), false, "one store's outage is not another's");
 });
+
+// A player already in memory only writes, so no read comes to end the alarm.
+test("a write that lands ends the alarm of one that did not", async () => {
+  const same = { id: 7, rankPoint: READING.rankPoint, roundsPlayed: READING.roundsPlayed, tier: "Diamond", firstSeenAt: 1, lastSeenAt: 1 };
+  for (const latest of [same, null]) {
+    __resetDbHealth();
+    let refuse = true;
+    __setPool(createFakePool(async (text) => {
+      if (refuse && !text.includes("CREATE")) throw new Error("connection terminated unexpectedly");
+      return { rows: text.includes("RETURNING id") ? [{ id: "8" }] : [] };
+    }));
+
+    await recordReading(KEY, READING, { latest, now: 1000 });
+    assert.equal(isDbFailing("rank-point-history"), true);
+    refuse = false;
+    await recordReading({ ...KEY, shard: "kakao" }, READING, { latest, now: 2000 });
+    assert.equal(isDbFailing("rank-point-history"), false, latest ? "a repeated reading" : "a new one");
+  }
+});
