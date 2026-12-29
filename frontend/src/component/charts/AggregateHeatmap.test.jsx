@@ -1,7 +1,10 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { setDefaultLanguage, setLanguage, setTranslations, translate } from "react-switch-lang";
 import AggregateHeatmap from "./AggregateHeatmap";
 import { getAggregateHeatmap } from "../../api/player";
+import en from "../../Language/en.json";
+import ua from "../../Language/ua.json";
 
 vi.mock("../../api/player", () => ({
   getAggregateHeatmap: vi.fn(() =>
@@ -53,6 +56,7 @@ describe("one request per match", () => {
     await act(async () => { answers[0](answer(1)); });
     expect(asked()).toEqual(["m1", "m3"]);
     expect(screen.getByText('pages.maps.reading:{"n":2,"total":3}')).toBeInTheDocument();
+    expect(text("pages.maps.someFailed")).toBeNull();
 
     await act(async () => { answers[1](answer(2)); });
     await act(async () => { answers[2](answer(3)); });
@@ -159,19 +163,47 @@ it("says the map is empty only when every match was read", async () => {
   expect(screen.queryByRole("button", { name: "pages.playerError.retry" })).toBeNull();
 });
 
+describe("the number of matches in words", () => {
+  const Translated = translate(AggregateHeatmap);
+
+  beforeAll(() => setTranslations({ en, ua }));
+  afterAll(() => {
+    setTranslations({});
+    setDefaultLanguage("en");
+  });
+
+  it.each([
+    ["ua", 1, "1 матч у вибірці"],
+    ["ua", 3, "3 матчі у вибірці"],
+    ["ua", 5, "5 матчів у вибірці"],
+    ["en", 1, "1 match in sample"],
+    ["en", 5, "5 matches in sample"],
+  ])("%s, %i: %s", async (language, count, words) => {
+    setLanguage(language);
+    getAggregateHeatmap.mockResolvedValue(answer(count));
+    render(<Translated rawMapName="Baltic_Main" matches={matches} shard="steam" accountId="account.1" playerName="Me" />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+});
+
 describe("the picture", () => {
   const proto = HTMLCanvasElement.prototype;
   const { getContext } = proto;
   let last;
+  let points;
 
-  // jsdom has no canvas: this one remembers the last picture put on each layer.
+  // jsdom has no canvas: this one remembers the last picture put on each layer
+  // and how many points the heat was made of.
   beforeEach(() => {
     last = {};
+    points = 0;
     vi.stubGlobal("Image", class { set src(_url) { this.onload?.(); } });
     proto.getContext = function context() {
       const layer = this.className || "heat";
       return {
-        setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, arc() {}, fill() {}, putImageData() {},
+        setTransform() {}, fillRect() {}, beginPath() {}, fill() {}, putImageData() {},
+        clearRect: () => { if (layer === "heat") points = 0; },
+        arc: () => { if (layer === "heat") points += 1; },
         createRadialGradient: () => ({ addColorStop() {} }),
         createLinearGradient: () => ({ addColorStop() {} }),
         getImageData: () => ({ data: new Uint8ClampedArray(1024) }),
@@ -201,5 +233,16 @@ describe("the picture", () => {
     // The point under the cursor stays under it.
     expect(x + (450 / 600) * side).toBeCloseTo(450, 6);
     expect(y + (480 / 600) * side).toBeCloseTo(480, 6);
+  });
+
+  it("is made of the layers that are switched on", async () => {
+    const at = { x: 100, y: 200 };
+    getAggregateHeatmap.mockResolvedValue(answer(3, { layers: { drop: [at], kill: [at, at], death: [at, at, at, at] } }));
+    render(heatmap());
+    await waitFor(() => expect(points).toBe(3));
+    fireEvent.click(screen.getByRole("checkbox", { name: "pages.maps.layerKill" }));
+    expect(points).toBe(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: "pages.maps.layerDeath" }));
+    expect(points).toBe(5);
   });
 });

@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import MapsTab from "./MapsTab";
 
 const heatmapCode = vi.hoisted(() => ({ loaded: false }));
@@ -53,4 +53,26 @@ test("picks a map when the matches arrive after the tab was opened", async () =>
   rerender(<MapsTab matches={[miramar]} shard="steam" accountId="account.1" playerName="Me" />);
   expect(await screen.findByTestId("aggregate")).toHaveTextContent("Desert_Main");
   expect(screen.getByText("Miramar")).toBeInTheDocument();
+});
+
+test("draws the map picked from the list, for as long as there are matches on it", async () => {
+  const { rerender } = render(<MapsTab matches={[...matches, miramar]} shard="steam" accountId="account.1" playerName="Me" />);
+  expect(await screen.findByTestId("aggregate")).toHaveTextContent("Baltic_Main");
+  fireEvent.mouseDown(screen.getByRole("combobox"));
+  fireEvent.click(screen.getByText("Miramar"));
+  expect(screen.getByTestId("aggregate")).toHaveTextContent("Desert_Main");
+
+  rerender(<MapsTab matches={matches} shard="steam" accountId="account.1" playerName="Me" />);
+  expect(screen.getByTestId("aggregate")).toHaveTextContent("Baltic_Main");
+});
+
+test("keeps the heatmap when the profile is updated and starts a new one for another player", async () => {
+  const { rerender } = render(<MapsTab matches={matches} shard="steam" accountId="account.1" playerName="Me" />);
+  const mine = await screen.findByTestId("aggregate");
+  rerender(<MapsTab matches={[...matches, miramar]} shard="steam" accountId="account.1" playerName="Me" />);
+  expect(screen.getByTestId("aggregate")).toBe(mine);
+
+  // A squad-mate, whose recent matches are the same ones.
+  rerender(<MapsTab matches={matches} shard="steam" accountId="account.2" playerName="Mate" />);
+  expect(screen.getByTestId("aggregate")).not.toBe(mine);
 });

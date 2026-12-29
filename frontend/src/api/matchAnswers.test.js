@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMatchAnalysis, getMatchReplay, getMatchScoreboard } from "./player";
+import { getAggregateHeatmap, getMatchAnalysis, getMatchReplay, getMatchScoreboard } from "./player";
 
-const get = vi.hoisted(() => vi.fn());
-vi.mock("./fetch", () => ({ get, post: vi.fn(), adoptResponse: vi.fn() }));
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock("./fetch", () => ({ get, post, adoptResponse: vi.fn() }));
 
 beforeEach(() => {
   get.mockReset();
@@ -64,4 +64,10 @@ describe("the scoreboard of a match", () => {
     await expect(getMatchScoreboard("board-3", "steam", null, null)).rejects.toMatchObject({ status: 429 });
     expect(get).toHaveBeenCalledTimes(1);
   });
+});
+
+it("asks for a heatmap without a toast: the Maps tab says itself what did not load", () => {
+  const body = { shard: "steam", accountId: "account.me", playerName: "Me", map: "Baltic_Main", matchIds: ["m1"] };
+  getAggregateHeatmap(body);
+  expect(post).toHaveBeenCalledWith("/player/heatmap/aggregate", body, false);
 });
