@@ -471,9 +471,9 @@ test("the lifetime card shows travel, best game and pickups", async () => {
   act(() => setLanguage("ua"));
 
   const translatedTiles = [...container.querySelectorAll(".player-stat-tile")].map((tile) => tile.textContent);
-  expect(translatedTiles).toContain("Пішки1\u00a0727 km");
-  expect(translatedTiles).toContain("На транспорті2\u00a0419 km");
-  expect(translatedTiles).toContain("Уплав4,1 km");
+  expect(translatedTiles).toContain("Пішки1\u00a0727\u00a0км");
+  expect(translatedTiles).toContain("На транспорті2\u00a0419\u00a0км");
+  expect(translatedTiles).toContain("Уплав4,1\u00a0км");
   expect(translatedTiles).toContain("Рекорд вбивств23");
   expect(translatedTiles).toContain("Рекордна серія6");
   expect(translatedTiles).toContain("Підібрано зброї9\u00a0238");

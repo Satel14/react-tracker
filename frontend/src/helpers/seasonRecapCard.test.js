@@ -90,6 +90,7 @@ describe("seasonRecapSvg", () => {
     const words = text(draw(recap(), { language: "ua" }));
     expect(words).toContain(`${new Intl.NumberFormat("uk-UA").format(2450)} RP`.replace(/\s+/g, " "));
     expect(words).toContain("2,10");
+    expect(words).toContain("512 м");
     expect(words).toContain("Сезон 43 · підсумки");
   });
 

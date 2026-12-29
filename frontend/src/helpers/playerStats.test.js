@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { setDefaultLanguage, setLanguage, setTranslations } from "react-switch-lang";
 import { localNumber, statNumber, statDisplay } from "./playerStats";
 
 describe("statNumber", () => {
@@ -42,6 +43,16 @@ describe("statDisplay", () => {
     expect(statDisplay({}, "kd", "0")).toBe("0");
     expect(statDisplay({}, "kd", "-")).toBe("-");
     expect(statDisplay(null, "kd", "-")).toBe("-");
+  });
+  it("gives number and unit in the language on screen", () => {
+    setTranslations({ en: {}, ua: {} });
+    setDefaultLanguage("en");
+    const stats = { timePlayed: { displayValue: "562h" }, distanceSwum: { displayValue: "2749.6 km" }, longestKill: { displayValue: "707m" } };
+    const shown = () => Object.keys(stats).map((key) => statDisplay(stats, key).replaceAll("\u00a0", " "));
+    expect(shown()).toEqual(["562h", "2,749.6 km", "707m"]);
+    setLanguage("ua");
+    expect(shown()).toEqual(["562 год", "2 749,6 км", "707 м"]);
+    setDefaultLanguage("en");
   });
   it("lets an em dash through instead of the numeric fallback", () => {
     expect(statDisplay({ heals: { displayValue: "—", value: null } }, "heals", "0")).toBe("—");
