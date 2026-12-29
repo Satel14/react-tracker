@@ -161,6 +161,24 @@ describe("what each tab asks for", () => {
     expect(signals[1].aborted).toBe(true);
   });
 
+  // As React does it in development: every effect runs, is taken back and runs again.
+  it("does not show a request it has taken back itself as a failure", async () => {
+    getMatchReplay.mockImplementation((...asked) => new Promise((resolve, reject) => {
+      asked[4].addEventListener("abort", () => reject(asked[4].reason));
+    }));
+    render(<React.StrictMode><MemoryRouter initialEntries={[at("replay")]}><Layout /></MemoryRouter></React.StrictMode>);
+    await act(async () => {});
+    expect(getMatchReplay).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no second try when the day's limit is used up", async () => {
+    getMatchReplay.mockRejectedValue(Object.assign(new Error("Too much"), { status: 503, payload: { status: 503, code: "daily_limit" } }));
+    show(at("replay"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("pages.match.failure.daily_limit");
+    expect(screen.queryByRole("button", { name: "pages.playerError.retry" })).toBeNull();
+  });
+
   it("does not fill the scoreboard of a match from the analysis of the one before", async () => {
     show(at("kills"));
     await screen.findByText("Foe");

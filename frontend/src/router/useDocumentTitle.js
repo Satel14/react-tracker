@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { canonicalAt, titleFor } from "../helpers/documentTitle";
 
-const setCanonical = (href) => {
+export const setCanonical = (href) => {
   const link = document.querySelector('link[rel="canonical"]');
   if (!href) {
     link?.remove();

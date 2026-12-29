@@ -60,7 +60,7 @@ async function resolvePlayerId(accountId, playerName) {
   const exact = candidates.find(
     (item) => normalizeString(item?.nickname).toLowerCase() === normalizedName.toLowerCase()
   );
-  return exact?.id || candidates[0]?.id || null;
+  return exact?.id || null;
 }
 
 function flattenStreamsPayload(payload) {

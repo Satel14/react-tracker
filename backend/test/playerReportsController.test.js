@@ -77,6 +77,18 @@ test("a player pubg.report has never seen has no encounters, which is an answer"
   assert.deepEqual(res.body.data.encounters, []);
 });
 
+test("without an id only the player of that very name is looked up", async (t) => {
+  const asked = [];
+  t.mock.method(global, "fetch", async (url) => {
+    asked.push(String(url));
+    return { ok: true, json: async () => (String(url).includes("/search/") ? [{ id: "account." + "c".repeat(32), nickname: "Neolithic" }] : [encounter]) };
+  });
+  const res = makeRes();
+  await controller.getPlayerReports({ body: { playerName: "Neo" } }, res);
+  assert.deepEqual(res.body.data.encounters, []);
+  assert.equal(asked.length, 1, "nobody else's clips are asked for");
+});
+
 test("encounters under a former nickname stay in the list", async (t) => {
   const old = { ...encounter, AttackID: 2, Killer: "OldNeo" };
   const itself = { ...encounter, AttackID: 3, Killer: "Neo", Victim: "Neo" };

@@ -318,9 +318,9 @@
         "rpSummaryGainedOne": "Gained {value} RP over this ranked match",
         "rpSummaryLostOne": "Lost {value} RP over this ranked match",
         "rpSummaryFlatOne": "No RP change over this ranked match",
-        "rpSummaryGainedUnlisted": "Gained {value} RP since {since}, in ranked play this list does not show yet",
-        "rpSummaryLostUnlisted": "Lost {value} RP since {since}, in ranked play this list does not show yet",
-        "rpSummaryFlatUnlisted": "No RP change since {since}, over ranked play this list does not show yet",
+        "rpSummaryGainedUnlisted": "Gained {value} RP since {since}. Ranked matches in that time: {count}.",
+        "rpSummaryLostUnlisted": "Lost {value} RP since {since}. Ranked matches in that time: {count}.",
+        "rpSummaryFlatUnlisted": "No RP change since {since}. Ranked matches in that time: {count}.",
         "rpSummaryGainedPartial": "Gained {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryLostPartial": "Lost {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryFlatPartial": "No RP change over {count} ranked matches, {shown} of them shown here",
@@ -752,7 +752,7 @@
           "a": "It looks up kills and deaths that were captured on Twitch streams, through the third-party pubg.report service. When a kill in a match happened to be on someone’s stream, that tab is where the clip is. It is separate from the official API, so a match can be complete here and have nothing in that tab."
         },
         "favorites": {
-          "q": "Where are my favourites kept?",
+          "q": "Where are my favorites kept?",
           "a": "On your device, in this browser — there are no accounts here to keep them in. Clearing site data clears them, and they will not follow you to another browser or phone. The “recently searched” list is a different thing: that one is site-wide and shows what other people have been looking up."
         }
       }

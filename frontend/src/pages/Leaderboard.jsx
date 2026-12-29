@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { getLeaderboard, getSeasons } from "../api/leaderboard";
 import { shardForRegion } from "../helpers/leaderboardShard";
-import { getCurrentLocale } from "../helpers/locale";
+import { fixed, getCurrentLocale } from "../helpers/locale";
 import { classifyPlayerError } from "../helpers/playerError";
 import { RANK_LADDER } from "../helpers/rankLadder";
 import { smallRankIcon } from "../helpers/rankIcons";
@@ -35,9 +35,9 @@ const SINGLE_RANK_TIERS = new Set(RANK_LADDER.filter(({ divisions }) => division
 // to it from this side.
 export { PAGE_SIZE };
 
-const pct = (ratio) => (ratio == null ? "—" : `${(Number(ratio) * 100).toFixed(1)}%`);
+const pct = (ratio) => (ratio == null ? "—" : `${fixed(Number(ratio) * 100, 1)}%`);
 const round = (n) => Math.round(Number(n || 0));
-const dec1 = (n) => (n == null ? "—" : Number(n).toFixed(1));
+const dec1 = (n) => (n == null ? "—" : fixed(n, 1));
 
 const NO_ENTRIES = [];
 

@@ -225,7 +225,7 @@ test("names the full denominator when the card shows only part of the group", as
   );
 });
 
-test("does not point at matches the list does not show yet, and speaks of one match as one", async () => {
+test("does not call matches \"these\" when no row belongs to the change, and speaks of one match as one", async () => {
   const since = Date.parse("2026-09-01T13:52:46Z");
   const said = async (items, matches, value = 31) => {
     const card = await renderMatchesCard(items, { rankPoints: { kind: "group", value, matches, since } });
@@ -234,8 +234,8 @@ test("does not point at matches the list does not show yet, and speaks of one ma
     return text;
   };
   const older = matchItem({ id: "old", rpDelta: { kind: "noBaseline" } });
-  expect(await said([older], 1)).toMatch(/^Gained 31 RP since Sep 1.*, in ranked play this list does not show yet$/);
-  expect(await said([older], 2, -12)).toMatch(/^Lost 12 RP since Sep 1.*does not show yet$/);
+  expect(await said([older], 1)).toMatch(/^Gained 31 RP since Sep 1.*\. Ranked matches in that time: 1\.$/);
+  expect(await said([older], 2, -12)).toMatch(/^Lost 12 RP since Sep 1.*\. Ranked matches in that time: 2\.$/);
   expect(await said([matchItem({ id: "a", rpDelta: { kind: "group", value: 31, matches: 1 } })], 1)).toBe("Gained 31 RP over this ranked match");
 });
 

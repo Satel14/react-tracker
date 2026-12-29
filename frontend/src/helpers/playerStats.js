@@ -9,7 +9,7 @@ export const statNumber = (stats, key) => {
 
 // The server writes numbers the American way, 2,723 and 7.5%.
 export const localNumber = (text, locale = getCurrentLocale()) =>
-  String(text).replace(/^-?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?![\d.,:])/, (number) => {
+  String(text).replace(/^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\d.,:])/, (number) => {
     const digits = (number.split(".")[1] || "").length;
     return Number(number.replaceAll(",", "")).toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   });

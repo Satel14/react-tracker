@@ -12,7 +12,7 @@ export const usePageStart = () => {
   // app takes the place of the static page. A reload and Back have a position.
   useLayoutEffect(() => {
     if (!hash || performance.getEntriesByType?.("navigation")[0]?.type !== "navigate") return;
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+    document.getElementById(hash.slice(1))?.scrollIntoView();
     // Only for the address the visit began with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

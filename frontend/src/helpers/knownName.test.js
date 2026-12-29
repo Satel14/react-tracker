@@ -12,7 +12,7 @@ beforeEach(() => { savedNickname.mockReset().mockReturnValue(null); });
 describe("a name PUBG did not send", () => {
   it("is the one the page showed for this account, else the saved one", () => {
     savedNickname.mockReturnValue("Saved");
-    expect(withKnownName(answer(ID), "steam", answer("Neo")).platformInfo.platformUserHandle).toBe("Neo");
+    expect(withKnownName(answer(ID), "steam", answer("Neo")).platformInfo).toMatchObject({ platformUserHandle: "Neo", avatarUrl: null });
     expect(withKnownName(answer(ID), "steam", answer("Other", `account.${"b".repeat(32)}`)).platformInfo.platformUserHandle).toBe("Saved");
     expect(savedNickname).toHaveBeenCalledWith("steam", ID);
   });
