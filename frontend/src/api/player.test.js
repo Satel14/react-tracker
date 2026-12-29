@@ -202,6 +202,28 @@ describe("adopting the inline rank preload", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the server when nobody typed the lookup in, and raises no toast for it", async () => {
+    post.mockResolvedValue({ data: {} });
+
+    await getPlayerData("steam", "PlayerA", null, { notify: false, source: "refresh" });
+
+    expect(post).toHaveBeenCalledWith(
+      "/player/rank",
+      { platform: "steam", gameId: "PlayerA", seasonId: null, source: "refresh" },
+      false
+    );
+  });
+
+  it("keeps quiet about a preloaded answer as well when asked to", async () => {
+    const wireResponse = { ok: false };
+    stash("steam|PlayerA", Promise.resolve(wireResponse));
+    adoptResponse.mockResolvedValue({ data: {} });
+
+    await getPlayerData("steam", "PlayerA", null, { notify: false });
+
+    expect(adoptResponse).toHaveBeenCalledWith(wireResponse, false);
+  });
+
   it("asks normally when nothing was preloaded at all", async () => {
     post.mockResolvedValue({ data: {} });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback, useReducer, useRef, lazy, Suspense } from "react";
 import { Button, Spin, Tabs, Select, Tooltip } from "antd";
 import { getLanguage, translate } from "react-switch-lang";
 import {
@@ -19,14 +19,16 @@ import {
   QuestionCircleOutlined,
   HomeOutlined,
 } from "@ant-design/icons";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import { getPlayerData, getPlayerReports, getPlayerExtras, prefetchMatchReplay } from "../api/player";
+import { useLocation, useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
+import { getPlayerData, getPlayerReports, getPlayerExtras } from "../api/player";
 import { resolveAbsoluteApiUrl } from "../api/config";
 import { addHistory, FAVORITES_UPDATED_EVENT, isFavorite, refreshFavorite, toggleFavorite } from "../cookie/store";
 import { isAccountIdentifier, normalizePlatform, resolvePreferredPlayerName } from "../helpers/playerIdentity";
 import { profilePath, profilePathByName } from "../helpers/profileLink";
-import { mergeProfileExtras } from "../helpers/playerExtras";
+import { keepProfileExtras, mergeProfileExtras } from "../helpers/playerExtras";
+import { didNotAnswer, matchesNotLoaded, takesAway } from "../helpers/profileGaps";
 import { getCurrentLocale } from "../helpers/locale";
+import { MAP_META } from "../helpers/mapMeta";
 import { classifyPlayerError } from "../helpers/playerError";
 import { trackEvent } from "../helpers/analytics";
 import { resolveHistoryCandidate } from "../helpers/playerHistory";
@@ -34,11 +36,12 @@ import { statNumber, statDisplay } from "../helpers/playerStats";
 import { pluralUa } from "../helpers/pluralUa";
 import openNotification from "../component/Notification";
 import PlayerPageSkeleton from "../component/skeletons/PlayerPageSkeleton";
-import RankPercentile from "../component/ranks/RankPercentile";
+import RankPercentile, { RankPercentileSpace } from "../component/ranks/RankPercentile";
 import PlayerElsewhere from "../component/player/PlayerElsewhere";
 import SeasonRecap from "../component/player/SeasonRecap";
 import PcLauncherHint from "../component/player/PcLauncherHint";
 import SinceLastVisit from "../component/player/SinceLastVisit";
+import ProfileAge from "../component/player/ProfileAge";
 import MapsTab from "./MapsTab";
 
 const MapPerformanceChart = lazy(() =>
@@ -53,6 +56,12 @@ const PerformanceTrendChart = lazy(() =>
 const PlacementDistributionChart = lazy(() =>
   import("../component/charts/MatchCharts").then((mod) => ({ default: mod.PlacementDistributionChart }))
 );
+
+// Only the code of the page behind the link. The replay itself waits for the
+// click.
+const preloadMatchPage = () => {
+  import("./MatchReplayPage").catch(() => {});
+};
 
 const ChartFallback = () => (
   <div className="player-chart-empty" style={{ minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -76,7 +85,7 @@ const ProgressBars = ({ items, t }) => (
     {items.map((item) => (
       <div className="player-chart-bar" key={item.key}>
         <div className="player-chart-bar__head">
-          <span>{t(item.labelKey)}</span>
+          <span>{t(item.labelKey)}{item.normalOnly ? ` (${t("pages.player.scope.normalShort")})` : ""}</span>
           <strong>{item.displayValue}</strong>
         </div>
         <div className="player-chart-bar__track">
@@ -86,6 +95,21 @@ const ProgressBars = ({ items, t }) => (
     ))}
   </div>
 );
+
+const StatTiles = ({ items, stats, dense = false, t }) => (
+  <div className={`player-stat-grid${dense ? " player-stat-grid--dense" : ""}`}>
+    {items.map((item) => (
+      <div key={item.key} className="player-stat-tile">
+        <span className="player-stat-tile__label">{t(item.labelKey)}</span>
+        <span className="player-stat-tile__value">{getDisplay(stats, item.key, item.fallback)}</span>
+      </div>
+    ))}
+  </div>
+);
+
+// The season adds normal and ranked matches up, but for some numbers PUBG
+// reports nothing about ranked, and those cover the normal ones alone.
+const isNormalOnly = (stats, key) => stats?.[key]?.scope === "normal";
 
 const OVERVIEW_ITEMS = [
   { key: "matchesPlayed", labelKey: "pages.player.stats.matchesPlayed", fallback: "0" },
@@ -170,6 +194,13 @@ const getSeasonLabel = (seasonId, t) => {
 const translateSeasonLabel = (label, t) => {
   if (label === "Unknown Season") return t("pages.player.seasons.unknown");
   return label?.replace(/^Season (.+)$/, (_, season) => t("pages.player.seasons.named", { season }));
+};
+
+// The past season on screen, or null for the one being played. That one is
+// asked for without a name, so a page left open moves on with the game.
+const pastSeasonOf = (data) => {
+  const id = data?.season?.id || data?.selectedSeasonId || null;
+  return data?.season?.isCurrentSeason || id === data?.currentSeasonId ? null : id;
 };
 
 const translateModeLabel = (label, t) => label?.replace(/\b(solo|duo|squad)\b/gi, (mode) => {
@@ -271,15 +302,17 @@ const RP_MATCH_FORMS = ["рейтинговий матч", "рейтингові
 
 const rpSummaryLine = (rankPoints, shown, t) => {
   if (!rankPoints) return null;
-  const { kind, value, matches, since } = rankPoints;
+  const { kind, value, matches, since, decay } = rankPoints;
   const amount = Math.abs(Number(value) || 0);
   const direction = Number(value) > 0 ? "Gained" : Number(value) < 0 ? "Lost" : "Flat";
 
   if (kind === "adjustment") {
     if (!amount) return null;
+    // The server says when the game's rule for inactivity applies. Any other
+    // change is a match PUBG has not counted, or will not.
     return {
       kind,
-      text: t(`pages.player.matches.rpSummaryDecay${direction === "Flat" ? "Lost" : direction}`, {
+      text: t(`pages.player.matches.${decay ? "rpSummaryDecay" : `rpSummaryUncounted${direction}`}`, {
         value: amount,
         since: formatMatchDate(since, t),
       }),
@@ -400,26 +433,32 @@ const getSurvivalMasteryTierMeta = (survivalMastery, t) => {
   };
 };
 
-const INITIAL_REPORTS = { loading: false, error: null, data: null, filter: "all" };
+const INITIAL_REPORTS = { status: "idle", data: null, filter: "all" };
 function reportsReducer(state, action) {
   switch (action.type) {
     case "reset": return INITIAL_REPORTS;
-    case "loadStart": return { ...state, loading: true, error: null };
-    case "loadResult": return { ...state, loading: false, error: null, data: action.data };
-    case "loadError": return { ...state, loading: false, error: action.error };
-    case "clearData": return { ...state, data: null };
+    case "again": return { ...state, status: "idle" };
+    case "loading": return { ...state, status: "loading" };
+    case "loaded": return { ...state, status: action.data ? "ready" : "failed", data: action.data || state.data };
     case "setFilter": return { ...state, filter: action.filter };
     default: return state;
   }
 }
 
+// The open tab lives in the address: Back from a match returns to the list the
+// match was opened from, and a link can point at a tab. The first is the default.
+const TAB_KEYS = ["overview", "season", "modes", "charts", "matches", "maps", "weapons", "squad", "reports"];
+
+// How tall the page was when it was left, by history entry. Back returns the old
+// position before the data is here, and a shorter placeholder would cut it off.
+const leftHeights = new Map();
+// The lowest the placeholder's stat card gets, on a wide screen.
+const SKELETON_CARD_PX = 500;
+
 const INITIAL_SESSION = {
-  activeTabKey: "overview",
-  selectedSeasonId: null,
   isFavorited: false,
   favoriteLoading: false,
 };
-const REPLAY_HOVER_DELAY_MS = 150;
 
 // The backend records at most one rank reading a minute per player, so a faster
 // return trip asks PUBG for something nobody can store.
@@ -428,8 +467,6 @@ const REFRESH_ON_RETURN_MS = 60 * 1000;
 function sessionReducer(state, action) {
   switch (action.type) {
     case "reset": return INITIAL_SESSION;
-    case "setTab": return { ...state, activeTabKey: action.key };
-    case "setSeason": return { ...state, selectedSeasonId: action.id };
     case "setFavorited": return { ...state, isFavorited: action.value };
     case "favoriteStart": return { ...state, favoriteLoading: true };
     case "favoriteEnd": return { ...state, favoriteLoading: false };
@@ -438,50 +475,37 @@ function sessionReducer(state, action) {
 }
 
 const PlayerPage = ({ t }) => {
+  const { platform, gameId } = useParams();
+  const navigate = useNavigate();
+  const [search, setSearch] = useSearchParams();
+  const activeTabKey = TAB_KEYS.includes(search.get("tab")) ? search.get("tab") : TAB_KEYS[0];
+  // Replaced, not pushed: nine tabs would bury the page the visitor came from.
+  const showTab = (key) => {
+    const params = new URLSearchParams(search);
+    if (key === TAB_KEYS[0]) params.delete("tab");
+    else params.set("tab", key);
+    setSearch(params, { replace: true });
+  };
+  const { key: visit } = useLocation();
+  const pageRef = useRef(null);
+  const shownVisitRef = useRef(visit);
+  useLayoutEffect(() => { shownVisitRef.current = visit; }, [visit]);
+  useLayoutEffect(() => () => {
+    if (pageRef.current) leftHeights.set(visit, pageRef.current.offsetHeight);
+  }, [visit]);
+  // On from the first render, or the page paints an empty frame before the
+  // effect that starts the lookup has run.
   // oxlint-disable-next-line react-doctor/rerender-state-only-in-handlers
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(platform && gameId));
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [reports, reportsDispatch] = useReducer(reportsReducer, INITIAL_REPORTS);
-  const { loading: reportsLoading, error: reportsError, data: reportsData, filter: reportsFilter } = reports;
+  const { status: reportsStatus, data: reportsData, filter: reportsFilter } = reports;
   const [session, sessionDispatch] = useReducer(sessionReducer, INITIAL_SESSION);
-  const { activeTabKey, selectedSeasonId, isFavorited, favoriteLoading } = session;
-  const reportsRequestKeyRef = useRef(null);
-  const dataRequestKeyRef = useRef(null);
-  const lastFetchRef = useRef({ seasonId: null, at: 0 });
-  const replayWarmTimerRef = useRef(null);
-  const { platform, gameId } = useParams();
-  const navigate = useNavigate();
-
-  const warmReplay = useCallback((matchId) => {
-    // Match telemetry is much larger than the route chunk. Start both as soon
-    // as the user signals intent; getMatchReplay reuses this same promise after
-    // navigation instead of issuing a second request.
-    void import("./MatchReplayPage");
-    void prefetchMatchReplay(
-      matchId,
-      platform,
-      data?.platformInfo?.platformUserId || "",
-      data?.platformInfo?.platformUserHandle || gameId || ""
-    ).catch(() => {});
-  }, [data, gameId, platform]);
-
-  const cancelReplayWarmup = useCallback(() => {
-    if (replayWarmTimerRef.current !== null) {
-      window.clearTimeout(replayWarmTimerRef.current);
-      replayWarmTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleReplayWarmup = useCallback((matchId) => {
-    cancelReplayWarmup();
-    replayWarmTimerRef.current = window.setTimeout(() => {
-      replayWarmTimerRef.current = null;
-      warmReplay(matchId);
-    }, REPLAY_HOVER_DELAY_MS);
-  }, [cancelReplayWarmup, warmReplay]);
-
-  useEffect(() => cancelReplayWarmup, [cancelReplayWarmup]);
+  const { isFavorited, favoriteLoading } = session;
+  const reportsRequestRef = useRef(null);
+  const dataRequestRef = useRef(null);
+  const lastFetchAtRef = useRef(0);
 
   const routeKey = `${platform || ""}|${gameId || ""}`;
   const [loadedRouteKey, setLoadedRouteKey] = useState(routeKey);
@@ -489,81 +513,96 @@ const PlayerPage = ({ t }) => {
 
   // Must reset during render: an effect would let the effects below fire once with the previous player's payload.
   if (routeChanged) {
+    // The cleanup above comes too late here: by then the next player's
+    // placeholder has taken the place of this page.
+    if (pageRef.current) leftHeights.set(shownVisitRef.current, pageRef.current.offsetHeight);
     setLoadedRouteKey(routeKey);
     setData(null);
     setError(null);
     setLoading(true);
-    dataRequestKeyRef.current = null;
-    reportsRequestKeyRef.current = null;
+    dataRequestRef.current = null;
+    reportsRequestRef.current = null;
     reportsDispatch({ type: "reset" });
     sessionDispatch({ type: "reset" });
   }
 
-  // `track` is set only by the route-load call: a season switch, a retry or a
-  // silent refresh is the same lookup again, not a new one.
-  const fetchData = useCallback(async (seasonId = null, { silent = false, track = false } = {}) => {
-    const requestKey = `${platform}|${gameId}|${seasonId || ""}`;
-    dataRequestKeyRef.current = requestKey;
+  // What an answer that comes back later finds on the page, and the current `t`:
+  // neither may restart the lookup by changing.
+  const shownRef = useRef(null);
+  shownRef.current = data;
+  useEffect(() => () => { shownRef.current = null; }, []);
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  // `refresh` asks again for the profile on screen, `silent` does it without
+  // being asked to. `track` is set only by the route-load call: anything else
+  // is the same lookup again, not a new one.
+  const fetchData = useCallback(async (seasonId = null, { silent = false, refresh = silent, track = false } = {}) => {
+    // Not a key made of the request: A, B and back to A asks for A twice, and
+    // the first of the two must not pass for the second.
+    const request = {};
+    dataRequestRef.current = request;
     // Stamped before the request, not after, so a slow one cannot be joined by a
     // second return trip while it is still in the air.
-    lastFetchRef.current = { seasonId, at: Date.now() };
-    const report = (result) => {
-      if (track) trackEvent("player_lookup", { platform: normalizePlatform(platform), result });
-    };
-    if (!silent) {
-      setLoading(true);
-      setError(null);
-    }
-    try {
-      const response = await getPlayerData(platform, gameId, seasonId);
-      if (dataRequestKeyRef.current !== requestKey) return;
-      if (response && response.data && response.data.data) {
-        const payload = response.data.data;
-        setData(payload);
-        sessionDispatch({ type: "setSeason", id: payload?.selectedSeasonId || payload?.season?.id || seasonId || null });
-        report("found");
-      } else if (response && response.data) {
-        setData(response.data);
-        sessionDispatch({ type: "setSeason", id: response.data?.selectedSeasonId || response.data?.season?.id || seasonId || null });
-        report("found");
-      } else if (!silent) {
-        const failure = classifyPlayerError(response?.message);
-        setError(failure);
-        report(failure.code);
-      }
-    } catch (err) {
-      if (dataRequestKeyRef.current !== requestKey) return;
-      // A background refresh that fails leaves the page it was refreshing alone:
-      // the data on screen is still the data we had, and an error page in its
-      // place would be a worse answer than a slightly older one.
-      if (silent) return;
-      const failure = err?.status === 422
-        ? { code: "not_found", message: err?.message || null }
-        : classifyPlayerError(err?.message);
-      setError(failure);
-      report(failure.code);
-    } finally {
-      if (dataRequestKeyRef.current === requestKey) setLoading(false);
-    }
-  }, [platform, gameId]);
+    lastFetchAtRef.current = Date.now();
+    if (!silent) setLoading(true);
 
-  const fetchReports = useCallback(async (accountId, playerName, requestKey) => {
-    if (!accountId && !playerName) {
-      reportsDispatch({ type: "clearData" });
+    let payload = null;
+    let failure = null;
+    try {
+      const response = await getPlayerData(platform, gameId, seasonId, {
+        notify: false,
+        source: refresh ? "refresh" : undefined,
+      });
+      payload = response?.data?.data || response?.data || null;
+      if (!payload) failure = classifyPlayerError(response);
+    } catch (err) {
+      failure = classifyPlayerError(err);
+    }
+    if (dataRequestRef.current !== request) return;
+
+    setLoading(false);
+    if (track) {
+      trackEvent("player_lookup", { platform: normalizePlatform(platform), result: failure ? failure.code : "found" });
+    }
+    const shown = shownRef.current;
+    if (payload) {
+      // Nobody asked for a silent refresh, so it may not cost the page anything.
+      if (silent && takesAway(shown, payload)) return;
+      setData((previous) => keepProfileExtras(previous, payload));
+      setError(null);
       return;
     }
 
-    reportsRequestKeyRef.current = requestKey;
-    reportsDispatch({ type: "loadStart" });
+    if (silent) return;
+    if (!shown) {
+      setError(failure);
+      return;
+    }
+    // The page keeps what it has: slightly older numbers beat an error card.
+    const label = tRef.current;
+    const opening = seasonId && seasonId !== (shown.season?.id || shown.selectedSeasonId);
+    openNotification(
+      "error",
+      opening
+        ? label("pages.player.refresh.seasonFailed", { season: getSeasonLabel(seasonId, label) })
+        : label("pages.player.refresh.failed"),
+      label(`pages.playerError.${failure.code}.description`)
+    );
+  }, [platform, gameId]);
+
+  const fetchReports = useCallback(async (accountId, playerName) => {
+    const request = {};
+    reportsRequestRef.current = request;
+    reportsDispatch({ type: "loading" });
+    let clips = null;
     try {
       const response = await getPlayerReports(accountId, playerName);
-      if (reportsRequestKeyRef.current !== requestKey) return;
-      const payload = response?.data?.data ?? response?.data ?? null;
-      reportsDispatch({ type: "loadResult", data: payload });
-    } catch (err) {
-      if (reportsRequestKeyRef.current !== requestKey) return;
-      reportsDispatch({ type: "loadError", error: { message: err.message } });
+      clips = response?.data ?? null;
+    } catch (_e) {
+      // Same as an answer without data: the clips are unknown, not absent.
     }
+    if (reportsRequestRef.current === request) reportsDispatch({ type: "loaded", data: clips });
   }, []);
 
   const syncFavoriteState = useCallback(async () => {
@@ -621,51 +660,51 @@ const PlayerPage = ({ t }) => {
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState !== "visible") return;
-      if (error) return;
-      if (Date.now() - lastFetchRef.current.at < REFRESH_ON_RETURN_MS) return;
-      fetchData(lastFetchRef.current.seasonId, { silent: true });
+      if (!data || loading) return;
+      if (Date.now() - lastFetchAtRef.current < REFRESH_ON_RETURN_MS) return;
+      fetchData(pastSeasonOf(data), { silent: true });
     };
     document.addEventListener("visibilitychange", onReturn);
     return () => document.removeEventListener("visibilitychange", onReturn);
-  }, [error, fetchData]);
+  }, [data, loading, fetchData]);
 
-  // A boolean, not `data` itself: this has to wait for the payload without
-  // firing again every time something merges into it, like the profile extras.
-  const playerResolved = Boolean(data);
-
-  // Running on mount as well cost a second round trip to a third-party host on
-  // every profile: the mount pass knows only the name in the URL, and the pass
-  // that follows it -- carrying the account id -- discards that answer anyway.
+  // The clips come from another site and only their own tab shows them. A
+  // boolean, not `data` itself: extras merging into it must not ask again.
+  const reportsWanted = activeTabKey === "reports" && reportsStatus === "idle" && Boolean(data);
   useEffect(() => {
-    if (!playerResolved) return;
-
-    const accountId = data?.platformInfo?.platformUserId || null;
-    const playerName = data?.platformInfo?.platformUserHandle || gameId || null;
-
-    if (!accountId && !playerName) return;
-    fetchReports(accountId, playerName, `${routeKey}|${accountId || ""}`);
-  }, [playerResolved, data?.platformInfo?.platformUserId, data?.platformInfo?.platformUserHandle, gameId, routeKey, fetchReports]);
+    if (!reportsWanted) return;
+    fetchReports(
+      data?.platformInfo?.platformUserId || null,
+      data?.platformInfo?.platformUserHandle || gameId || null
+    );
+  }, [reportsWanted, data?.platformInfo?.platformUserId, data?.platformInfo?.platformUserHandle, gameId, fetchReports]);
 
   useEffect(() => {
     if (data?.profile?.status !== "deferred") return undefined;
 
     let cancelled = false;
     (async () => {
+      let extras = null;
       try {
         const response = await getPlayerExtras(platform, gameId);
-        const payload = response?.data ?? null;
-        if (!cancelled && payload) {
-          setData((prev) => mergeProfileExtras(prev, payload));
-        }
+        extras = response?.data ?? null;
       } catch (_e) {
-        // Extras are optional enrichment; the page keeps its deferred state.
+        // Said by the status below.
       }
+      // A failure must not stay "deferred": the next answer comes in as
+      // "deferred" again, and only a change starts this effect.
+      if (!cancelled) setData((prev) => mergeProfileExtras(prev, extras || { status: "error" }));
     })();
 
     return () => {
       cancelled = true;
     };
   }, [data?.profile?.status, platform, gameId]);
+
+  const handleUpdate = () => {
+    fetchData(pastSeasonOf(data), { refresh: true });
+    reportsDispatch({ type: "again" });
+  };
 
   useEffect(() => {
     const candidate = resolveHistoryCandidate({ data, routeGameId: gameId, routePlatform: platform });
@@ -695,19 +734,35 @@ const PlayerPage = ({ t }) => {
       syncFavoriteState();
     };
 
+    // How the other tabs announce it. Without a key the whole storage was wiped.
+    const onStorageUpdated = (event) => {
+      if (event.key === "favorites" || event.key === null) syncFavoriteState();
+    };
+
     window.addEventListener(FAVORITES_UPDATED_EVENT, onFavoritesUpdated);
+    window.addEventListener("storage", onStorageUpdated);
     return () => {
       window.removeEventListener(FAVORITES_UPDATED_EVENT, onFavoritesUpdated);
+      window.removeEventListener("storage", onStorageUpdated);
     };
   }, [syncFavoriteState]);
 
+  // The census samples Steam lobbies alone.
+  const standingRoom = normalizePlatform(platform) === "steam" ? <RankPercentileSpace t={t} /> : null;
+
   if (loading || routeChanged) {
+    const room = leftHeights.get(visit);
     return (
-      <PlayerPageSkeleton
-        label={t("pages.player.loading")}
-        overviewTiles={OVERVIEW_ITEMS.length}
-        advancedTiles={ADVANCED_ITEMS.length}
-      />
+      <div style={room ? { position: "relative", height: room, overflow: "hidden" } : undefined}>
+        <PlayerPageSkeleton
+          label={t("pages.player.loading")}
+          overviewTiles={OVERVIEW_ITEMS.length}
+          advancedTiles={ADVANCED_ITEMS.length}
+          statCards={room ? Math.ceil(room / SKELETON_CARD_PX) : 1}
+          quickScope={t("pages.player.scope.lifetime")}
+          standing={standingRoom}
+        />
+      </div>
     );
   }
 
@@ -715,9 +770,8 @@ const PlayerPage = ({ t }) => {
     const code = error?.code || "generic";
     const errorIcon =
       code === "not_found" ? <UserOutlined /> :
-      code === "rate_limit" ? <ClockCircleOutlined /> :
-      code === "private" ? <WarningOutlined /> :
-      code === "network" ? <WarningOutlined /> :
+      code === "rate_limit" || code === "busy" ? <ClockCircleOutlined /> :
+      code === "private" || code === "network" || code === "unavailable" ? <WarningOutlined /> :
       <QuestionCircleOutlined />;
 
     const tipsKey = `pages.playerError.${code}.tips`;
@@ -758,7 +812,7 @@ const PlayerPage = ({ t }) => {
             <Button
               type="primary"
               icon={<SyncOutlined />}
-              onClick={() => fetchData(selectedSeasonId)}
+              onClick={() => fetchData()}
             >
               {t("pages.playerError.retry")}
             </Button>
@@ -784,10 +838,16 @@ const PlayerPage = ({ t }) => {
   const seasonRankedStats = season?.breakdown?.ranked || null;
   const lifetimeModes = data?.modes || {};
   const seasonModes = season?.modes || {};
-  const activeSeasonId = season?.id || selectedSeasonId || data?.selectedSeasonId || null;
+  const activeSeasonId = season?.id || data?.selectedSeasonId || null;
   const activeSeasonMeta = seasons.find((item) => item.id === activeSeasonId) || null;
-  const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t) || (season ? getSeasonLabel(season.id, t) : t("pages.player.seasons.current"));
-  const seasonSubtitle = season?.includesRanked ? t("pages.player.seasons.normalAndRanked") : null;
+  const seasonLabel = translateSeasonLabel(activeSeasonMeta?.label, t)
+    || (activeSeasonId ? getSeasonLabel(activeSeasonId, t) : t("pages.player.seasons.current"));
+  const normalUnanswered = didNotAnswer(data, "season");
+  const rankedUnanswered = didNotAnswer(data, "ranked");
+  const seasonSubtitle = season?.includesRanked && !normalUnanswered ? t("pages.player.seasons.normalAndRanked") : null;
+  const seasonGap = rankedUnanswered
+    ? t("pages.player.unanswered.ranked")
+    : normalUnanswered ? t("pages.player.unanswered.normal") : null;
   const seasonOptions = seasons.map((item) => ({
     value: item.id,
     label: item.isCurrentSeason
@@ -796,9 +856,16 @@ const PlayerPage = ({ t }) => {
   }));
   const headerRankedInfo = season?.rankedInfo || null;
   const headerRankPlacement = formatRankPlacement(headerRankedInfo, t);
+  const rankUnknown = !headerRankedInfo && rankedUnanswered;
+  // The rank in the header is the season's on screen, whatever tab is open.
+  const pastSeasonLabel = pastSeasonOf(data) ? seasonLabel : null;
   const rankBadgeUrl = headerRankedInfo?.iconUrl || headerRankedInfo?.iconFallbackUrl || "/images/ranks/opgg/unranked.webp";
-  const rankTitle = translateRankLabel(headerRankedInfo?.label, t) || t("pages.player.rank.unranked");
-  const rankProgress = getRankProgressMeta(headerRankedInfo, t);
+  const rankTitle = rankUnknown
+    ? t("pages.player.unanswered.rank")
+    : translateRankLabel(headerRankedInfo?.label, t) || t("pages.player.rank.unranked");
+  const rankProgress = rankUnknown
+    ? { progress: 0, leftLabel: rankTitle, rightLabel: null, pointsLabel: null, remainingLabel: t("pages.player.unanswered.rankHint") }
+    : getRankProgressMeta(headerRankedInfo, t);
   const profile = data?.profile || {};
   const clan = profile?.clan || null;
   const survivalMastery = profile?.survivalMastery || null;
@@ -806,6 +873,8 @@ const PlayerPage = ({ t }) => {
   const weaponMastery = Array.isArray(profile?.weaponMastery) ? profile.weaponMastery : [];
   const matchSummary = data?.matches?.summary || {};
   const matchItems = Array.isArray(data?.matches?.items) ? data.matches.items : [];
+  const missingMatches = matchesNotLoaded(data);
+  const matchesUnknown = !matchItems.length && (didNotAnswer(data, "matches") || missingMatches > 0);
 
   const squadAggregates = (() => {
     const map = new Map();
@@ -833,23 +902,34 @@ const PlayerPage = ({ t }) => {
     });
     return Array.from(map.values()).sort((a, b) => b.shared - a.shared || b.totalKills - a.totalKills);
   })();
-  // PUBG never says who queued together: the roster is the in-game squad, fill
-  // included, and neither the match record nor its telemetry carries a party
-  // id. The extras call measures it instead -- how much of a mate's own recent
-  // history they spent in this player's matches -- and that verdict wins when
-  // it is in. Until then, or when the leg failed, a squad-mate seen in more
-  // than one of these matches counts as party and a one-off as fill. A bot
-  // can't be in a lobby party, whatever its id does across matches.
   const matchRegions = profile?.matchRegions && typeof profile.matchRegions === "object" ? profile.matchRegions : {};
-  const partyOverlap = Array.isArray(profile?.party) ? profile.party : null;
-  const overlapByAccount = new Map((partyOverlap || []).map((row) => [row.accountId, row]));
-  const partyIds = new Set(
-    partyOverlap
-      ? partyOverlap.filter((row) => row.isParty && isAccountIdentifier(row.accountId)).map((row) => row.accountId)
-      : squadAggregates
-        .filter((mate) => mate.shared > 1 && isAccountIdentifier(mate.accountId))
-        .map((mate) => mate.accountId)
+  // PUBG never says who queued together, so the extras call measures how much of
+  // a mate's own recent history was spent in this player's matches. A mate with
+  // no such measurement (not in yet, failed, or no history on this platform) is
+  // party when seen in more than one match here. A bot is never party.
+  const overlapByAccount = new Map(
+    (Array.isArray(profile?.party) ? profile.party : [])
+      .filter((row) => Number(row.theirMatches) > 0)
+      .map((row) => [row.accountId, row])
   );
+  const partyIds = new Set(
+    squadAggregates
+      .filter((mate) => isAccountIdentifier(mate.accountId))
+      .filter((mate) => {
+        const measured = overlapByAccount.get(mate.accountId);
+        return measured ? measured.isParty : mate.shared > 1;
+      })
+      .map((mate) => mate.accountId)
+  );
+  const standing = (
+    <RankPercentile
+      t={t}
+      rankPoint={headerRankedInfo?.currentRankPoint}
+      seasonId={activeSeasonId}
+      platform={data?.platformInfo?.platformSlug || platform}
+    />
+  );
+  const awaitsStanding = standingRoom && !pastSeasonLabel && Number.isFinite(headerRankedInfo?.currentRankPoint);
   const banLabel = getBanLabel(profile?.banType, t);
   const hasBanWarning = profile?.banType && profile.banType !== "Innocent";
 
@@ -868,38 +948,37 @@ const PlayerPage = ({ t }) => {
         {subtitle ? <span>{subtitle}</span> : null}
       </div>
 
-      <div className="player-stat-grid">
-        {OVERVIEW_ITEMS.map((item) => (
-          <div key={item.key} className="player-stat-tile">
-            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-            <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
-          </div>
-        ))}
-      </div>
-
+      <StatTiles items={OVERVIEW_ITEMS} stats={sourceStats} t={t} />
       <div className="player-card__divider" />
-
-      <div className="player-stat-grid player-stat-grid--dense">
-        {ADVANCED_ITEMS.map((item) => (
-          <div key={item.key} className="player-stat-tile">
-            <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-            <span className="player-stat-tile__value">{getDisplay(sourceStats, item.key, item.fallback)}</span>
-          </div>
-        ))}
-      </div>
+      <StatTiles items={ADVANCED_ITEMS} stats={sourceStats} dense t={t} />
     </section>
   );
 
+  const seasonMenu = seasonOptions.length > 0 ? (
+    <Select
+      className="player-season-select"
+      size="small"
+      value={activeSeasonId || undefined}
+      options={seasonOptions}
+      onChange={(value) => fetchData(value)}
+    />
+  ) : null;
+
   const renderSeasonCard = () => {
     if (!season) {
-      return renderEmptyCard(t("pages.player.seasons.current"), t("pages.player.empty.season"));
+      const unanswered = normalUnanswered || rankedUnanswered;
+      return renderEmptyCard(seasonLabel, t(unanswered ? "pages.player.unanswered.season" : "pages.player.empty.season"), {
+        controls: seasonMenu,
+      });
     }
 
-    const unrankedMatches = getDisplay(seasonNormalStats, "matchesPlayed", "0");
-    const rankedMatches = getDisplay(seasonRankedStats, "matchesPlayed", "0");
-    const totalMatches = getDisplay(seasonStats, "matchesPlayed", "0");
+    const unrankedMatches = normalUnanswered ? "—" : getDisplay(seasonNormalStats, "matchesPlayed", "0");
+    const rankedMatches = rankedUnanswered ? "—" : getDisplay(seasonRankedStats, "matchesPlayed", "0");
+    const totalMatches = seasonGap ? "—" : getDisplay(seasonStats, "matchesPlayed", "0");
     const rankedInfo = season?.rankedInfo || null;
     const rankedPlacement = formatRankPlacement(rankedInfo, t);
+    const sharedItems = (items) => items.filter((item) => !isNormalOnly(seasonStats, item.key));
+    const normalOnlyItems = [...OVERVIEW_ITEMS, ...ADVANCED_ITEMS].filter((item) => isNormalOnly(seasonStats, item.key));
     const rankedAvgPlacement = formatAvgPlacement(rankedInfo?.avgRank, t);
     // Tier, RP and this average all come from the one mode the badge headlines,
     // so the hint names that mode instead of claiming every ranked match.
@@ -913,18 +992,7 @@ const PlayerPage = ({ t }) => {
           <h3>{seasonLabel}</h3>
           <div className="player-card__controls">
             {seasonSubtitle ? <span>{seasonSubtitle}</span> : null}
-            {seasonOptions.length > 0 ? (
-              <Select
-                className="player-season-select"
-                size="small"
-                value={activeSeasonId || undefined}
-                options={seasonOptions}
-                onChange={(value) => {
-                  sessionDispatch({ type: "setSeason", id: value });
-                  fetchData(value);
-                }}
-              />
-            ) : null}
+            {seasonMenu}
           </div>
         </div>
 
@@ -975,33 +1043,28 @@ const PlayerPage = ({ t }) => {
             <strong>{totalMatches}</strong>
           </div>
         </div>
+        {seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
 
         <div className="player-card__divider" />
-
-        <div className="player-stat-grid">
-          {OVERVIEW_ITEMS.map((item) => (
-            <div key={item.key} className="player-stat-tile">
-              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-              <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
-            </div>
-          ))}
-        </div>
-
+        <StatTiles items={sharedItems(OVERVIEW_ITEMS)} stats={seasonStats} t={t} />
         <div className="player-card__divider" />
+        <StatTiles items={sharedItems(ADVANCED_ITEMS)} stats={seasonStats} dense t={t} />
 
-        <div className="player-stat-grid player-stat-grid--dense">
-          {ADVANCED_ITEMS.map((item) => (
-            <div key={item.key} className="player-stat-tile">
-              <span className="player-stat-tile__label">{t(item.labelKey)}</span>
-              <span className="player-stat-tile__value">{getDisplay(seasonStats, item.key, item.fallback)}</span>
+        {normalOnlyItems.length ? (
+          <>
+            <div className="player-card__divider" />
+            <div className="player-stat-group">
+              <h4>{t("pages.player.scope.normalCount", { count: unrankedMatches })}</h4>
+              <span>{t("pages.player.scope.normalHint")}</span>
             </div>
-          ))}
-        </div>
+            <StatTiles items={normalOnlyItems} stats={seasonStats} dense t={t} />
+          </>
+        ) : null}
       </section>
     );
   };
 
-  const renderModeSection = (title, modes) => {
+  const renderModeSection = (title, modes, subtitle = null) => {
     const availableModeKeys = MODE_ORDER.filter((modeKey) => {
       const modeStats = modes?.[modeKey]?.stats;
       return modeStats && Number(modeStats.matchesPlayed?.value || 0) > 0;
@@ -1013,6 +1076,7 @@ const PlayerPage = ({ t }) => {
       <section className="player-card">
         <div className="player-card__head">
           <h3>{title}</h3>
+          {subtitle ? <span>{subtitle}</span> : null}
         </div>
         <div className="player-mode-grid">
           {availableModeKeys.map((modeKey) => {
@@ -1040,9 +1104,13 @@ const PlayerPage = ({ t }) => {
 
   const renderWeaponsCard = () => {
     if (!weaponMastery.length) {
-      const emptyMessage =
-        profile?.status === "deferred" ? t("pages.weapons.loading") : t("pages.weapons.empty");
-      return renderEmptyCard(t("pages.weapons.title"), emptyMessage);
+      if (profile?.status === "deferred") return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.loading"));
+      if (Array.isArray(profile?.weaponMastery)) return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.empty"));
+      // Not the extras alone: a server that has restarted since answers them
+      // only for a player it has looked up again.
+      return renderEmptyCard(t("pages.weapons.title"), t("pages.weapons.failed"), {
+        action: <Button size="small" onClick={handleUpdate}>{t("pages.playerError.retry")}</Button>,
+      });
     }
 
     const maxKills = Math.max(...weaponMastery.map((w) => w.kills || 0), 1);
@@ -1072,9 +1140,14 @@ const PlayerPage = ({ t }) => {
               {grouped[cat].map((weapon) => (
                 <div className="player-weapon-card" key={weapon.raw}>
                   <div className="player-weapon-card__head">
+                    {/* loading before src: set after it, Safari and Firefox
+                        have already asked for the picture. */}
                     <img
+                      loading="lazy"
                       src={`/images/weapons/${weapon.imageKey || weapon.raw}.webp`}
                       alt={weapon.name}
+                      width={64}
+                      height={32}
                       className="player-weapon-card__image"
                       onError={(e) => {
                         e.currentTarget.style.visibility = "hidden";
@@ -1109,7 +1182,7 @@ const PlayerPage = ({ t }) => {
 
   const renderSquadCard = () => {
     if (!squadAggregates.length) {
-      return renderEmptyCard(t("pages.squad.title"), t("pages.squad.empty"));
+      return renderEmptyCard(t("pages.squad.title"), t(matchesUnknown ? "pages.player.unanswered.matches" : "pages.squad.empty"));
     }
 
     return (
@@ -1163,18 +1236,19 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const renderEmptyCard = (title, message) => (
+  const renderEmptyCard = (title, message, { action = null, controls = null } = {}) => (
     <section className="player-card player-card--empty">
       <div className="player-card__head">
         <h3>{title}</h3>
+        {controls ? <div className="player-card__controls">{controls}</div> : null}
       </div>
       <div className="player-empty">
         <InboxOutlined className="player-empty__icon" />
         <span>{message}</span>
+        {action}
       </div>
     </section>
   );
-
 
   const renderChartsCard = () => {
     const chartStats = season ? seasonStats : stats;
@@ -1212,10 +1286,13 @@ const PlayerPage = ({ t }) => {
         labelKey: "pages.player.charts.headshotRate",
         value: getStatValue(chartStats, "headshotRate"),
         displayValue: getDisplay(chartStats, "headshotRate", "0%"),
+        normalOnly: isNormalOnly(chartStats, "headshotRate"),
         max: 60,
       },
     ];
 
+    // No matches means no average, and a zero would read as a very bad player.
+    const recent = (text) => (Number(matchSummary.total) > 0 ? text : "—");
     const resultBars = [
       {
         key: "wlPercentage",
@@ -1235,17 +1312,22 @@ const PlayerPage = ({ t }) => {
         key: "recentAvgKills",
         labelKey: "pages.player.charts.recentAvgKills",
         value: Number(matchSummary.avgKills || 0),
-        displayValue: Number(matchSummary.avgKills || 0).toFixed(2),
+        displayValue: recent(Number(matchSummary.avgKills || 0).toFixed(2)),
         max: 5,
       },
       {
         key: "recentAvgDamage",
         labelKey: "pages.player.charts.recentAvgDamage",
         value: Number(matchSummary.avgDamage || 0),
-        displayValue: `${Math.round(Number(matchSummary.avgDamage || 0))}`,
+        displayValue: recent(`${Math.round(Number(matchSummary.avgDamage || 0))}`),
         max: 500,
       },
     ];
+
+    // The charts call an empty list "no matches", which nobody knows here.
+    const ofMatches = (chart) => matchesUnknown
+      ? <div className="player-chart-empty">{t("pages.player.unanswered.matches")}</div>
+      : <Suspense fallback={<ChartFallback />}>{chart}</Suspense>;
 
     return (
       <section className="player-card">
@@ -1253,25 +1335,20 @@ const PlayerPage = ({ t }) => {
           <h3>{t("pages.player.cards.performanceCharts")}</h3>
           <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
         </div>
+        {season && seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
 
         <div className="player-chart-grid">
           <div className="player-chart-panel player-chart-panel--wide">
             <h4><HistoryOutlined /> {t("pages.player.charts.recentForm")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <PerformanceTrendChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<PerformanceTrendChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><TrophyOutlined /> {t("pages.player.charts.placements")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <PlacementDistributionChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<PlacementDistributionChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><BarChartOutlined /> {t("pages.player.charts.maps")}</h4>
-            <Suspense fallback={<ChartFallback />}>
-              <MapPerformanceChart items={matchItems} t={t} />
-            </Suspense>
+            {ofMatches(<MapPerformanceChart items={matchItems} t={t} />)}
           </div>
           <div className="player-chart-panel">
             <h4><BarChartOutlined /> {t("pages.player.charts.combat")}</h4>
@@ -1324,7 +1401,10 @@ const PlayerPage = ({ t }) => {
 
   const renderMatchesCard = () => {
     if (!matchItems.length) {
-      return renderEmptyCard(t("pages.player.cards.recentMatches"), t("pages.player.empty.matches"));
+      return renderEmptyCard(
+        t("pages.player.cards.recentMatches"),
+        t(matchesUnknown ? "pages.player.unanswered.matches" : "pages.player.empty.matches")
+      );
     }
 
     // Written once per card rather than per link: both match links carry the
@@ -1343,6 +1423,9 @@ const PlayerPage = ({ t }) => {
           <h3>{t("pages.player.cards.recentMatches")}</h3>
           <span>{t("pages.player.matches.last", { count: matchItems.length })}</span>
         </div>
+        {missingMatches ? (
+          <p className="player-card__note">{t("pages.player.unanswered.someMatches", { count: missingMatches })}</p>
+        ) : null}
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
@@ -1428,10 +1511,11 @@ const PlayerPage = ({ t }) => {
                 <div className="player-match-teammates">
                   <span className="player-match-teammates__label">
                     {t("pages.player.matches.party")}
-                    {/* The hint names the rule actually in force: the measured
-                        one, or the fallback while no measurement is in. */}
+                    {/* The hint names the rule that chose these names. */}
                     <Tooltip
-                      title={t(partyOverlap ? "pages.player.matches.partyHint" : "pages.player.matches.partyHintFallback")}
+                      title={t(mates.some((tm) => overlapByAccount.has(tm.accountId))
+                        ? "pages.player.matches.partyHint"
+                        : "pages.player.matches.partyHintFallback")}
                       mouseEnterDelay={0}
                       trigger={["hover", "focus"]}
                     >
@@ -1479,16 +1563,18 @@ const PlayerPage = ({ t }) => {
                 >
                   {t("pages.player.matches.lobby")}
                 </Link>
-                <Link
-                  className="player-match-item__replay"
-                  to={`/match/${platform}/${encodeURIComponent(match.id)}/replay${matchQuery}`}
-                  onMouseEnter={() => scheduleReplayWarmup(match.id)}
-                  onMouseLeave={cancelReplayWarmup}
-                  onFocus={() => warmReplay(match.id)}
-                  onTouchStart={() => warmReplay(match.id)}
-                >
-                  {t("pages.replay.open")}
-                </Link>
+                {/* A replay is drawn on a map; the arenas have none here. */}
+                {!match.rawMapName || MAP_META[match.rawMapName] ? (
+                  <Link
+                    className="player-match-item__replay"
+                    to={`/match/${platform}/${encodeURIComponent(match.id)}/replay${matchQuery}`}
+                    onMouseEnter={preloadMatchPage}
+                    onFocus={preloadMatchPage}
+                    onTouchStart={preloadMatchPage}
+                  >
+                    {t("pages.replay.open")}
+                  </Link>
+                ) : null}
               </div>
             </article>
             );
@@ -1498,7 +1584,11 @@ const PlayerPage = ({ t }) => {
     );
   };
 
-  const modeLifetimeSection = renderModeSection(t("pages.player.cards.byModePeriod", { period: t("pages.player.seasons.lifetime") }), lifetimeModes);
+  const modeLifetimeSection = renderModeSection(
+    t("pages.player.cards.byModePeriod", { period: t("pages.player.seasons.lifetime") }),
+    lifetimeModes,
+    t("pages.player.scope.normalOnly")
+  );
   const modeSeasonSection = season ? renderModeSection(t("pages.player.cards.byModePeriod", { period: seasonLabel }), seasonModes) : null;
   const reportSummary = reportsData?.summary || {};
   const reportItems = Array.isArray(reportsData?.encounters) ? reportsData.encounters : [];
@@ -1506,7 +1596,16 @@ const PlayerPage = ({ t }) => {
     reportsFilter === "all" ? reportItems : reportItems.filter((item) => item.type === reportsFilter);
 
   const renderReportsCard = () => {
-    if (reportsLoading) {
+    // Clips that are here stay, whatever becomes of the request for newer ones.
+    if (!reportItems.length) {
+      if (reportsStatus === "ready") {
+        return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.empty.reports"));
+      }
+      if (reportsStatus === "failed") {
+        return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.reports.fetchError"), {
+          action: <Button size="small" onClick={() => reportsDispatch({ type: "again" })}>{t("pages.playerError.retry")}</Button>,
+        });
+      }
       return (
         <section className="player-card player-card--empty">
           <div className="player-empty">
@@ -1514,14 +1613,6 @@ const PlayerPage = ({ t }) => {
           </div>
         </section>
       );
-    }
-
-    if (reportsError) {
-      return renderEmptyCard(t("pages.player.tabs.reports"), reportsError.message || t("pages.player.reports.fetchError"));
-    }
-
-    if (!reportItems.length) {
-      return renderEmptyCard(t("pages.player.tabs.reports"), t("pages.player.empty.reports"));
     }
 
     return (
@@ -1538,6 +1629,7 @@ const PlayerPage = ({ t }) => {
             />
           </div>
         </div>
+        {reportsStatus === "failed" ? <p className="player-card__note">{t("pages.player.reports.notUpdated")}</p> : null}
 
         <div className="player-card__meta">
           <div className="player-meta-badge">
@@ -1616,16 +1708,16 @@ const PlayerPage = ({ t }) => {
       children: (
         <>
           <SeasonRecap
-            season={season}
+            season={season || (rankUnknown && activeSeasonId
+              ? { id: activeSeasonId, isCurrentSeason: activeSeasonId === data?.currentSeasonId }
+              : null)}
+            unanswered={rankUnknown}
             seasons={seasons}
             playerName={data?.platformInfo?.platformUserHandle || gameId}
             platform={data?.platformInfo?.platformSlug || platform}
-            onOpenSeason={(id) => {
-              sessionDispatch({ type: "setSeason", id });
-              fetchData(id);
-            }}
+            onOpenSeason={(id) => fetchData(id)}
           />
-          {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats)}
+          {renderStatCard(t("pages.player.cards.lifetimeOverview"), stats, t("pages.player.scope.normalOnly"))}
         </>
       ),
     },
@@ -1645,6 +1737,7 @@ const PlayerPage = ({ t }) => {
                 <h3>{t("pages.player.cards.modesComparison")}</h3>
                 <span>{season ? seasonLabel : t("pages.player.seasons.lifetime")}</span>
               </div>
+              {season && seasonGap ? <p className="player-card__note">{seasonGap}</p> : null}
               <Suspense fallback={<ChartFallback />}>
                 <ModesRadarChart modes={season ? seasonModes : lifetimeModes} t={t} />
               </Suspense>
@@ -1669,7 +1762,7 @@ const PlayerPage = ({ t }) => {
     {
       key: "maps",
       label: t("pages.maps.tab"),
-      children: (
+      children: matchesUnknown ? renderEmptyCard(t("pages.maps.tab"), t("pages.player.unanswered.matches")) : (
         <MapsTab
           matches={matchItems}
           shard={platform}
@@ -1696,9 +1789,10 @@ const PlayerPage = ({ t }) => {
   ];
 
   return (
-    <div className="playerpage playerpage--compact">
+    <div className="playerpage playerpage--compact" ref={pageRef}>
       <div className="playerpage-buttons">
-        <Button type="link" icon={<SyncOutlined />} size="small" onClick={() => fetchData(activeSeasonId)}>
+        <ProfileAge asOf={data?.asOf} nextUpdateAt={data?.nextUpdateAt} stale={data?.stale === true} />
+        <Button type="link" icon={<SyncOutlined />} size="small" onClick={handleUpdate}>
           {t("other.words.update")}
         </Button>
         <Button
@@ -1750,20 +1844,25 @@ const PlayerPage = ({ t }) => {
 
       <section className={`player-card player-card--header player-card--tier-${String(headerRankedInfo?.tier || "unranked").toLowerCase()}`}>
         <div className="player-hero-rank">
-          <img
-            src={rankBadgeUrl}
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
-            }}
-            alt={rankTitle}
-            className="player-hero-rank__badge"
-          />
+          {rankUnknown ? (
+            <QuestionCircleOutlined className="player-hero-rank__badge player-hero-rank__badge--unknown" aria-label={rankTitle} />
+          ) : (
+            <img
+              src={rankBadgeUrl}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
+              }}
+              alt={rankTitle}
+              className="player-hero-rank__badge"
+            />
+          )}
           <div className="player-hero-rank__progress">
+            {pastSeasonLabel ? <div className="player-rank-progress__season">{pastSeasonLabel}</div> : null}
             <div className="player-rank-progress__path">
               <span>{rankProgress.leftLabel}</span>
-              <ArrowRightOutlined />
-              <strong>{rankProgress.rightLabel}</strong>
+              {rankProgress.rightLabel ? <ArrowRightOutlined /> : null}
+              {rankProgress.rightLabel ? <strong>{rankProgress.rightLabel}</strong> : null}
             </div>
             <div className="player-rank-progress__track">
               <span style={{ width: `${rankProgress.progress}%` }} />
@@ -1772,14 +1871,14 @@ const PlayerPage = ({ t }) => {
               {rankProgress.pointsLabel ? <strong>{rankProgress.pointsLabel}</strong> : null}
               <span>{rankProgress.remainingLabel || rankProgress.detail}</span>
             </div>
-            {/* Renders nothing unless the census has a sample for the season
-                on screen and this player has a ranked reading in it. */}
-            <RankPercentile
-              t={t}
-              rankPoint={headerRankedInfo?.currentRankPoint}
-              seasonId={activeSeasonId}
-              platform={data?.platformInfo?.platformSlug || platform}
-            />
+            {/* Nothing unless the census has a sample for the season on
+                screen and this player has a ranked reading in it. */}
+            {awaitsStanding ? (
+              <div className="player-rank-standing">
+                {standingRoom}
+                <div>{standing}</div>
+              </div>
+            ) : standing}
           </div>
         </div>
 
@@ -1789,6 +1888,7 @@ const PlayerPage = ({ t }) => {
               <div className="player-identity__name">{data?.platformInfo?.platformUserHandle || t("pages.player.common.unknown")}</div>
               <div className="player-identity__badges">
                 <span>{(data?.platformInfo?.platformSlug || platform || "steam").toUpperCase()}</span>
+                {pastSeasonLabel ? <span>{pastSeasonLabel}</span> : null}
                 <span>{rankTitle}</span>
                 {headerRankPlacement ? <span>{headerRankPlacement}</span> : null}
                 {clan?.tag ? <span>[{clan.tag}]</span> : null}
@@ -1814,17 +1914,20 @@ const PlayerPage = ({ t }) => {
                     </strong>
                   </div>
                 </div>
-              ) : null}
+              ) : <div className="player-mastery-chip player-mastery-chip--space" />}
             </div>
           </div>
 
-          <div className="player-quick-grid">
-            {quickStats.map((item) => (
-              <div key={item.key} className="player-quick-stat">
-                <span className="player-quick-stat__label">{t(item.labelKey)}</span>
-                <span className="player-quick-stat__value">{item.value}</span>
-              </div>
-            ))}
+          <div className="player-quick">
+            <p className="player-quick__scope">{t("pages.player.scope.lifetime")}</p>
+            <div className="player-quick-grid">
+              {quickStats.map((item) => (
+                <div key={item.key} className="player-quick-stat">
+                  <span className="player-quick-stat__label">{t(item.labelKey)}</span>
+                  <span className="player-quick-stat__value">{item.value}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -1835,10 +1938,10 @@ const PlayerPage = ({ t }) => {
         platform={data?.platformInfo?.platformSlug || platform}
         accountId={data?.platformInfo?.platformUserId}
         playerName={data?.platformInfo?.platformUserHandle || gameId}
-        hasRecentMatches={matchItems.length > 0}
+        hasRecentMatches={matchItems.length > 0 || matchesUnknown}
       />
 
-      <Tabs className="player-tabs" activeKey={activeTabKey} onChange={(key) => sessionDispatch({ type: "setTab", key })} items={tabItems} />
+      <Tabs className="player-tabs" activeKey={activeTabKey} onChange={showTab} items={tabItems} />
     </div>
   );
 };

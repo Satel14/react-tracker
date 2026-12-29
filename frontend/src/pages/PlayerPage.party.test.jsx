@@ -144,6 +144,48 @@ test("a mate seen once still counts as party when their history says so", async 
   expect(partyNames).toEqual(["Regular"]);
 });
 
+// PUBG keeps PlayStation and Xbox histories apart, so a friend from the other
+// console has none here. He was in every match all the same.
+test("a mate without a history of his own is judged by the matches on the page", async () => {
+  const friend = `account.${"3".repeat(32)}`;
+  const mateOf = (accountId, name) => ({ accountId, name, kills: 1, damage: 90, placement: 2 });
+  const match = (id, teammates) => ({
+    id, createdAt: "2026-09-08T21:00:00Z", mapName: "Erangel", gameModeLabel: "Squad", matchType: "official", placement: 2, kills: 3, damage: 400, teammates,
+  });
+  const twoMatches = payload();
+  twoMatches.data.data.matches = {
+    items: [match("m1", [mateOf(friend, "Friend"), mateOf(FILL, "Fill")]), match("m2", [mateOf(friend, "Friend"), mateOf(FILL, "Fill")])],
+    summary: { total: 2 },
+  };
+  const measuredFill = { accountId: FILL, name: "Fill", sharedMatches: 2, theirMatches: 90, sharePct: 2.2, isParty: false };
+  const answers = {
+    "left out of the measurement": [measuredFill],
+    "measured as nothing, the way an older server does": [
+      measuredFill,
+      { accountId: friend, name: "Friend", sharedMatches: 0, theirMatches: 0, sharePct: 0, isParty: false },
+    ],
+    "nobody could be measured": [],
+  };
+
+  for (const [name, party] of Object.entries(answers)) {
+    getPlayerData.mockResolvedValue(twoMatches);
+    getPlayerExtras.mockResolvedValue({ data: { status: "ok", party } });
+    const { container, unmount } = await renderPage();
+    openMatchesTab();
+    const shown = () => [...container.querySelectorAll(".player-match-teammates__mate")].map((el) => el.textContent);
+    // Both were in both matches; only for one of them is it known to be chance.
+    const expected = party.length ? ["Friend", "Friend"] : ["Friend", "Fill", "Friend", "Fill"];
+    await waitFor(() => expect(shown(), name).toEqual(expected));
+    expect(await openHint(container), name).toBe(en.pages.player.matches.partyHintFallback);
+
+    openSquadTab();
+    expect(container.querySelectorAll(".player-squad-item__overlap"), name).toHaveLength(party.length ? 1 : 0);
+    expect(container.textContent, name).not.toContain("of their last 0 matches");
+    unmount();
+    document.body.innerHTML = "";
+  }
+});
+
 test("falls back to the shared-match rule while the overlap is unknown", async () => {
   // Extras can fail or still be in flight. The card must not go blank, and it
   // must not print an overlap it does not have.

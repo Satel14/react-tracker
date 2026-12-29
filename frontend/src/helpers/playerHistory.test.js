@@ -82,6 +82,16 @@ describe("resolveHistoryCandidate", () => {
     expect(resolveHistoryCandidate({ data, routeGameId: "Neo", routePlatform: "steam" })).toBeNull();
   });
 
+  // The home page shows an entry without a rank as unranked.
+  test("returns null while the rank is unknown, but not for a player without one", () => {
+    const season = { ...loadedData.season, rankedInfo: null };
+    const of = (unanswered) => resolveHistoryCandidate({ data: { ...loadedData, season, unanswered }, routeGameId: "Neo", routePlatform: "steam" });
+    expect(of(["ranked"])).toBeNull();
+    expect(of(["season", "ranked", "matches"])).toBeNull();
+    expect(of(undefined)).toMatchObject({ gameId: "Neo", rankLabel: null });
+    expect(of(["season", "matches"])).toMatchObject({ gameId: "Neo" });
+  });
+
   test("falls back to platformSlug when no route platform is given", () => {
     const candidate = resolveHistoryCandidate({ data: loadedData, routeGameId: "Neo", routePlatform: null });
     expect(candidate?.platform).toBe("steam");

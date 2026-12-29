@@ -104,4 +104,17 @@ const RankPercentile = ({ t, rankPoint, seasonId, platform, load = getRankDistri
   );
 };
 
+// The room those two lines will need, held from the first paint: they come after
+// the profile, and the tabs below used to jump. Written as the longest variant
+// of the text, so the real one never takes more.
+export const RankPercentileSpace = ({ t }) => (
+  <div className="player-rank-standing__space" aria-hidden="true">
+    <p className="player-rank-percentile">
+      {t("pages.player.percentile.line", { n: 50 })}
+      <span className="player-rank-percentile__top">{t("pages.player.percentile.top", { percent: 50 })}</span>
+    </p>
+    <p className="player-rank-percentile__lobby">{t("pages.player.percentile.lobbyLink")}</p>
+  </div>
+);
+
 export default RankPercentile;

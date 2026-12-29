@@ -110,6 +110,36 @@
         "winsWords": "win|wins",
         "killsWords": "kill|kills"
       },
+      "refresh": {
+        "failed": "The profile was not updated",
+        "seasonFailed": "{season} did not open"
+      },
+      "unanswered": {
+        "rank": "Rank unknown",
+        "rankHint": "PUBG did not answer. Press Update in a couple of minutes.",
+        "recap": "PUBG did not answer about ranked matches. Press Update in a couple of minutes.",
+        "season": "PUBG did not answer, so this season's stats did not load. Press Update in a couple of minutes.",
+        "ranked": "PUBG did not answer about ranked matches, so this season's stats count normal matches only.",
+        "normal": "PUBG did not answer about normal matches, so this season's stats count ranked matches only.",
+        "matches": "PUBG did not answer, so the recent matches did not load. Press Update in a couple of minutes.",
+        "someMatches": "Not all recent matches are here: PUBG did not answer about {count} of them."
+      },
+      "scope": {
+        "lifetime": "Normal matches, all seasons. Ranked matches are counted separately.",
+        "normalOnly": "Normal matches only",
+        "normalCount": "Normal matches only: {count}",
+        "normalHint": "PUBG does not count these for ranked matches.",
+        "normalShort": "normal matches"
+      },
+      "age": {
+        "updated": "Updated {when}.",
+        "justNow": "just now",
+        "next": "New numbers {when}.",
+        "ready": "Press Update for new numbers.",
+        "stale": "These are older numbers, from {when}: PUBG did not answer just now.",
+        "staleNext": "Try again {when}.",
+        "staleReady": "Press Update to try again."
+      },
       "launcher": {
         "text": "This account plays through {platform}, so its matches are on that profile, not this one.",
         "link": "Open the {platform} profile →"
@@ -242,7 +272,8 @@
         "noMap": "Map n/a",
         "openClip": "Open Clip",
         "openVod": "Open Twitch VOD",
-        "fetchError": "Failed to fetch PUBG Report data"
+        "fetchError": "The Twitch clips did not load. Try again in a minute.",
+        "notUpdated": "The list of clips was not updated. Press Update to try again."
       },
       "mastery": {
         "survival": "Survival Mastery",
@@ -290,8 +321,9 @@
         "rpSummaryGainedPartial": "Gained {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryLostPartial": "Lost {value} RP over {count} ranked matches, {shown} of them shown here",
         "rpSummaryFlatPartial": "No RP change over {count} ranked matches, {shown} of them shown here",
-        "rpSummaryDecayLost": "Lost {value} RP without playing a ranked match since {since}. That is rank decay.",
-        "rpSummaryDecayGained": "Gained {value} RP without playing a ranked match since {since}.",
+        "rpSummaryDecay": "Lost {value} RP without playing a ranked match since {since}. That is rank decay.",
+        "rpSummaryUncountedLost": "Lost {value} RP since {since}. PUBG counted no ranked match in that time.",
+        "rpSummaryUncountedGained": "Gained {value} RP since {since}. PUBG counted no ranked match in that time.",
         "party": "Party",
         "partyHintLabel": "How is the party decided?",
         "partyHint": "Squad-mates who spent at least 15% of their own recent matches in this player's. PUBG doesn't record who queued together, so this is measured from how much the two match histories overlap.",
@@ -441,6 +473,7 @@
       "subtitle": "{count} weapons tracked",
       "empty": "Weapon mastery data is not available yet.",
       "loading": "Loading weapon stats…",
+      "failed": "Weapon stats did not load. Try again in a couple of minutes.",
       "kills": "Kills",
       "headshots": "Headshots",
       "damage": "Damage",

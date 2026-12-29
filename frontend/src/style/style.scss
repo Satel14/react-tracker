@@ -500,36 +500,18 @@ body {
           margin-top: 12px;
         }
 
+        // antd moves the strip itself. Native scrolling on top of that moved it
+        // twice, off the screen, and a swipe back from a far tab left the page.
+        .ant-tabs-nav-wrap {
+          touch-action: pan-y;
+        }
+
+        // Lists the tabs that do not fit; antd draws it black on black.
+        .ant-tabs-nav-more {
+          color: var(--text-strong);
+        }
+
         @media (max-width: 768px) {
-          // Horizontal scroll for the pill tabs, with a slim always-visible
-          // scrollbar so it's obvious more tabs sit off-screen. (Forcing
-          // flex-wrap here fights AntD's stretched-flex nav layout and makes
-          // wrapped rows overlap the content below, so we scroll instead.)
-          .ant-tabs-nav-wrap {
-            overflow-x: auto;
-            overflow-y: hidden;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: thin;
-            scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
-
-            &::-webkit-scrollbar {
-              height: 4px;
-            }
-
-            &::-webkit-scrollbar-thumb {
-              background: color-mix(in srgb, var(--accent) 55%, transparent);
-              border-radius: 2px;
-            }
-
-            &::-webkit-scrollbar-track {
-              background: transparent;
-            }
-          }
-
-          .ant-tabs-nav-operations {
-            display: none;
-          }
-
           .ant-tabs-tab {
             padding: 5px 10px;
             font-size: 11px;
@@ -585,6 +567,17 @@ body {
         .ant-select-arrow {
           color: var(--text-muted);
         }
+      }
+
+      .player-card__note {
+        margin: 0 0 12px;
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .player-card__meta + .player-card__note {
+        margin: 12px 0 0;
       }
 
       .player-card__divider {
@@ -809,10 +802,26 @@ body {
         filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.42));
       }
 
+      // Stands where the emblem would: the grey one means Unranked.
+      .player-hero-rank__badge--unknown {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-faint);
+        font-size: 84px;
+      }
+
       .player-hero-rank__progress {
         width: 100%;
         display: grid;
         gap: 8px;
+      }
+
+      .player-rank-progress__season {
+        color: var(--text-strong);
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
       }
 
       .player-rank-progress__path,
@@ -821,6 +830,23 @@ body {
         align-items: center;
         justify-content: center;
         gap: 8px;
+      }
+
+      // The lines lie over the room kept for them, so their arrival moves
+      // nothing, whatever the language and the width.
+      .player-rank-standing {
+        display: grid;
+
+        > * {
+          grid-area: 1 / 1;
+          display: grid;
+          align-content: start;
+          gap: 8px;
+        }
+
+        &__space {
+          visibility: hidden;
+        }
       }
 
       // A footnote on the RP figure above, not a second headline, so it is
@@ -976,6 +1002,13 @@ body {
 
       }
 
+      .player-quick__scope {
+        margin: 0 0 8px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
       .player-quick-grid {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1015,6 +1048,24 @@ body {
 
         &--dense {
           grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+      }
+
+      // Heads the tiles that cover fewer matches than the ones above them.
+      .player-stat-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 10px;
+        margin-bottom: 10px;
+        color: var(--text-muted);
+        font-size: 12px;
+
+        h4 {
+          margin: 0;
+          color: var(--text-strong);
+          font-size: 13px;
+          font-weight: 700;
         }
       }
 
@@ -1314,6 +1365,17 @@ body {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+        }
+
+        // Holds the chip's place until the mastery arrives, and after it did
+        // not. The height is the picture's, as in the chip itself.
+        &--space {
+          visibility: hidden;
+
+          &::before {
+            content: "";
+            height: 34px;
+          }
         }
       }
 
@@ -2886,6 +2948,20 @@ body {
   font-size: 14px;
 }
 
+// Shares a row with the buttons, and takes one of its own where they wrap.
+.profile-age {
+  min-height: 1.4em;
+  margin: 0 auto 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+
+  @media (max-width: 760px) {
+    flex: 1 0 100%;
+    margin-top: 8px;
+  }
+}
+
 .pc-launcher-hint {
   margin: 0 0 14px;
   padding: 10px 14px;
@@ -2960,9 +3036,11 @@ body {
   }
 
   &__percentile {
+    min-height: 1.5em;
     margin: 0 0 12px;
     color: var(--accent);
     font-size: 14px;
+    line-height: 1.5;
   }
 
   &__stats {
