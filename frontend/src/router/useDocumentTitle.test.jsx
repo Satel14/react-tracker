@@ -10,6 +10,7 @@ const Probe = () => {
     <>
       <button type="button" onClick={() => navigate("/player/steam/PlayerB")}>b</button>
       <button type="button" onClick={() => navigate("/ranks")}>ranks</button>
+      <button type="button" onClick={() => navigate("/no-such-page")}>nowhere</button>
     </>
   );
 };
@@ -31,4 +32,27 @@ test("the tab follows client-side navigation", () => {
 
   fireEvent.click(getByText("ranks"));
   expect(document.title).toMatch(/^PUBG Ranks in Order/);
+});
+
+// Safari shares and bookmarks the canonical address, so one left over from the
+// first page sends a friend to the homepage instead of the player.
+test("the canonical address follows client-side navigation", () => {
+  document.head.innerHTML = '<link rel="canonical" href="https://www.pubgtracker.top/">';
+  const canonicals = () => [...document.querySelectorAll('link[rel="canonical"]')].map((link) => link.getAttribute("href"));
+  const { getByText } = render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Probe />
+    </MemoryRouter>
+  );
+  expect(canonicals()).toEqual(["https://www.pubgtracker.top/"]);
+
+  fireEvent.click(getByText("b"));
+  expect(canonicals()).toEqual(["https://www.pubgtracker.top/player/steam/PlayerB"]);
+
+  // An address with no page behind it has none, and the next page gets one again.
+  fireEvent.click(getByText("nowhere"));
+  expect(canonicals()).toEqual([]);
+
+  fireEvent.click(getByText("ranks"));
+  expect(canonicals()).toEqual(["https://www.pubgtracker.top/ranks"]);
 });
