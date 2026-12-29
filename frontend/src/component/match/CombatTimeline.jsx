@@ -74,7 +74,7 @@ const CombatTimeline = ({ timeline, focalPresent, t }) => {
               {rows.map((e, i) => (
                 <div key={`${e.t}-${i}`} className={`timeline__event is-${e.kind}`}>
                   <span className="timeline__event-time">{fmt(e.t)}</span>
-                  <span className="timeline__event-opp">{e.opponent || "—"}</span>
+                  <span className="timeline__event-opp">{e.self ? t("pages.match.selfDamage") : e.opponent || "—"}</span>
                   <span className="timeline__event-weapon">{e.weapon || "—"}</span>
                   <span className="timeline__event-amount">{e.amount}</span>
                 </div>

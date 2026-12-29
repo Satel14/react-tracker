@@ -73,6 +73,12 @@ test("puts a dash where PUBG named no weapon", () => {
   warn.mockRestore();
 });
 
+test("says so when the player hurt himself", () => {
+  const own = { t: 303, kind: "taken", opponent: null, self: true, weapon: "Frag Grenade", amount: 55 };
+  const { container } = render(<CombatTimeline timeline={{ ...timeline, events: [own] }} focalPresent t={t} />);
+  expect(container.querySelector(".timeline__event.is-taken .timeline__event-opp")).toHaveTextContent("pages.match.selfDamage");
+});
+
 describe("dealt or taken", () => {
   it("shows both directions until a side is picked", () => {
     const { container } = render(<CombatTimeline timeline={both} focalPresent t={t} />);

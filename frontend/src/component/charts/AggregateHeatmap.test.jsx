@@ -165,6 +165,14 @@ describe("when matches do not load", () => {
     expect(screen.queryByRole("img", { name: /erangel/i })).toBeNull();
   });
 
+  it("does not offer to try again when the day's limit is used up", async () => {
+    getAggregateHeatmap.mockRejectedValue(Object.assign(new Error("Too much"), { status: 503, payload: { status: 503, code: "daily_limit" } }));
+    render(heatmap());
+    expect(await screen.findByText("pages.match.failure.daily_limit")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(text("pages.maps.failed")).toBeNull();
+  });
+
   it("does not carry a stop on one map over to the next", async () => {
     getAggregateHeatmap.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValue(answer(1));
     const { rerender } = render(heatmap());

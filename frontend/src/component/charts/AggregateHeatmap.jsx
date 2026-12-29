@@ -4,6 +4,7 @@ import { getLanguage } from "react-switch-lang";
 import MapStage from "./MapStage";
 import { drawHeat } from "./heatLayer";
 import { getAggregateHeatmap } from "../../api/player";
+import { matchFailureKind } from "../../helpers/matchError";
 import { pluralUa } from "../../helpers/pluralUa";
 import { scaleOf, worldToScreen } from "../../helpers/replayCamera";
 import EmptyState from "../EmptyState";
@@ -25,6 +26,7 @@ const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
   const [asking, setAsking] = useState(false);
   // The map where a request itself failed: its other matches wait for Retry.
   const [stoppedOn, setStoppedOn] = useState(null);
+  const [untilTomorrow, setUntilTomorrow] = useState(false);
 
   const waiting = matchIds.filter((id) => !answers[id]);
   const next = stoppedOn === rawMapName ? undefined : waiting[0];
@@ -41,7 +43,10 @@ const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
     };
     getAggregateHeatmap({ shard, accountId, playerName, map: rawMapName, matchIds: [next] }).then(
       (response) => settle(response?.data),
-      () => settle(null)
+      (error) => {
+        setUntilTomorrow(matchFailureKind(error) === "daily_limit");
+        settle(null);
+      }
     );
   }, [asking, next, rawMapName, shard, accountId, playerName]);
 
@@ -55,6 +60,7 @@ const useHeatmap = ({ rawMapName, matchIds, shard, accountId, playerName }) => {
     fullest: answered.reduce((best, data) => (best && best.matchesCount > data.matchesCount ? best : data), null),
     reading: next ? answered.length + 1 : 0,
     failed: next ? 0 : waiting.length + answered.filter(isUnread).length,
+    untilTomorrow,
     retry,
   };
 };
@@ -66,7 +72,7 @@ const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerNa
     [matches, rawMapName]
   );
   const total = matchIds.length;
-  const { fullest, reading, failed, retry } = useHeatmap({ rawMapName, matchIds, shard, accountId, playerName });
+  const { fullest, reading, failed, untilTomorrow, retry } = useHeatmap({ rawMapName, matchIds, shard, accountId, playerName });
 
   const heat = useMemo(() => {
     if (!fullest) return null;
@@ -112,8 +118,10 @@ const AggregateHeatmap = ({ rawMapName, matches = [], shard, accountId, playerNa
       {failed ? (
         <RetryAlert
           type="warning"
-          message={hasMap ? t("pages.maps.someFailed", { failed, total }) : t("pages.maps.failed")}
-          onRetry={retry}
+          message={untilTomorrow
+            ? t("pages.match.failure.daily_limit")
+            : hasMap ? t("pages.maps.someFailed", { failed, total }) : t("pages.maps.failed")}
+          onRetry={untilTomorrow ? undefined : retry}
           t={t}
         />
       ) : null}

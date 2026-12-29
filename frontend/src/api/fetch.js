@@ -13,18 +13,23 @@ const headers = {
 // site being broken. This only cuts off the case that was never going to answer.
 const TIMEOUT_MS = API_TIMEOUT_MS;
 
-const withTimeout = async (run, timeoutMs = TIMEOUT_MS) => {
+// `outer` is the page's own signal, for when it no longer wants the answer.
+const withTimeout = async (run, timeoutMs = TIMEOUT_MS, outer) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const giveUp = () => controller.abort(outer.reason);
+  if (outer?.aborted) giveUp();
+  outer?.addEventListener("abort", giveUp);
   try {
     return await run(controller.signal);
   } catch (error) {
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted && !outer?.aborted) {
       throw requestTimeoutError(timeoutMs);
     }
     throw error;
   } finally {
     clearTimeout(timer);
+    outer?.removeEventListener("abort", giveUp);
   }
 };
 
@@ -45,7 +50,7 @@ const finishResponse = async (result, notificationErr) => {
   const message = payload?.message || payload?.data?.message || null;
 
   if (notificationErr) {
-    const reason = result.status === 429 ? "tooMany" : "failed";
+    const reason = payload?.code === "daily_limit" ? "dailyLimit" : result.status === 429 ? "tooMany" : "failed";
     openNotification("error", t("other.request.title"), t(`other.request.${reason}`));
   }
 
@@ -76,12 +81,12 @@ export const post = async (destination, body, notificationErr = false, { timeout
   }, timeoutMs);
 };
 
-export const get = async (destination, notificationErr = false) => {
+export const get = async (destination, notificationErr = false, { signal: outer } = {}) => {
   return withTimeout(async (signal) => {
     const result = await fetch(`${API_URL}${destination}`, {
       method: "GET",
       signal,
     });
     return finishResponse(result, notificationErr);
-  });
+  }, TIMEOUT_MS, outer);
 };

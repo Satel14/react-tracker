@@ -34,7 +34,8 @@ describe("replay request cache", () => {
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(
       "/match/cache-1/replay?shard=steam&accountId=account.me&playerName=Me",
-      false
+      false,
+      { signal: undefined }
     );
   });
 

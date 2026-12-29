@@ -694,6 +694,7 @@
       "noKillsFiltered": "No kills match these filters.",
       "colTime": "Time",
       "colOpponent": "Opponent",
+      "selfDamage": "yourself",
       "filterDealt": "Dealt",
       "filterTaken": "Taken",
       "noEventsFiltered": "Nothing recorded on this side."
@@ -1130,7 +1131,8 @@
     "request": {
       "title": "Could not load the data",
       "tooMany": "Too many requests in a short time. Try again in a minute.",
-      "failed": "Something went wrong on our side. Try again in a moment."
+      "failed": "Something went wrong on our side. Try again in a moment.",
+      "dailyLimit": "This site may send only so much data a day, and today's share is gone. Come back tomorrow."
     },
     "cookie": {
       "text": "We use cookies on our website to save searched players history, and for page Favorites. By clicking 'Accept', you consent to the use All the cookies",

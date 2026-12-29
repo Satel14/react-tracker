@@ -89,18 +89,18 @@ const MatchReplayPage = ({ t }) => {
   const replay = useMatchAnswer({
     wanted: tab === "replay",
     matchKey,
-    load: () => getMatchReplay(matchId, platform, accountId, playerName).then(unpackReplay),
+    load: (signal) => getMatchReplay(matchId, platform, accountId, playerName, signal).then(unpackReplay),
   });
   const analysis = useMatchAnswer({
     wanted: tab !== "replay" && tab !== "scoreboard",
     matchKey,
-    load: () => getMatchAnalysis(matchId, platform, accountId, playerName),
+    load: (signal) => getMatchAnalysis(matchId, platform, accountId, playerName, signal),
   });
   // The analysis carries the same table.
   const scoreboard = useMatchAnswer({
     wanted: tab === "scoreboard" && !analysis.data,
     matchKey,
-    load: () => getMatchScoreboard(matchId, platform, accountId, playerName),
+    load: (signal) => getMatchScoreboard(matchId, platform, accountId, playerName, signal),
   });
   const { data } = replay;
   const stageRef = useRef(null);

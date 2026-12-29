@@ -6844,6 +6844,8 @@ body {
   &__feed {
     min-width: 0;
 
+    &:only-child { grid-column: 1 / -1; }
+
     // The feed is half its old width here, so the two names have to be the
     // things that give: the time, the weapon pill and the distance are all
     // fixed-size and would otherwise push the row wider than its column.
