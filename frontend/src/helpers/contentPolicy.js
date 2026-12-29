@@ -45,8 +45,8 @@ export const contentPolicy = ({ pages, apiUrl }) => {
       "https://static.cloudflareinsights.com",
     ],
     // antd writes its styles at run time, and OBS users add their own.
-    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    "font-src": ["'self'", "https://fonts.gstatic.com"],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "font-src": ["'self'"],
     "img-src": [
       "'self'",
       "data:",

@@ -1,3 +1,4 @@
+const path = require("node:path");
 const { Resvg } = require("@resvg/resvg-js");
 const { parsePlayerRank } = require("./getPlayerRank");
 const { getStalePlayerData } = require("./playerRank/state");
@@ -9,6 +10,14 @@ const inFlight = new Map();
 // the rank soon gets it.
 const CARD_TTL = 2 * 60 * 1000;
 const CACHE_LIMIT = 100;
+
+// Its own two weights of Inter: what fonts a host has, and whether it has any,
+// differs from server to server.
+const FONT = {
+  fontFiles: ["Inter-600.ttf", "Inter-800.ttf"].map((file) => path.join(__dirname, "..", "assets", "fonts", file)),
+  loadSystemFonts: false,
+  defaultFontFamily: "Inter",
+};
 
 const TIER_COLOR = {
   bronze: "#cd7f32",
@@ -44,10 +53,10 @@ function trimCache() {
   }
 }
 
-// The font is whatever the host has, so widths are guessed for a wide bold one.
+// How wide Inter's bold characters are, in parts of the font size, rounded up.
 const COLUMN_WIDTH = 270;
 const NUMBER_SIZE = 84;
-const emOf = (char) => (/\d/.test(char) ? 0.71 : char === "%" ? 1.1 : 0.4);
+const emOf = (char) => (/\d/.test(char) ? 0.7 : char === "%" ? 1.03 : 0.36);
 const sizeFor = (text) => (COLUMN_WIDTH - 20) / [...text].reduce((sum, char) => sum + emOf(char), 0);
 
 function buildSvg(player) {
@@ -94,30 +103,30 @@ function buildSvg(player) {
   <rect x="20" y="20" width="${W - 40}" height="${H - 40}" rx="22"
     fill="none" stroke="${tierColor}" stroke-opacity="0.5" stroke-width="2" />
 
-  <text x="60" y="100" font-family="Arial Black, sans-serif" font-size="48" fill="#ffffff" font-weight="900" letter-spacing="2">
+  <text x="60" y="100" font-family="Inter" font-size="48" fill="#ffffff" font-weight="800" letter-spacing="1">
     ${nickname}
   </text>
 
-  <text x="60" y="148" font-family="Arial, sans-serif" font-size="24" fill="${tierColor}" font-weight="700" letter-spacing="3">
+  <text x="60" y="148" font-family="Inter" font-size="24" fill="${tierColor}" font-weight="600" letter-spacing="3">
     ${[platform, rankLabel, rpLabel && `${rpLabel} RP`].filter(Boolean).join(" - ")}
   </text>
 
   <line x1="60" y1="190" x2="${W - 60}" y2="190" stroke="${tierColor}" stroke-opacity="0.3" stroke-width="2" />
 
 ${numbers.map(({ label, text, color = "#ffffff" }, column) => `  <g transform="translate(${60 + column * COLUMN_WIDTH}, 240)">
-    <text font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="700">${label}</text>
-    <text y="80" font-family="Arial Black, sans-serif" font-size="${numberSize}" fill="${color}" font-weight="900">${escapeXml(text)}</text>
+    <text font-family="Inter" font-size="18" fill="#9da1bf" letter-spacing="3" font-weight="600">${label}</text>
+    <text y="80" font-family="Inter" font-size="${numberSize}" fill="${color}" font-weight="800">${escapeXml(text)}</text>
   </g>`).join("\n\n")}
 
-  <text x="60" y="372" font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="1">
+  <text x="60" y="372" font-family="Inter" font-size="18" fill="#9da1bf" font-weight="600" letter-spacing="1">
     Normal matches, all seasons
   </text>
 
-  <text x="60" y="${H - 50}" font-family="Arial, sans-serif" font-size="20" fill="#6a6e88" letter-spacing="3" font-weight="700">
+  <text x="60" y="${H - 50}" font-family="Inter" font-size="20" fill="#6a6e88" letter-spacing="3" font-weight="600">
     PUBG TRACKER
   </text>
 
-  <text x="${W - 60}" y="${H - 50}" font-family="Arial, sans-serif" font-size="16" fill="#6a6e88" letter-spacing="2" font-weight="600" text-anchor="end">
+  <text x="${W - 60}" y="${H - 50}" font-family="Inter" font-size="16" fill="#6a6e88" letter-spacing="2" font-weight="600" text-anchor="end">
     www.pubgtracker.top
   </text>
 </svg>`;
@@ -132,6 +141,7 @@ function drawCard(player) {
   const resvg = new Resvg(svg, {
     fitTo: { mode: "width", value: 1200 },
     background: "rgba(0, 0, 0, 0)",
+    font: FONT,
   });
   return resvg.render().asPng();
 }

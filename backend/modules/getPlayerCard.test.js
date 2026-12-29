@@ -61,10 +61,9 @@ test("buildCardPng unwraps parsePlayerRank's { data } envelope and renders a PNG
   assert.match(lastSvg, /Diamond/);
 });
 
-// Advance widths of DejaVu Sans Bold, Debian's default font and one of the
-// widest. Which font draws the card is up to the host.
-const EM = { ",": 0.38, ".": 0.38, "%": 1.002, "\u00a0": 0.348 };
-const widthEm = (text) => [...text].reduce((sum, char) => sum + (EM[char] ?? 0.696), 0);
+// Advance widths in Inter-800.ttf; the digits as the widest of them, 0.
+const EM = { ",": 0.353, ".": 0.353, "%": 1.029, "\u00a0": 0.219 };
+const widthEm = (text) => [...text].reduce((sum, char) => sum + (EM[char] ?? 0.692), 0);
 
 test("the four numbers stay in their columns, up to the longest ones", async () => {
   const players = [
