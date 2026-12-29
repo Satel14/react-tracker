@@ -343,10 +343,6 @@ const MatchReplayPage = ({ t }) => {
             onChange={clock.setSpeed}
             options={SPEEDS.map((s) => ({ value: s, label: `${s}×` }))}
           />
-          {/* Both this and the R shortcut re-fit the camera and nothing else.
-              It used to remount the stage, which also threw away the loaded
-              high-res raster and the sprite atlas -- a visible blink for an
-              action labelled the same as a shortcut that did neither. */}
           <Button
             onClick={() => { freedByDrag.current = false; setFollow((on) => !on); }}
             aria-pressed={follow}
@@ -355,17 +351,8 @@ const MatchReplayPage = ({ t }) => {
             {t("pages.replay.follow")}
           </Button>
           <Button onClick={() => stageRef.current?.resetView()}>{t("pages.replay.resetView")}</Button>
-          {/* One trigger instead of two page rows. They stacked 8 toggles and 14
-              legend items above the roster -- 30 elements of chrome in 107 px --
-              and both describe the same thing: what the canvas is painting. It
-              sits in the controls row so it inherits the accent button styling
-              those already have, rather than duplicating that rule.
-
-              rootClassName is load-bearing: antd's popover surface is white by
-              default and this app never themed it, so without it the panel
-              renders white with white-on-white toggles. Measured in the browser,
-              not guessed -- jsdom has no cascade to catch it.
-
+          {/* rootClassName is load-bearing: antd's popover is white by default, and
+              without it the toggles are white on white, which no test can see.
               Plain "top" is the one placement antd shifts back onto the screen;
               the corner ones can only flip, and neither corner fits on a phone. */}
           <Popover
