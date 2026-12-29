@@ -9,15 +9,17 @@ const { createCorsOptions } = require("./modules/corsConfig");
 
 require("dotenv").config();
 const routes = require("./routes");
-const { warmRecentSearches } = require("./modules/recentSearches");
+const { warmRecentSearches, flushRecentSearches } = require("./modules/recentSearches");
 const { warmRankPointHistory } = require("./modules/rankPointHistory");
 const { getDbHealth } = require("./modules/db/health");
+const { endPool } = require("./modules/db/pool");
 const { getRuntimeStats } = require("./modules/runtimeStats");
 const { getCacheSizes } = require("./modules/playerRank/state");
 const { withClient } = require("./modules/playerRank/clientBudget");
 const { clientKey } = require("./modules/clientKey");
 const { logFailure } = require("./modules/logFailure");
 const { isEmbedded } = require("./modules/crossSite");
+const { closeGracefully } = require("./modules/gracefulShutdown");
 
 const app = express();
 
@@ -114,3 +116,8 @@ const server = app.listen(config.port, config.host, () => {
 // side has just closed.
 server.keepAliveTimeout = 120 * 1000;
 server.headersTimeout = 121 * 1000;
+
+process.once("SIGTERM", () => {
+  console.log("[HTTP] asked to stop, finishing what is running");
+  closeGracefully({ server, cleanUp: () => flushRecentSearches().then(endPool) });
+});

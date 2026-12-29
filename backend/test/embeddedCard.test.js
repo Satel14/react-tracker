@@ -3,30 +3,18 @@
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
+const { answerPubg } = require("./fixtures/pubg.cjs");
 
-const SEASON = "division.bro.official.pc-2018-44";
-const MODE = { kills: 10, wins: 1, losses: 9, roundsPlayed: 10, damageDealt: 2000 };
 const realFetch = globalThis.fetch;
 let server;
 let base;
 let asked;
 let visitors = 0;
 
-const answer = (path) => {
-  if (path.endsWith("/players")) {
-    return { data: [{ id: `account.${"e".repeat(32)}`, attributes: { name: "Known" }, relationships: { matches: { data: [] } } }] };
-  }
-  if (path.endsWith("/seasons")) return { data: [{ id: SEASON, attributes: { isCurrentSeason: true } }] };
-  return { data: { attributes: { gameModeStats: { squad: MODE }, rankedGameModeStats: {} } } };
-};
-
 before(async () => {
   globalThis.fetch = async (url) => {
-    const { pathname, searchParams } = new URL(url);
-    asked.push(pathname);
-    const name = searchParams.get("filter[playerNames]");
-    if (name && name !== "Known") return new Response("{}", { status: 404 });
-    return new Response(JSON.stringify(answer(pathname)));
+    asked.push(url);
+    return answerPubg(url);
   };
   const app = express();
   app.use(require("helmet")());
