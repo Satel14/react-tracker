@@ -278,6 +278,23 @@ describe("following a player", () => {
     expect(cam().cy).toBeCloseTo(2000 - 80 / ((400 * start * 1.5) / MAP), 0);
   });
 
+  it("has nobody to hold on to when nobody is chosen", () => {
+    const onFollowChange = vi.fn();
+    const { wheel, drag, cam } = mount({ focusedAccountId: null, follow: true, onFollowChange });
+    wheel(-120, 6);
+    const { cx } = cam();
+    drag(-10, 0);
+    expect(cam().cx).toBeGreaterThan(cx);
+    expect(onFollowChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves the camera alone while the player is still on the plane", () => {
+    const aboard = [{ ...players[0], dropTime: 100 }];
+    const { wheel, cam } = mount({ ...followed, data: { ...data, players: aboard } });
+    wheel(-120, 6);
+    expect([Math.round(cam().cx), Math.round(cam().cy)]).toEqual([MAP / 2, MAP / 2]);
+  });
+
   it("shows where a player died, and then leaves the camera to the viewer", () => {
     const { clockRef, wheel, cam, ui, rerender } = mount({ focusedAccountId: "a.gone", follow: true });
     const seek = (t) => { act(() => clockRef.current.seek(t)); run(); };
