@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 vi.mock("antd", () => ({
@@ -25,6 +25,7 @@ beforeEach(async () => {
   ({ default: RouterLayout } = await import("../router/RouterLayout"));
   ({ getCurrentLocale } = await import("../helpers/locale"));
   ({ useAddressLanguage } = await import("../Language/useAddressLanguage"));
+  await (await import("../Language/dictionary")).loadDictionary("ua");
 });
 afterEach(() => {
   cleanup();
@@ -38,23 +39,23 @@ const Language = () => {
   return <><SetLanguage /><output>{pathname}</output></>;
 };
 
-test.each(["getter", "getItem"])("shell controls render when storage %s throws", async (failure) => {
+test.each(["getter", "getItem"])("shell controls render when storage %s throws", (failure) => {
   const deny = () => { throw new DOMException("Disabled", "SecurityError"); };
   if (failure === "getter") vi.spyOn(window, "localStorage", "get").mockImplementation(deny);
   else vi.spyOn(Storage.prototype, "getItem").mockImplementation(deny);
   render(<MemoryRouter initialEntries={["/ua/ranks"]}><Language /><SetTheme /><CookieRule /></MemoryRouter>);
-  expect(await screen.findByText("UA", { selector: "span" })).toBeInTheDocument();
+  expect(screen.getByText("UA", { selector: "span" })).toBeInTheDocument();
   expect(screen.getByText("other.cookie.accept")).toBeInTheDocument();
   expect(screen.getByText("green", { selector: "button" })).toBeInTheDocument();
 });
 
-test("language selection still navigates and formats Ukrainian after a failed write and remount", async () => {
+test("language selection still navigates and formats Ukrainian after a failed write and remount", () => {
   localStorage.setItem("lang", "en");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
   const first = render(<MemoryRouter initialEntries={["/ranks"]}><Language /></MemoryRouter>);
   fireEvent.click(screen.getByText("ua", { selector: "button" }));
   expect(screen.getByText("/ua/ranks")).toBeInTheDocument();
-  await waitFor(() => expect(getCurrentLocale()).toBe("uk-UA"));
+  expect(getCurrentLocale()).toBe("uk-UA");
   first.unmount();
   render(<MemoryRouter initialEntries={["/help"]}><Language /></MemoryRouter>);
   expect(screen.getByText("UA", { selector: "span" })).toBeInTheDocument();

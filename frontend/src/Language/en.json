@@ -7,7 +7,16 @@
     "help": "Help",
     "ranks": "Ranks",
     "rankPoints": "Rank points",
-    "language": "Language"
+    "label": "Menu",
+    "language": "Language",
+    "theme": "Color theme",
+    "themes": {
+      "brown": "Peach",
+      "green": "Green",
+      "blue": "Turquoise",
+      "orange": "Orange",
+      "red": "Red"
+    }
   },
   "pages": {
     "main": {

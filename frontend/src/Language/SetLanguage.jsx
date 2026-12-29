@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Dropdown } from "antd";
 import { DownOutlined } from "@ant-design/icons";
@@ -10,10 +10,12 @@ import { writeStoredItem } from "../helpers/browserStorage";
 
 const SetLanguage = ({ t }) => {
   const currentLang = getLanguage();
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef(null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
-  const handleSetLanguage = (key) => () => {
+  const handleSetLanguage = (key) => (info) => {
     writeStoredItem("lang", key);
     // On a page that exists in both languages the URL carries the language, so
     // switching in place would leave the address and the text disagreeing --
@@ -21,6 +23,9 @@ const SetLanguage = ({ t }) => {
     const target = translationFor(pathname, key);
     if (target) navigate(target);
     else openLanguage(key);
+    // Without this the Enter that chose the language also presses the button.
+    info?.domEvent?.preventDefault();
+    buttonRef.current?.focus();
   };
 
   const items = [
@@ -44,14 +49,22 @@ const SetLanguage = ({ t }) => {
       className="dropdown-lang"
       trigger={["click"]}
       autoFocus
-      // The words are usually here by the time a language is picked.
-      onOpenChange={(open) => {
-        if (open) loadDictionary("ua");
+      onOpenChange={(next) => {
+        setOpen(next);
+        // The words are usually here by the time a language is picked.
+        if (next) loadDictionary("ua");
       }}
     >
-      <button type="button" aria-haspopup="menu" aria-label={`${t("menu.language")}: ${currentLang.toUpperCase()}`}>
+      <button
+        type="button"
+        ref={buttonRef}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${t("menu.language")}: ${currentLang.toUpperCase()}`}
+      >
         <span>
-          {currentLang.toUpperCase()} <DownOutlined />
+          {currentLang.toUpperCase()}
+          <DownOutlined />
         </span>
       </button>
     </Dropdown>

@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import SetLanguage from "./SetLanguage";
-import { applyLanguage } from "./dictionary";
+import { applyLanguage, loadDictionary } from "./dictionary";
 import { useAddressLanguage } from "./useAddressLanguage";
 
 // The switch inside the root that puts an address into its language.
@@ -30,6 +30,7 @@ const pick = async (language) => {
 };
 
 describe("the language switch", () => {
+  beforeAll(() => loadDictionary("ua"));
   beforeEach(() => {
     localStorage.clear();
   });
@@ -40,16 +41,25 @@ describe("the language switch", () => {
   // The pair that matters: a Ukrainian URL and an English preference. If the
   // stored value won, a visitor arriving from a Ukrainian search result would
   // watch the page flip to English under them.
-  it("follows the URL when the URL names a language", async () => {
+  it("follows the URL when the URL names a language", () => {
     localStorage.setItem("lang", "en");
     open("/ua/ranks");
-    expect(await screen.findByText(/UA/)).toBeInTheDocument();
+    expect(screen.getByText(/UA/)).toBeInTheDocument();
   });
 
-  it("keeps the stored choice on a page that names none", async () => {
+  it("keeps the stored choice on a page that names none", () => {
     localStorage.setItem("lang", "ua");
     open("/help");
-    expect(await screen.findByText(/UA/)).toBeInTheDocument();
+    expect(screen.getByText(/UA/)).toBeInTheDocument();
+  });
+
+  it("is a button that says what it is and what is chosen", () => {
+    open("/help");
+    const button = screen.getByRole("button", { name: "Language: EN" });
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
   });
 
   it("moves to the twin of a page that has one, and remembers the choice", async () => {

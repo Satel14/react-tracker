@@ -9,14 +9,11 @@ import Navbar from "../component/Navbar";
 import Footer from "../component/Footer";
 import CookieRules from "../component/CookieRule";
 import RouteErrorBoundary from "../component/RouteErrorBoundary";
-import themes from "../component/config/themes";
-import { readStoredItem } from "../helpers/browserStorage";
+import { savedTheme } from "../component/config/themes";
 import { useAddressLanguage } from "../Language/useAddressLanguage";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { usePageStart } from "./usePageStart";
 import "../style/style.scss";
-
-const DEFAULT_THEME = "green";
 
 const RouteFallback = () => (
   <div className="content__loading">
@@ -35,14 +32,9 @@ const routeElement = (route) => {
   return <Suspense fallback={<Fallback />}>{element}</Suspense>;
 };
 
-const getInitialTheme = () => {
-  const savedTheme = readStoredItem("theme");
-  return savedTheme && themes[savedTheme] ? savedTheme : DEFAULT_THEME;
-};
-
 const RouterLayout = () => {
   const location = useLocation();
-  const [currentTheme, setCurrentTheme] = useState(getInitialTheme);
+  const [currentTheme, setCurrentTheme] = useState(savedTheme);
   const languageReady = useAddressLanguage(location.pathname);
   const mainRef = usePageStart();
   useDocumentTitle(location.pathname);

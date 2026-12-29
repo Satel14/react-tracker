@@ -222,3 +222,68 @@ describe("the menu of a Ukrainian reader", () => {
     expect(container.querySelector(".ant-menu-item-selected")).toHaveTextContent(ua.menu.ranks);
   });
 });
+
+// The backdrop used to be one big button named "Main" with every link inside it,
+// and Escape worked only while focus was somewhere in there.
+describe("the phone menu", () => {
+  let restore;
+  beforeEach(() => {
+    restore = setViewport(400);
+  });
+  afterEach(() => restore());
+
+  const mount = () =>
+    render(
+      <MemoryRouter>
+        <div className="app">
+          <Navbar />
+          <main>page</main>
+          <footer />
+        </div>
+      </MemoryRouter>
+    );
+  const burger = () => screen.getByRole("button", { name: "menu.label" });
+
+  test("its button says what it opens and whether it is open", () => {
+    const { container } = mount();
+    expect(screen.getAllByRole("button")).toEqual([burger()]);
+    expect(burger()).toHaveAttribute("aria-expanded", "false");
+    const menu = container.querySelector(`#${burger().getAttribute("aria-controls")}`);
+    expect(hrefsIn(menu)).toEqual(expect.arrayContaining(NAV_DESTINATIONS));
+
+    fireEvent.click(burger());
+    expect(burger()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("Escape closes it from anywhere and returns to the button", () => {
+    mount();
+    fireEvent.click(burger());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(burger()).toHaveAttribute("aria-expanded", "false");
+    expect(burger()).toHaveFocus();
+  });
+
+  // The theme and language menus inside it close on Escape themselves.
+  test("Escape closes an open list inside it first", () => {
+    const { container } = mount();
+    fireEvent.click(burger());
+    const list = document.createElement("button");
+    list.className = "ant-dropdown-open";
+    container.querySelector(".navbar__mobile-controls").appendChild(list);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(burger()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("the page behind it is out of reach while it is open", () => {
+    const { container } = mount();
+    const behind = [...container.querySelectorAll("main, footer")];
+    expect(behind.some((element) => element.inert)).toBe(false);
+    fireEvent.click(burger());
+    expect(behind.every((element) => element.inert)).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.click(screen.getByRole("link", { name: "menu.help" }));
+    expect(behind.some((element) => element.inert)).toBe(false);
+    expect(document.body.style.overflow).toBe("");
+  });
+});

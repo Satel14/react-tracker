@@ -15,11 +15,7 @@ beforeEach(async () => {
 });
 
 const mount = (path) => {
-  const seen = [];
-  const Heading = translate(({ t }) => {
-    seen.push(t("menu.help"));
-    return <h1>{t("menu.help")}</h1>;
-  });
+  const Heading = translate(({ t }) => <h1>{t("menu.help")}</h1>);
   const App = () => {
     const { pathname } = useLocation();
     const navigate = useNavigate();
@@ -35,19 +31,18 @@ const mount = (path) => {
     );
   };
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
-  return seen;
 };
 
 const heading = () => screen.getByRole("heading").textContent;
 
 test("a Ukrainian address waits for its dictionary instead of showing English", async () => {
-  const seen = mount("/help");
+  mount("/help");
   expect(heading()).toBe("Help");
 
   fireEvent.click(screen.getByText("ukrainian guide"));
   expect(screen.getByText("loading")).toBeInTheDocument();
-  seen.length = 0;
-  expect(await screen.findByRole("heading")).toHaveTextContent("Допомога");
+  await act(() => dictionary.loadDictionary("ua"));
+  expect(heading()).toBe("Допомога");
   expect(document.documentElement.lang).toBe("uk");
 });
 
