@@ -194,10 +194,8 @@ const cssAssetPath = (buildUrl) => {
 // Rollup runs closeBundle hooks in plugin order: the route files have to exist
 // on disk before they can be rewritten.
 //
-// Deferring the full stylesheet is safe here for a measured reason rather than
-// a hopeful one: the built JS is ~2.06 MB against 166 KB of CSS, so the
-// stylesheet always lands before React executes. There is no window in which
-// React renders the app unstyled.
+// Deferring the full stylesheet leaves no unstyled app on screen: index.jsx
+// waits for it before the first render.
 const inlineCriticalCss = () => ({
   name: 'inline-critical-css',
   apply: 'build',

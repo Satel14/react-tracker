@@ -4,6 +4,7 @@ import './index.css';
 import RouterLayout from './router/RouterLayout';
 import { BrowserRouter } from 'react-router-dom';
 import { languageAt, openLanguage } from './Language/dictionary';
+import { stylesheetReady } from './helpers/stylesheetReady';
 
 const start = () => {
   const root = createRoot(document.getElementById('root'));
@@ -18,5 +19,6 @@ const start = () => {
   );
 };
 
-// The static page stays up until the first render can be in the right language.
-openLanguage(languageAt(window.location.pathname)).then(start);
+// The static page stays up until the first render can be in the right language
+// and with its styles.
+Promise.all([openLanguage(languageAt(window.location.pathname)), stylesheetReady()]).then(start);
