@@ -70,6 +70,18 @@ describe("changeSince", () => {
     expect(changeSince(before, now).tier).toBe("Platinum 4");
   });
 
+  // The server used to number these too, and older readings still do.
+  it("does not take a rank without divisions for a new one because of its number", () => {
+    for (const rank of ["Master", "Survivor", "Unranked"]) {
+      const look = (tier) => ({ ...snapshotOf(payload({ tier })), at: 1000 });
+      const later = (tier) => snapshotOf(payload({ matches: 102, rp: 2414, tier }));
+      expect(changeSince(look(`${rank} 1`), later(rank))).toMatchObject({ rankPoint: 14, tier: null });
+      expect(changeSince(look(rank), later(`${rank} 0`)).tier).toBeNull();
+      expect(changeSince(look("Diamond 1"), later(rank)).tier).toBe(rank);
+    }
+    expect(changeSince({ ...before, tier: "Gold 2" }, snapshotOf(payload({ matches: 101 }))).tier).toBe("Gold 1");
+  });
+
   it("reports RP lost as a negative change", () => {
     const now = snapshotOf(payload({ matches: 102, rp: 2380 }));
     expect(changeSince(before, now).rankPoint).toBe(-20);

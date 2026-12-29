@@ -2,8 +2,9 @@ const PUBG_API_KEY = process.env.PUBG_API_KEY || "";
 const { assertShard } = require("./pubgUrlSafety");
 
 const MATCH_TIMEOUT_MS = 10 * 1000;
-// Covers reading the body too: about 25 MB, on a tenth of a CPU.
-const TELEMETRY_TIMEOUT_MS = 60 * 1000;
+// Covers reading the body too. A whole match takes 6-9 s on a tenth of a CPU,
+// and everybody else's match waits behind this one.
+const TELEMETRY_TIMEOUT_MS = 30 * 1000;
 
 const failure = (message, details) => Object.assign(new Error(message), details);
 

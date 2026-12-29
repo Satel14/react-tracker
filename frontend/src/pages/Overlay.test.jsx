@@ -2,14 +2,13 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Overlay from "./Overlay";
+import en from "../Language/en.json";
 
 const getPlayerData = vi.fn();
 
 vi.mock("../api/player", () => ({
   getPlayerData: (...args) => getPlayerData(...args),
 }));
-
-const t = (k) => k;
 
 beforeEach(() => {
   getPlayerData.mockReset();
@@ -50,7 +49,7 @@ const samplePlayerData = {
 const renderPage = (initialEntries = ["/overlay/pc/game123"]) =>
   render(
     <MemoryRouter initialEntries={initialEntries}>
-      <Overlay t={t} />
+      <Overlay />
     </MemoryRouter>
   );
 
@@ -58,7 +57,7 @@ test("renders loading state initially and player stats after fetch", async () =>
   getPlayerData.mockResolvedValue(samplePlayerData);
   renderPage();
 
-  expect(screen.getByText("pages.overlay.loading")).toBeInTheDocument();
+  expect(screen.getByText(en.pages.overlay.loading)).toBeInTheDocument();
 
   await waitFor(() => {
     expect(screen.getByText("1.50")).toBeInTheDocument();
@@ -68,12 +67,12 @@ test("renders loading state initially and player stats after fetch", async () =>
   expect(screen.getByText("42")).toBeInTheDocument();
 });
 
-test("renders error state when player data is not available", async () => {
-  getPlayerData.mockResolvedValue({ data: null });
+test("renders error state when the player is not found", async () => {
+  getPlayerData.mockResolvedValue({ status: 200, message: "Player not found" });
   renderPage();
 
   await waitFor(() => {
-    expect(screen.getByText("pages.overlay.errorNoPlayer")).toBeInTheDocument();
+    expect(screen.getByText(en.pages.overlay.errorNoPlayer)).toBeInTheDocument();
   });
 });
 

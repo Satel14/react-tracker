@@ -6,11 +6,13 @@ const SNAPSHOT = {
   current: true,
   shard: "steam",
   days: 7,
+  seasonDay: 80,
   accounts: 12509,
   matches: 845,
   windows: 7,
   firstDate: "2026-08-30",
   lastDate: "2026-09-05",
+  missingDays: [],
   perMatch: 15,
   tiers: [
     { tier: "gold", count: 3788, share: 0.3, low: 0.28, high: 0.32, n: 12509, effectiveN: 2531, designEffect: 4.94, publishable: true },
@@ -53,11 +55,13 @@ describe("censusJson", () => {
         "current",
         "shard",
         "days",
+        "seasonDay",
         "accounts",
         "matches",
         "windows",
         "firstDate",
         "lastDate",
+        "missingDays",
         "perMatch",
         "tiers",
         "rpPercentiles",
@@ -75,6 +79,11 @@ describe("censusJson", () => {
     expect(parsed.method).toMatch(/rpPercentiles/);
     expect(parsed.method).toMatch(/index 0.{0,20}top of the ladder/i);
   });
+});
+
+it("documents what seasonDay counts and what missingDays lists", () => {
+  expect(JSON.parse(censusJson(SNAPSHOT)).method).toMatch(/seasonDay/);
+  expect(JSON.parse(censusJson(SNAPSHOT)).method).toMatch(/missingDays/);
 });
 
 describe("censusCsv", () => {

@@ -35,6 +35,12 @@ function getPool() {
   return pool;
 }
 
+// Waits for running queries. The ended pool stays in place, so that a late query
+// is refused instead of opening a new connection.
+async function endPool() {
+  await (poolOverride || pool)?.end();
+}
+
 // Test seam shared by every store: a non-null pool forces the Postgres path.
 function __setPool(nextPool) {
   poolOverride = nextPool || null;
@@ -44,5 +50,6 @@ module.exports = {
   isConfigured,
   getPool,
   createPool,
+  endPool,
   __setPool,
 };

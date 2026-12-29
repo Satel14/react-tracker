@@ -1,22 +1,14 @@
 import React from "react";
 
-const PRIMARY_ICON = "https://cdn.jsdelivr.net/npm/simple-icons@16.8.0/icons/stadia.svg";
-const FALLBACK_ICON = "https://icons.iconarchive.com/icons/simpleicons-team/simple/128/stadia-icon.png";
-
 const StadiaIcon = () => {
   return (
-    <img
-      src={PRIMARY_ICON}
-      alt="Stadia"
-      className="platform-provider-icon"
-      loading="lazy"
-      onError={(e) => {
-        const img = e.currentTarget;
-        if (img.dataset.fallbackApplied === "1") return;
-        img.dataset.fallbackApplied = "1";
-        img.src = FALLBACK_ICON;
-      }}
-    />
+    <svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
+      <title>Stadia</title>
+      <path
+        fillRule="evenodd"
+        d="M19.4 9.3A7.6 7.6 0 0 0 4.9 8 6.1 6.1 0 0 0 6 20h12.6a5.4 5.4 0 0 0 .8-10.7zM9.8 9.6l6.2 3.9-6.2 3.9z"
+      />
+    </svg>
   );
 };
 

@@ -30,7 +30,7 @@
         "lookup": {
           "heading": "Three ways to find a player",
           "p1": "The quickest is the in-game nickname. It is case-sensitive and it is the name as it is written today, so a player who renamed since you last saw them will not come up under the old one — PUBG keeps no alias history and neither can we.",
-          "p2": "You can also paste a Steam profile URL, in either the vanity form or the numeric one, and we resolve it to the PUBG account behind it. And if you already have an account ID, the kind that starts with account. and a long string of hex, that works too and skips the lookup entirely."
+          "p2": "A Steam link such as steamcommunity.com/id/Name works only when that last word is also the player's nickname in the game: PUBG does not say which Steam account a player uses. And if you already have an account ID, the kind that starts with account. and a long string of hex, that works too and skips the lookup entirely."
         },
         "platforms": {
           "heading": "Steam, Xbox, PlayStation, Kakao and Stadia",
@@ -40,11 +40,11 @@
         "playerPage": {
           "heading": "What a player page shows",
           "p1": "The season view carries K/D, win rate, average damage, longest kill, headshot percentage, top 10 finishes and time played, split by game mode. Beside it sits the ranked picture: current RP, the tier that RP puts the player in, and where that stands against everyone else on the ladder.",
-          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival and weapon mastery, the clan and the Steam avatar load beside all of it."
+          "p2": "Under it are the recent matches, and each one opens as a replay: where every squad dropped, how the blue zone closed, the kill feed in order, and the point on the map where each player was eliminated. Survival mastery, weapon mastery and the clan load beside all of it."
         },
         "ranked": {
           "heading": "Ranked, RP and where you stand",
-          "p1": "Since Season 36 there is a single RP number rather than one per party type and perspective, so the tier on a profile is the tier for everything the player queues. Eight tiers run from Bronze to Survivor, and the top one needs both an RP threshold and a slot in its region.",
+          "p1": "Since Season 36 there is a single RP number rather than one per party type and perspective, so the tier on a profile is the tier for everything the player queues. The Demolition mode is separate: it has its own RP, which this site does not read. Eight tiers run from Bronze to Survivor, and the top one needs both an RP threshold and a slot in its region.",
           "p2": "The ranks guide explains how the ladder works, while the regional leaderboards show its leading players. The RP page linked above helps put a rank point total in context."
         },
         "data": {
@@ -54,6 +54,22 @@
         },
         "ranksLink": "How PUBG ranks work: tiers, RP and Survivor",
         "leaderboardsLink": "Leaderboards for every region"
+      }
+    },
+    "search": {
+      "title": "Find a PUBG player",
+      "subtitle": "Pick the platform and type the nickname exactly as it appears in the game.",
+      "platform": "Platform",
+      "steam": "Enter PUBG nickname",
+      "xbox": "Enter Xbox Gamertag",
+      "psn": "Enter PlayStation Network ID",
+      "stadia": "Enter Stadia nickname",
+      "kakao": "Enter Kakao nickname",
+      "steamLink": {
+        "searched": "Searched for {name}",
+        "guess": "This name comes from the address of the Steam profile. If this is a different player, type the nickname from the game.",
+        "notFound": "There is no Steam profile at this address. Type the nickname exactly as it appears in the game.",
+        "failed": "We could not check this Steam link right now. Try again in a minute, or type the nickname from the game."
       }
     },
     "player": {
@@ -319,9 +335,10 @@
     "leaderboards": {
       "title": "PUBG ranked leaderboards",
       "subtitle": "Top 500 ranked players by season and mode",
-      "platform": "Platform",
+      "region": "Region",
       "mode": "Mode",
       "season": "Season",
+      "seasonOption": "Season #{number}",
       "search": "Search player",
       "rank": "#",
       "player": "Player",
@@ -338,10 +355,14 @@
       "refresh": "Refresh",
       "showing": "Showing {count} of {total}",
       "updated": "Updated {time}",
+      "stale": "This is an older copy: PUBG is not answering right now.",
+      "pick": "Compare {name}",
       "compare": "Compare ({count})",
       "compareLimit": "You can compare up to {max} players",
       "empty": "No leaderboard data for this season and mode.",
-      "error": "Could not load the leaderboard. Please try again.",
+      "noMatch": "No player with this name on this board.",
+      "error": "Could not load the leaderboard. Please try again in a minute.",
+      "notUpdated": "The leaderboard was not updated. Please try again in a minute.",
       "loading": "Loading leaderboard…",
       "ranksLink": "What do these tiers actually mean?",
       "about": {
@@ -377,7 +398,18 @@
       "back": "Back",
       "swap": "Swap",
       "remove": "Remove player",
-      "loading": "Loading player…"
+      "loading": "Loading player…",
+      "scope": "Normal matches, all seasons. Ranked matches are counted separately."
+    },
+    "favorites": {
+      "title": "Your saved PUBG players",
+      "empty": "Nobody here yet. Open a player's profile and press “{button}”. The list is kept on this device only.",
+      "find": "Find a player",
+      "nameless": "Name unknown",
+      "fullTitle": "Favorites are full",
+      "fullText": "The list holds {max} players. Remove one to save another.",
+      "yes": "Yes",
+      "no": "No"
     },
     "shareCard": {
       "button": "Share card",
@@ -475,11 +507,12 @@
     "overlay": {
       "loading": "Loading...",
       "errorNoPlayer": "Player not found",
-      "errorGeneric": "Failed to load overlay",
+      "errorGeneric": "No stats right now. Trying again soon.",
       "statKd": "K/D",
       "statWin": "Win %",
       "statAvgDmg": "Avg DMG",
       "statMatches": "Matches",
+      "scope": "Normal matches, all seasons",
       "lastMatches": "Last:",
       "copyButton": "Get OBS overlay",
       "copyTitle": "Overlay URL copied",
@@ -690,7 +723,7 @@
       "faq": {
         "search": {
           "q": "How do I look up a PUBG player?",
-          "a": "Pick the platform first, then type the in-game nickname into the box on the home page. The name is case-sensitive and it has to be the name the player uses today: PUBG keeps no record of previous nicknames, so an account that was renamed will not come up under the old one. A Steam profile URL works too, in either the vanity or the numeric form, and so does an account ID beginning with “account.”, which skips the lookup entirely."
+          "a": "Pick the platform first, then type the in-game nickname into the box on the home page. The name is case-sensitive and it has to be the name the player uses today: PUBG keeps no record of previous nicknames, so an account that was renamed will not come up under the old one. A Steam link such as steamcommunity.com/id/Name works only when that last word is also the nickname in the game, because PUBG does not say which Steam account a player uses. An account ID beginning with “account.” works too, and skips the lookup entirely."
         },
         "platforms": {
           "q": "Which platforms can I search?",
@@ -710,7 +743,7 @@
         },
         "rankedRp": {
           "q": "What is RP, and why is there only one number?",
-          "a": "RP is the rating the ranked ladder is ordered by. Since Season 36 there is a single RP number per account rather than one per party type and perspective, so the tier on a profile is the tier for everything that player queues. The ranks page covers the eight tiers in order, how RP is earned and lost, and what Survivor actually requires."
+          "a": "RP is the rating the ranked ladder is ordered by. Since Season 36 there is a single RP number per account rather than one per party type and perspective, so the tier on a profile is the tier for everything that player queues. The Demolition mode is separate: it has its own RP, which this site does not read. The ranks page covers the eight tiers in order, how RP is earned and lost, and what Survivor actually requires."
         },
         "limits": {
           "q": "What does “Rate Limit Reached” mean?",
@@ -718,7 +751,7 @@
         },
         "avatar": {
           "q": "Why is there no avatar on a profile?",
-          "a": "Avatars come from Steam rather than from PUBG, so they exist only for Steam accounts whose profile is public. When Steam cannot be reached or the profile is private, the page falls back to a placeholder. It says nothing about the account or its statistics."
+          "a": "PUBG’s data has no player pictures in it, and it does not say which Steam account belongs to whom, so there is no photo to show. In lists of players you see a drawn picture with the first two letters of the nickname instead. Privacy settings on Steam have nothing to do with it."
         },
         "reports": {
           "q": "What is the PUBG Report tab?",
@@ -729,6 +762,37 @@
           "a": "On your device, in this browser — there are no accounts here to keep them in. Clearing site data clears them, and they will not follow you to another browser or phone. The “recently searched” list is a different thing: that one is site-wide and shows what other people have been looking up."
         }
       }
+    },
+    "bugReport": {
+      "title": "Bug Report",
+      "intro": "Found something broken? Describe it below and we will look into it.",
+      "name": "Your name",
+      "nameNote": "(optional)",
+      "namePlaceholder": "Enter your name",
+      "email": "E-mail",
+      "emailNote": "(optional, if you want an answer)",
+      "description": "What went wrong",
+      "descriptionPlaceholder": "What happened, what you expected, and how to see it again. A player name and a rough time help a lot.",
+      "send": "Send report",
+      "sending": "Sending…",
+      "sent": "Thank you, the report is sent.",
+      "notSent": "The bug report was not sent. Your text is still on the Bug Report page.",
+      "problems": {
+        "email": "This e-mail address does not look right. Correct it or leave the field empty.",
+        "empty": "Describe what went wrong: this field cannot stay empty.",
+        "tooLong": "The text is too long: 5,000 characters at most."
+      },
+      "failures": {
+        "tooMany": "There were too many reports within the last hour, so this one was not accepted. Your text is still here: send it later, or write to the e-mail below.",
+        "failed": "The report was not sent. Your text is still here: try again in a minute, or write to the e-mail below."
+      },
+      "otherWays": "Other ways to report",
+      "github": "Open an issue on GitHub"
+    },
+    "notFound": {
+      "title": "404: page not found",
+      "text": "There is nothing at this address. The link may be old or have a typo in it.",
+      "home": "Back to home"
     },
     "routeError": {
       "title": "This page failed to load",
@@ -813,6 +877,7 @@
         "loading": "Reading the latest sample…",
         "unavailable": "The sample is not reachable right now. The rest of this page is unaffected.",
         "finished": "Season {season} has ended. These are its final numbers — collection for the new season is under way, and the page switches over once it has enough days behind it.",
+        "settling": "This season is still young. Players are climbing back after the reset, so the top tiers look smaller here than they will in a few weeks.",
         "gathering": "Collection for Season {season} has only just started, so no tier has enough observations to publish yet.",
         "seeRankPoints": "What a rank point total is worth, at nine cuts of the ladder",
         "seeRankedLobbies": "Who actually shares a ranked lobby with each tier"
@@ -989,7 +1054,7 @@
     },
     "statsByRank": {
       "h1": "What does a PUBG player of your rank actually do?",
-      "intro": "Damage, kills, minutes alive and finishing position for a typical player of each ranked tier — measured from a daily random sample of ranked lobbies, not estimated.",
+      "intro": "What players of each ranked tier do in a single match: damage, kills, minutes alive and teams beaten, measured from a daily random sample of ranked lobbies.",
       "gathering": "These numbers are still being collected. The table appears once three daily samples stand behind it.",
       "tier": {
         "bronze": "Bronze",
@@ -1008,7 +1073,8 @@
         "minutesAlive": "Minutes alive",
         "placement": "Teams beaten",
         "noKillShare": "Matches with no kills",
-        "spread": "The large number is the typical player of that tier — half do more, half do less. The smaller range under it is the middle 50%, so it shows how much players of one tier differ. It is a description of the sample, not an estimate with a margin of error.",
+        "spread": "The large number is the match in the middle: half of that tier's sampled matches came out higher, half lower. The range under it holds the middle half of those matches. It would be wide even for a single player, because matches differ that much. Your profile shows averages, so compare yourself with the average.",
+        "average": "average {mean}",
         "cellTitle": "Average {mean} ({low} – {high})"
       },
       "lookup": {
@@ -1017,7 +1083,7 @@
         "between": "That sits between the measured averages for",
         "above": "That is above every tier average measured here, the highest being",
         "below": "That is below every tier average measured here, the lowest being",
-        "note": "This compares your number against each tier's average. It does not tell you which tier you belong in: players inside one tier vary far more than the tier averages differ from each other."
+        "note": "This compares your number against each tier's average. It does not tell you which tier you belong in: matches inside one tier differ far more than the tier averages do."
       },
       "gated": "Not enough of a sample to publish yet:",
       "gatedEntry": "{tier} ({accounts} sampled)",
@@ -1036,7 +1102,7 @@
         "p2": "Finishing position is published as the share of teams a player finished above, not as an average place. A place number means different things in different modes — in squad it is the team's place out of about sixteen, in solo the player's place out of about sixty — so averaging the raw numbers would measure nothing.",
         "p3": "Ranked modes are pooled into one table. Squad, duo and their first-person variants are all ranked, and a separate table for each would rest on a third of the sample, so most of its rows could not be published at all. Normalising the finishing position is what makes pooling them honest.",
         "p4": "Pooling the modes leaves a real difference inside every column except the last two. Normalising the finishing position makes places comparable across modes, but it does nothing about damage and kills: a squad match lasts longer and offers more people to shoot than a solo one, so a tier whose players queue more squad will read higher on both counts than one that does not. Read the damage and kill columns as a comparison between tiers under the mix of modes people actually play, not as a per-mode figure.",
-        "p5": "Averages hide a skew: most matches end with no kills at all, and a few end with many. That is why the last column is there. Every figure in the table carries a range the sample supports behind it, 95% and adjusted for the fact that players sampled in one lobby are not independent draws."
+        "p5": "Averages hide a skew: most matches end with no kills at all, and a few end with many. That is why the last column is there. Only the averages and the last column carry a margin of error, 95% and adjusted for the fact that players sampled in one lobby are not independent draws. The match in the middle and the range under it simply describe the matches in the sample."
       },
       "seeRanks": "How the ranked system works: tiers, rank points and Survivor",
       "seeRankedLobbies": "Who actually shares your ranked lobby? The measured tier mix",
@@ -1059,27 +1125,32 @@
     "words": {
       "season": "Season",
       "endsIn": "Ends in",
-      "leftDays": "{days} days",
+      "leftDays": "{days} {word}",
+      "dayWords": "day|days",
       "lastHour": "LastHour",
       "notAvailable": "N/A",
       "playersOnline": "Players online",
       "deletePlayer": "Delete player",
       "viewStats": "Open profile",
       "cleanList": "Clean list",
-      "cleanListConfirm": "Are you sure to clean favorites list?",
+      "cleanListConfirm": "Remove every player from your favorites?",
       "yourHistory": "Your history",
-      "recentSearched": "Recent searched",
+      "recentSearched": "Recently searched",
       "rating": "Rank",
       "update": "Update",
       "addFavorite": "Add Favorite",
       "removeFavorite": "Remove Favorite",
-      "noFavorites": "You can add players to favorites list.",
       "compareMode": "Compare mode",
       "compareGo": "Compare ({count})",
       "select": "Select",
       "selected": "Selected",
       "contactMe": "Contact me",
       "aboutMe": "About me"
+    },
+    "request": {
+      "title": "Could not load the data",
+      "tooMany": "Too many requests in a short time. Try again in a minute.",
+      "failed": "Something went wrong on our side. Try again in a moment."
     },
     "cookie": {
       "text": "We use cookies on our website to save searched players history, and for page Favorites. By clicking 'Accept', you consent to the use All the cookies",

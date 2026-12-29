@@ -100,6 +100,33 @@ test("a tier with too few observations says so instead of showing a number", asy
   expect(survivor.querySelector(".ranks-page__share-fill")).toBeNull();
 });
 
+// Five sightings in fourteen thousand are published, and to one decimal they
+// used to read "0.0% ±0.0": nobody is a Survivor, and we are certain of it.
+test("a published share too small for one decimal does not read as nobody", async () => {
+  const { container } = show({
+    ...SAMPLE,
+    tiers: SAMPLE.tiers.map((row) =>
+      row.tier === "survivor" ? { ...tier("survivor", 0.000345, 0.000147, 0.000808), count: 5 } : row),
+  });
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+
+  const survivor = rows(container).find((row) => row.getAttribute("data-tier") === "survivor");
+  expect(survivor.textContent).toContain("<0.1%");
+  expect(survivor.textContent).not.toContain("0.0");
+  expect(survivor.textContent).not.toContain("±");
+});
+
+test("a small share that one decimal can hold keeps its number and its margin", async () => {
+  const { container } = show({
+    ...SAMPLE,
+    tiers: SAMPLE.tiers.map((row) => (row.tier === "survivor" ? tier("survivor", 0.0005, 0.0001, 0.0021) : row)),
+  });
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+
+  const survivor = rows(container).find((row) => row.getAttribute("data-tier") === "survivor");
+  expect(survivor.textContent).toContain("0.1%±0.1");
+});
+
 // Off the widest interval, not off the widest share and not off 100%. At
 // absolute scale two thirds of the track is permanently empty; scaled off the
 // share instead, the top tier's bar fills the whole track and its upper bound
@@ -259,6 +286,43 @@ test("does not caveat the season being played right now", async () => {
   await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
 
   expect(container.querySelector(".ranks-page__share-stale")).toBeNull();
+});
+
+// A true measurement that reads wrong: on day three of Season 44 the page said
+// Platinum was 7% of players, and it settled near 27%.
+test("says a young season is still settling, and stops saying it after four weeks", async () => {
+  const note = en.pages.ranks.distribution.settling;
+
+  const young = show({ ...SAMPLE, current: true, seasonDay: 5 });
+  await waitFor(() => expect(rows(young.container).length).toBeGreaterThan(0));
+  expect(young.container.textContent).toContain(note);
+  young.unmount();
+
+  const settled = show({ ...SAMPLE, current: true, seasonDay: 40 });
+  await waitFor(() => expect(rows(settled.container).length).toBeGreaterThan(0));
+  expect(settled.container.textContent).not.toContain(note);
+});
+
+test("a reading without the season's age still draws the table", async () => {
+  const { container } = show(SAMPLE);
+  await waitFor(() => expect(rows(container).length).toBeGreaterThan(0));
+  expect(container.textContent).not.toContain(en.pages.ranks.distribution.settling);
+  expect(container.textContent).toContain("31.1%");
+});
+
+test("the season on show while a new one gathers is not called young", async () => {
+  const next = {
+    ...SAMPLE,
+    seasonId: "division.bro.official.pc-2018-43",
+    current: true,
+    seasonDay: 1,
+    windows: 1,
+  };
+  const { container } = render(
+    <TierDistribution t={t} load={async () => ({ status: 200, data: next })} snapshot={{ ...SAMPLE, seasonDay: 20 }} />
+  );
+  await screen.findByText(/just started/i);
+  expect(container.textContent).not.toContain(en.pages.ranks.distribution.settling);
 });
 
 // An older deploy of the API does not send the flag at all. Silence must not

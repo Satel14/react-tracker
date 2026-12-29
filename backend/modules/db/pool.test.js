@@ -1,6 +1,6 @@
 const { test, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isConfigured, getPool, createPool, __setPool } = require("./pool");
+const { isConfigured, getPool, createPool, endPool, __setPool } = require("./pool");
 
 afterEach(() => {
   __setPool(null);
@@ -47,6 +47,18 @@ test("a fresh pool handles idle client errors instead of crashing the process", 
   } finally {
     await pool.end().catch(() => {});
   }
+});
+
+test("ending a pool that was never opened is fine", async () => {
+  await endPool();
+});
+
+test("after the end a late query is refused, not sent over a new connection", async () => {
+  await withEnv("postgres://user:pass@127.0.0.1:1/db", async () => {
+    getPool();
+    await endPool();
+    await assert.rejects(getPool().query("select 1"), /after calling end/);
+  });
 });
 
 test("the idle timeout sits between a visitor gap and Neon's autosuspend", async () => {

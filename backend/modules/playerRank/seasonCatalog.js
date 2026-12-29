@@ -1,5 +1,10 @@
 const { parseSeasonNumber, toSeasonLabel } = require("./season");
 
+// Up to this age an expired list is handed out while a new one loads. An older
+// one may still call a season current that ended days ago, so that one waits.
+const HAND_OUT_LIMIT_MS = 3 * 60 * 60 * 1000;
+const RETRY_AFTER_FAILURE_MS = 60 * 1000;
+
 function createSeasonCatalogService({
   seasonCatalogCache,
   currentSeasonCacheDuration,
@@ -20,11 +25,13 @@ function createSeasonCatalogService({
           seasonNumber,
           isCurrentSeason: Boolean(season.attributes && season.attributes.isCurrentSeason),
         };
-      });
+      })
+      // The 2017 beta is on the list, but PUBG has no player data for it.
+      .filter((season) => Number.isFinite(season.seasonNumber));
 
     const dedupBySeason = new Map();
     mappedSeasons.forEach((season) => {
-      const key = Number.isFinite(season.seasonNumber) ? `num:${season.seasonNumber}` : `id:${season.id}`;
+      const key = season.seasonNumber;
       const existing = dedupBySeason.get(key);
 
       if (!existing) {
@@ -44,43 +51,29 @@ function createSeasonCatalogService({
       }
     });
 
-    const seasons = Array.from(dedupBySeason.values()).sort((a, b) => {
-      if (Number.isFinite(a.seasonNumber) && Number.isFinite(b.seasonNumber)) {
-        return b.seasonNumber - a.seasonNumber;
-      }
-      if (Number.isFinite(a.seasonNumber)) return -1;
-      if (Number.isFinite(b.seasonNumber)) return 1;
-      return String(b.id).localeCompare(String(a.id));
-    });
+    const seasons = Array.from(dedupBySeason.values()).sort((a, b) => b.seasonNumber - a.seasonNumber);
+    if (!seasons.length) throw new Error("PUBG sent an empty season list");
 
-    const currentSeason = seasons.find((season) => season.isCurrentSeason) || seasons[0] || null;
-    const data = {
-      seasons,
-      currentSeasonId: currentSeason ? currentSeason.id : null,
-    };
-
-    seasonCatalogCache.set(shard, {
-      data,
-      expiresAt: Date.now() + currentSeasonCacheDuration,
-    });
-
-    return data;
+    const currentSeason = seasons.find((season) => season.isCurrentSeason) || seasons[0];
+    return { seasons, currentSeasonId: currentSeason.id };
   }
 
-  async function getSeasonCatalog(shard) {
-    const cached = seasonCatalogCache.get(shard);
-    if (cached && Date.now() < cached.expiresAt) {
-      return cached.data;
-    }
-
+  // Rejects only when there is no older list to fall back on.
+  function refresh(shard, kept) {
     const inFlight = inFlightSeasonCatalogRequests.get(shard);
-    if (inFlight) {
-      return inFlight;
-    }
+    if (inFlight) return inFlight;
 
     const run = (async () => {
       try {
-        return await fetchSeasonCatalog(shard);
+        const data = await fetchSeasonCatalog(shard);
+        const now = Date.now();
+        seasonCatalogCache.set(shard, { data, fetchedAt: now, expiresAt: now + currentSeasonCacheDuration });
+        return data;
+      } catch (error) {
+        if (!kept) throw error;
+        console.log(`[PUBG] Keeping the older season list for ${shard}: ${error.message}`);
+        seasonCatalogCache.set(shard, { ...kept, expiresAt: Date.now() + RETRY_AFTER_FAILURE_MS });
+        return kept.data;
       } finally {
         inFlightSeasonCatalogRequests.delete(shard);
       }
@@ -88,6 +81,15 @@ function createSeasonCatalogService({
 
     inFlightSeasonCatalogRequests.set(shard, run);
     return run;
+  }
+
+  async function getSeasonCatalog(shard) {
+    const cached = seasonCatalogCache.get(shard);
+    if (cached && Date.now() < cached.expiresAt) return cached.data;
+
+    const refreshed = refresh(shard, cached);
+    const recent = cached && Date.now() - cached.fetchedAt < HAND_OUT_LIMIT_MS;
+    return recent ? cached.data : refreshed;
   }
 
   return {

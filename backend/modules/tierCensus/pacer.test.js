@@ -83,6 +83,11 @@ test("gives up when it cannot finish what is left in the time it has", () => {
   assert.equal(p.shouldAbort({ remainingCalls: 100_000, msLeft: 60_000 }), true);
 });
 
+test("says how many calls the time left can hold", () => {
+  assert.equal(pacer().callsWithin(10 * 60_000), 10 * LIMIT);
+  assert.equal(pacer().callsWithin(-1), 0);
+});
+
 test("does not give up when there is nothing left to do", () => {
   assert.equal(pacer().shouldAbort({ remainingCalls: 0, msLeft: 0 }), false);
 });

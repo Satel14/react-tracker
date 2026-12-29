@@ -77,7 +77,8 @@ test("a well-formed request still reaches the card builder", async () => {
 
 // "API Key Invalid" and "Rate Limit Reached" are what parsePlayerRank throws.
 // Neither is any of a caller's business.
-test("a failure does not echo the upstream message back to the caller", async () => {
+test("a failure does not echo the upstream message back to the caller", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
   const { server, port } = await startRouteServer();
   cardCalls = 0;
   cardError = new Error("API Key Invalid");
@@ -85,6 +86,7 @@ test("a failure does not echo the upstream message back to the caller", async ()
     const res = await getCard(port, "/api/player/steam/shroud/card.png", "10.1.0.4");
     assert.equal(res.status, 500);
     assert.doesNotMatch(res.body, /API Key Invalid/i, `leaked: ${res.body}`);
+    assert.match(String(log.mock.calls[0]?.arguments[0]), /shroud\/card\.png: Error: API Key Invalid/, "it goes to the log");
   } finally {
     cardError = null;
     await new Promise((resolve) => server.close(resolve));
