@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { onRequest } from "./_middleware.js";
 import { SITE_ORIGIN, routeMetaFor } from "../src/helpers/routeMeta.js";
+import { MAY_COUNT_UNASKED } from "../src/helpers/consentRule.js";
 import { renderHead } from "../src/helpers/renderHead.js";
 import { prerenderBody } from "../src/helpers/prerenderBody.jsx";
 
@@ -18,7 +19,8 @@ const refuseNext = () => {
 const html = (body = "ok") =>
   new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
 
-const call = (url, next = refuseNext) => onRequest({ request: new Request(url), next });
+const call = (url, next = refuseNext, country = undefined) =>
+  onRequest({ request: Object.assign(new Request(url), { cf: { country } }), next });
 
 describe("the production Pages alias", () => {
   // It serves this same build byte for byte, and Cloudflare adds
@@ -230,6 +232,50 @@ describe("an address answered with the homepage's file", () => {
     const { root } = await visit("/overlay/steam/shroud");
     expect(root.childElementCount).toBe(0);
     expect(root.textContent.trim()).toBe("");
+  });
+});
+
+describe("what a page is told about its visitor's country", () => {
+  beforeAll(() => {
+    globalThis.HTMLRewriter = DomRewriter;
+  });
+  afterAll(() => {
+    delete globalThis.HTMLRewriter;
+  });
+
+  const told = async (country, path = "/ranks", next = () => html(homepage)) =>
+    (await call(`https://www.pubgtracker.top${path}`, next, country)).headers.get("server-timing");
+
+  it.each(["/", "/ranks", "/ua/ranks", "/player/steam/shroud", "/nope"])("%s may count a visitor from Ukraine", async (path) => {
+    expect(await told("UA", path)).toBe(MAY_COUNT_UNASKED);
+  });
+
+  it.each(["/", "/ranks", "/ua/ranks", "/player/steam/shroud", "/nope"])("%s has to ask a visitor from Germany", async (path) => {
+    expect(await told("DE", path)).toBe("ask-first");
+  });
+
+  it("has to ask when the edge does not know the country", async () => {
+    expect(await told(undefined)).toBe("ask-first");
+    const response = await onRequest({ request: new Request("https://www.pubgtracker.top/ranks"), next: () => html() });
+    expect(response.headers.get("server-timing")).toBe("ask-first");
+  });
+
+  // A browser that already has the page gets headers only, and keeps the old
+  // value of every header that is missing from them. Somebody may have travelled
+  // since, so both answers are said aloud.
+  it.each([["UA", MAY_COUNT_UNASKED], ["DE", "ask-first"]])("tells a visitor from %s also when the page has not changed", async (country, word) => {
+    const unchanged = () => new Response(null, { status: 304, headers: { etag: '"abc"' } });
+    const response = await call("https://www.pubgtracker.top/ranks", unchanged, country);
+    expect(response.status).toBe(304);
+    expect(response.headers.get("etag")).toBe('"abc"');
+    expect(response.headers.get("server-timing")).toBe(word);
+  });
+
+  it("changes nothing else about the answer", async () => {
+    const response = await call("https://www.pubgtracker.top/nope", () => html(homepage), "UA");
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(await response.text()).toContain("Page not found");
   });
 });
 
