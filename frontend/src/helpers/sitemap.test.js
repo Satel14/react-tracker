@@ -12,7 +12,7 @@ describe("what the sitemap lists", () => {
   // a route's `sitemap` flag would change both sides and pass. This list is the
   // independent statement of what we submit, so changing that set has to be
   // deliberate enough to edit a test.
-  it("is exactly these eleven URLs", () => {
+  it("is exactly these thirteen URLs", () => {
     expect(locsIn(xml())).toEqual([
       "https://www.pubgtracker.top/",
       "https://www.pubgtracker.top/leaderboards",
@@ -25,6 +25,8 @@ describe("what the sitemap lists", () => {
       "https://www.pubgtracker.top/ua/rank-points",
       "https://www.pubgtracker.top/ua/ranked-lobbies",
       "https://www.pubgtracker.top/ua/stats-by-rank",
+      "https://www.pubgtracker.top/privacy",
+      "https://www.pubgtracker.top/ua/privacy",
     ]);
   });
 
@@ -85,13 +87,14 @@ describe("lastmod", () => {
   });
 
   it("invents no date for the pages it cannot date", () => {
-    for (const path of ["/", "/help", "/leaderboards"]) {
+    const onlyByDeploy = ["/", "/help", "/leaderboards", "/privacy", "/ua/privacy"];
+    for (const path of onlyByDeploy) {
       expect(lastmodFor(path), path).toBeNull();
     }
     const undated = entriesIn(xml()).filter((entry) => !entry.includes("<lastmod>"));
-    // /, /help, /leaderboards: the only three routes whose content changes
-    // only when someone deploys, not when the daily census commits a reading.
-    expect(undated).toHaveLength(3);
+    // The only routes whose content changes when someone deploys, not when the
+    // daily census commits a reading.
+    expect(undated).toHaveLength(onlyByDeploy.length);
   });
 
   it("writes a date Google will parse", () => {

@@ -14,11 +14,11 @@ describe("which routes ship their article", () => {
   // sentence is the right amount of static text for a leaderboard, and the
   // homepage's file is also what Pages serves for every unmatched URL, so
   // prose in it would become duplicate copy across an unbounded set of them.
-  it("renders the article, the homepage body, the FAQ and the leaderboard prose", () => {
+  it("renders the articles, the homepage body, the FAQ, the leaderboard prose and the privacy page", () => {
     expect(PRERENDERED_ROUTES).toEqual([
       "/ranks", "/ua/ranks", "/rank-points", "/ua/rank-points",
       "/ranked-lobbies", "/ua/ranked-lobbies", "/stats-by-rank", "/ua/stats-by-rank",
-      "/", "/help", "/leaderboards",
+      "/", "/help", "/leaderboards", "/privacy", "/ua/privacy",
     ]);
   });
 

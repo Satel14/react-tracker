@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "antd";
+import { Link } from "react-router-dom";
 import { translate } from "react-switch-lang";
 import { CHOICE_KEY, CHOICE_OPENED, applyChoice, choose, hasToAsk } from "../helpers/cookieChoice";
+import { localisedPath } from "../helpers/localisedPath";
 
 const CookieRule = ({ t }) => {
   // `opener` is where the keyboard was when the visitor asked for this.
@@ -45,7 +47,9 @@ const CookieRule = ({ t }) => {
       tabIndex={-1}
       ref={bannerRef}
     >
-      <p id="site-cookie-question">{t("consent.question")}</p>
+      <p id="site-cookie-question">
+        {t("consent.question")} <Link to={localisedPath("/privacy")}>{t("footer.privacy")}</Link>
+      </p>
       <div className="site-cookie__buttons">
         <Button type="primary" onClick={() => answer("granted")}>{t("consent.accept")}</Button>
         <Button type="primary" onClick={() => answer("denied")}>{t("consent.decline")}</Button>

@@ -25,6 +25,7 @@ import HomeIntro from "../component/home/HomeIntro.jsx";
 import HomeHeading from "../component/home/HomeHeading.jsx";
 import HomeGuideLinks from "../component/home/HomeGuideLinks.jsx";
 import Help from "../pages/Help.jsx";
+import Privacy from "../pages/Privacy.jsx";
 import LeaderboardStatic from "../component/leaderboard/LeaderboardIntro.jsx";
 import Footer from "../component/Footer.jsx";
 import en from "../Language/en.json";
@@ -69,6 +70,8 @@ const PAGES = {
   "/": { Page: HomeStatic, language: "en" },
   "/help": { Page: Help, language: "en" },
   "/leaderboards": { Page: LeaderboardStatic, language: "en" },
+  "/privacy": { Page: Privacy, language: "en" },
+  "/ua/privacy": { Page: Privacy, language: "ua" },
 };
 
 export const PRERENDERED_ROUTES = Object.keys(PAGES);

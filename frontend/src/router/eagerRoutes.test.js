@@ -8,7 +8,7 @@ const source = readFileSync(fileURLToPath(new URL("./routes.js", import.meta.url
 // component with React.lazy throws that away and renders a spinner for one
 // frame -- measured at 0.145 CLS on /stats-by-rank and 0.164 on /ranks --
 // because React suspends on first render whether or not the chunk is cached.
-const EAGER = ["Help", "Ranks", "RankPoints", "RankedLobbies", "StatsByRank"];
+const EAGER = ["Help", "Ranks", "RankPoints", "RankedLobbies", "StatsByRank", "Privacy"];
 
 // Leaderboard stays lazy on purpose: its chunk is 176 KB, half the main bundle,
 // and loading it eagerly would not help anyway -- its shell is only the intro

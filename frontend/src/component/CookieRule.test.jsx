@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import en from "../Language/en.json";
 import { MAY_COUNT_UNASKED } from "../helpers/consentRule";
 
@@ -81,9 +81,10 @@ describe("a visitor who has to be asked", () => {
     expect(window.gtag).toBeUndefined();
   });
 
-  test("the two answers look the same", () => {
+  test("the two answers look the same and there is a way to read more", () => {
     open();
     expect(button("Accept").className).toBe(button("Decline").className);
+    expect(within(banner()).getByRole("link")).toHaveAttribute("href", "/privacy");
   });
 });
 

@@ -90,6 +90,12 @@ test("the support link is accompanied by the stays-free note", () => {
   expect(screen.getByText("Everything here is free and stays free.")).toBeInTheDocument();
 });
 
+test.each([["en", "/privacy"], ["ua", "/ua/privacy"]])("the privacy link opens the page in the language on screen, %s", (language, path) => {
+  renderFooter(language);
+  const { privacy } = { en, ua }[language].footer;
+  expect(screen.getByRole("link", { name: privacy })).toHaveAttribute("href", path);
+});
+
 // Written out, not read from the dictionary: this is the attribution the PUBG
 // API terms require verbatim, so a translated or edited copy has to fail. Both
 // locales carry the English original for the same reason.
