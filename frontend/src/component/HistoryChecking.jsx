@@ -13,8 +13,10 @@ import {
 } from "../cookie/store";
 import { getIconComponentPlatfrom, getPlatformAvatar } from "../helpers/other";
 import { normalizeDisplayName, stripPlatformPrefix } from "../helpers/playerIdentity";
+import { smallRankIcon } from "../helpers/rankIcons";
 
 const EMPTY_LIST = [];
+const UNRANKED_ICON = "/images/ranks/opgg/unranked.webp";
 
 const normalizeHistoryEntries = (historyMap = {}) => {
   return Object.entries(historyMap || {})
@@ -131,12 +133,12 @@ const HistoryBlocks = ({ items, t, loading = false }) => {
       </div>
       <div className="historycheck_block-mmr">
         <img
-          src={player.rankIconUrl || "/images/ranks/opgg/unranked.webp"}
+          src={smallRankIcon(player.rankIconUrl || UNRANKED_ICON)}
           alt={rankName(player.rankLabel, t)}
           title={rankName(player.rankLabel, t)}
           onError={(e) => {
             e.currentTarget.onerror = null;
-            e.currentTarget.src = "/images/ranks/opgg/unranked.webp";
+            e.currentTarget.src = UNRANKED_ICON;
           }}
         />
       </div>

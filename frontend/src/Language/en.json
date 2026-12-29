@@ -865,7 +865,7 @@
         "p1": "Everything above this section is what KRAFTON publishes. This part is the one thing on the page we measure ourselves: a daily random sample of ranked matches, and the current tier of fifteen players drawn from each of them.",
         "p2": "The interval beside each tier is not decoration. Players drawn from the same lobby are more alike than players drawn at random — matchmaking put them there by rating — so the sample carries less information than its raw size suggests. The intervals already account for that, which is why they are wider than the count would imply; the line under the table says how much less.",
         "p3": "A tier gets a number only when its own sample is thick enough to hold one up. Survivor is the tier this bites: a few hundred seats worldwide means a random sample of ranked lobbies may contain none at all, and a single sighting is not a measurement.",
-        "p4": "Ranked resets every season, so this describes the season named below and no other. The window pools the last seven days of samples and counts each account once, at its most recent reading.",
+        "p4": "Ranked resets every season, so this describes only the season shown here. The window pools the last seven days of samples and counts each account once, at its most recent reading.",
         "p5": "One thing these shares are not: a headcount of everyone who plays. The sample is drawn from matches rather than from a list of accounts, so a player who queues twenty times a week is likelier to appear in it than one who queues twice. Read a tier's share as where a random ranked lobby seat sits, not as a census of who owns the game.",
         "sample": "Measured from {accounts} accounts across {matches} ranked matches on {platform}, {from} to {to}.",
         "clustering": "Because players in one lobby are alike, that is worth about {effective} independent readings at its tightest — which is what each interval above already allows for.",
@@ -992,7 +992,7 @@
       "intro": "Rank points are the only number the PUBG ladder actually moves you on, and the game never tells you whether yours is high. This page answers that from a measured sample of ranked lobbies: the rank points at each cut of the ladder, and where a given number lands among them.",
       "lead": "Half the ranked players in our sample sat below {rp} RP.",
       "table": {
-        "heading": "Rank points at each cut",
+        "heading": "Season {season}: rank points at each cut",
         "standingHeader": "Standing",
         "rpHeader": "Rank points",
         "above": "above {percent}% of players"
@@ -1029,7 +1029,7 @@
     "rankedLobbies": {
       "title": "Who's really in your PUBG ranked lobby?",
       "intro": "PUBG puts ranked players into lobbies by rating, but it never says how wide that net is cast. This page reads it off a measured sample: for a player sitting in a given tier, the tiers of the other players who turned up in the same lobby.",
-      "lead": "Each row is one tier's lobby: the share of players from every other tier who turned up alongside it in the same match.",
+      "lead": "Each row is one tier's lobby: the share of each tier, its own included, among the players sampled in the same match.",
       "table": {
         "heading": "Who shares a lobby with each tier",
         "tierHeader": "Tier",
@@ -1053,7 +1053,7 @@
       "method": {
         "heading": "How this is measured",
         "p1": "Once a day we ask PUBG for a random sample of finished ranked matches. Every sampled player in each match is a focal player in their own right: for each one we note their tier and read the tiers of the other sampled players who shared that lobby with them. Pooled over the last seven days.",
-        "p2": "Each table row is that tier's pool turned into a share: of everyone sampled in a lobby alongside that tier's players, what fraction sat in every other tier. It describes who showed up alongside that tier in the sample, not a matchmaking rule PUBG enforces or a promise about any lobby still to come."
+        "p2": "Each table row is that tier's pool turned into a share: of everyone sampled in a lobby alongside that tier's players, what fraction sat in each tier. It describes who showed up alongside that tier in the sample, not a matchmaking rule PUBG enforces or a promise about any lobby still to come."
       },
       "limits": {
         "heading": "What this cannot tell you",
@@ -1109,7 +1109,7 @@
       "gatedEntry": "{tier} ({accounts} sampled)",
       "gatedRule": "A tier needs enough sampled accounts, drawn from enough separate lobbies, before its row can be published.",
       "sample": "Measured from {accounts} accounts across {matches} ranked matches on {platform}, {from} to {to}.",
-      "tableSample": "The table above rests on {benchmarkAccounts} of those accounts — the ones whose matches carried these figures.",
+      "tableSample": "The table above covers {benchmarkAccounts} of those accounts. The rest have no rank yet, or a rank with too few players to publish.",
       "platform": "PC (Steam)",
       "method": {
         "heading": "How this is measured",

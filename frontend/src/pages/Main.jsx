@@ -109,7 +109,6 @@ const Main = ({ t }) => {
                 <div>
                   {t("other.words.playersOnline")}
                   <span>
-                    {t("other.words.playersOnline")} :{" "}
                     {hasPlayersOnline
                       ? playersOnlineValue.toLocaleString(getCurrentLocale())
                       : t("other.words.notAvailable")}

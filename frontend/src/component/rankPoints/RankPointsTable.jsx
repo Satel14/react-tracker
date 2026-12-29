@@ -42,7 +42,7 @@ const RankPointsTable = ({ t, data }) => {
 
       <table className="rank-points__table">
         <caption className="rank-points__table-caption">
-          {t("pages.rankPoints.table.heading")}
+          {t("pages.rankPoints.table.heading", { season: seasonNumber(payload.seasonId) })}
         </caption>
         <thead>
           <tr>

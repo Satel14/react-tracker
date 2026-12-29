@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import HistoryChecking from "./HistoryChecking";
 import { MAX_RECENT_ITEMS } from "../cookie/store";
@@ -204,4 +204,16 @@ test("names a missing rank in the visitor's language", async () => {
   expect(await badge("Trinity")).toHaveAttribute("title", "pages.player.rank.unranked");
   expect(await badge("Morpheus")).toHaveAttribute("title", "pages.player.rank.unranked");
   expect(await badge("Smith")).toHaveAttribute("title", "Gold 1");
+});
+
+test("draws the rank badge from the small copy and falls back to the full icon", async () => {
+  getRecentSearchesMock.mockResolvedValue({
+    data: [{ ...RECENT_ENTRY, rankIconUrl: "/images/ranks/opgg/gold-3.webp", rankLabel: "Gold 3" }],
+  });
+  const { container } = renderComponent();
+
+  await waitFor(() => expect(container.querySelector('img[src="/images/ranks/opgg/small/gold-3.webp"]')).not.toBeNull());
+  const badge = container.querySelector('img[src="/images/ranks/opgg/small/gold-3.webp"]');
+  fireEvent.error(badge);
+  expect(badge.getAttribute("src")).toBe("/images/ranks/opgg/unranked.webp");
 });
