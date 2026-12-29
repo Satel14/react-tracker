@@ -91,6 +91,13 @@ test("the four numbers stay in their columns, up to the longest ones", async () 
   }
 });
 
+// PUBG has no all-seasons numbers for ranked matches, and a rank stands above.
+test("the card says which matches its numbers count", async () => {
+  rankImpl = async () => rankResult;
+  await buildCardPng({ platform: "steam", gameId: "Ninja" });
+  assert.match(lastSvg, /Normal matches, all seasons/);
+});
+
 test("buildCardPng throws 'Player not found' when parsePlayerRank yields nothing", async () => {
   rankImpl = async () => null;
   await assert.rejects(

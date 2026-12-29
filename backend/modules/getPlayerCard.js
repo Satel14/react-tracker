@@ -106,6 +106,10 @@ ${numbers.map(({ label, text, color = "#ffffff" }, column) => `  <g transform="t
     <text y="80" font-family="Arial Black, sans-serif" font-size="${numberSize}" fill="${color}" font-weight="900">${escapeXml(text)}</text>
   </g>`).join("\n\n")}
 
+  <text x="60" y="372" font-family="Arial, sans-serif" font-size="18" fill="#9da1bf" letter-spacing="1">
+    Normal matches, all seasons
+  </text>
+
   <text x="60" y="${H - 50}" font-family="Arial, sans-serif" font-size="20" fill="#6a6e88" letter-spacing="3" font-weight="700">
     PUBG TRACKER
   </text>
