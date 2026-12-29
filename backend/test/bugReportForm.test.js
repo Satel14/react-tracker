@@ -1,5 +1,6 @@
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
+const http = require("node:http");
 const express = require("express");
 
 process.env.RESEND_API_KEY = "re_stubbed_key";
@@ -37,14 +38,36 @@ beforeEach(() => {
   visitor += 1;
 });
 
+const form = (fields) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json", "cf-connecting-ip": `203.0.113.${visitor}` },
+  body: JSON.stringify({ description: "the map does not load", ...fields }),
+});
+
 const send = async (fields) => {
-  const res = await realFetch(`${base}/api/bugreport/send`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "cf-connecting-ip": `203.0.113.${visitor}` },
-    body: JSON.stringify({ description: "the map does not load", ...fields }),
-  });
+  const res = await realFetch(`${base}/api/bugreport/send`, form(fields));
   return { status: res.status, body: await res.json() };
 };
+
+// Closes the connection once the mail is on its way, before there is an answer.
+const sendAndLeave = () =>
+  new Promise((resolve) => {
+    const { body, ...options } = form();
+    const request = http.request(`${base}/api/bugreport/send`, { ...options, agent: false }, resolve);
+    request.on("error", () => {});
+    server.once("connection", (socket) => {
+      const left = new Promise((done) => socket.once("close", done));
+      const answer = reply;
+      reply = async () => {
+        reply = answer;
+        request.destroy();
+        await left;
+        setImmediate(resolve);
+        return answer();
+      };
+    });
+    request.end(body);
+  });
 
 test("the form is the only thing these routes serve", () => {
   const registered = [];
@@ -105,6 +128,12 @@ test("an unusual address does not cost the report", async () => {
 test("five reports an hour are still the limit", async () => {
   for (let i = 0; i < 5; i += 1) assert.equal((await send()).status, 200);
   assert.equal((await send()).status, 429);
+  assert.equal((await send()).status, 429);
+  assert.equal(mails.length, 5);
+});
+
+test("a report counts even when its sender does not wait for the answer", async () => {
+  for (let i = 0; i < 5; i += 1) await sendAndLeave();
   assert.equal((await send()).status, 429);
   assert.equal(mails.length, 5);
 });
