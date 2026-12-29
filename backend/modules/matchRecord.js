@@ -48,7 +48,7 @@ function readTeams(matchPayload) {
   return teams.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999));
 }
 
-// The player a request is about, as the match knows him, or null.
+// The player a request is about, as the match knows them, or null.
 function playerIn({ teams }, { accountId = null, playerName = null }) {
   const accountKey = accountId?.trim() || null;
   const lowerName = playerName?.trim().toLowerCase() || null;

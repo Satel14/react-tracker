@@ -263,7 +263,7 @@ test("returns an empty, well-shaped result for junk", () => {
   });
 });
 
-// A recalled player: killed at 100, his body goes on reporting, back at 400.
+// A recalled player: killed at 100, the body goes on reporting, back at 400.
 const place = (character, x, y, health) => ({ ...character, health, location: { x: x * 100, y: y * 100, z: 0 } });
 const seen = (s, x, y, health = 100) => position(s, place(me, x, y, health));
 const pickup = (s, type = "LogItemPickup") =>
@@ -278,7 +278,7 @@ const firstLife = [
   pickup(101, "LogItemDrop"),
 ];
 
-test("a recalled player's gear is the gear of his last life", () => {
+test("a recalled player's gear is the gear of the last life", () => {
   const out = buildLoadout([
     ...firstLife,
     seen(400, 6000, 6000),

@@ -56,7 +56,7 @@ test("killed once and for all", () => {
   const { player, track } = play(firstLife);
   assert.equal(player.out, undefined);
   assert.equal(player.deathTime, 400);
-  assert.deepEqual(track.at(-1), { t: 400, x: 3040, y: 3010, h: 0, f: 0 }, "the track ends where he fell");
+  assert.deepEqual(track.at(-1), { t: 400, x: 3040, y: 3010, h: 0, f: 0 }, "the track ends at the place of death");
 });
 
 test("comes back and survives", () => {
@@ -152,7 +152,7 @@ test("only the first drop is a landing spot, a later descent is not", () => {
   assert.equal(unseen.player.landTime, null);
 });
 
-test("a killed player ends at the place of his death, not at his last sample", () => {
+test("a killed player ends at the place of death, not at the last sample before it", () => {
   const { track } = play([...walk(130, 390, 3000, 3000), kill(399, me(3054, 3000, 0))]);
   assert.deepEqual([track.at(-1).t, track.at(-1).x], [399, 3054]);
   assert.equal(track.at(-2).x, 3000);

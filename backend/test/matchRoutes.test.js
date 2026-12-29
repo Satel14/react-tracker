@@ -121,7 +121,7 @@ test("the tabs of one match cost one download, another viewer's replay none", as
   assert.deepEqual(calls, [`record ${id}`, `telemetry ${id}`]);
 
   const bobs = await get(`/api/match/${id}/analysis?accountId=account.bob`);
-  assert.deepEqual(bobs.body.data.loadout.weapons.map((w) => w.name), ["AKM"], "what only he did is read for him");
+  assert.deepEqual(bobs.body.data.loadout.weapons.map((w) => w.name), ["AKM"], "a player's own events are read for that player");
 });
 
 test("the scoreboard needs no telemetry", async () => {
@@ -170,7 +170,7 @@ test("a match too large for the worker ends the worker, not the API", async (t) 
     get(`/api/match/${fresh()}/replay?accountId=account.alice`),
   ]);
   assert.equal(huge.body.code, "unavailable");
-  assert.equal(waiting.body.data?.format, 8, "whoever stood behind it gets his answer");
+  assert.equal(waiting.body.data?.format, 8, "whoever stood behind it gets an answer");
 });
 
 test("a visitor who leaves the line costs no download", async () => {
@@ -207,6 +207,6 @@ test("the maps read landings and kills, and say what could not be read", async (
   assert.equal(data.mapMax, 8160);
 
   calls = [];
-  assert.equal((await ask([fresh()], "account.stranger")).data.failed, 0, "he was not in that match");
+  assert.equal((await ask([fresh()], "account.stranger")).data.failed, 0, "that player was not in the match");
   assert.deepEqual(downloads(), []);
 });

@@ -46,7 +46,7 @@ beforeEach(() => {
   failNext = false;
 });
 
-test("one build serves every viewer of a match, each with his own team highlighted", async () => {
+test("one build serves every viewer of a match, each with their own team highlighted", async () => {
   const alpha = await open("m1", { accountId: "account.alpha" });
   const bravo = await open("m1", { accountId: "account.bravo" });
   assert.equal(builds.length, 1);

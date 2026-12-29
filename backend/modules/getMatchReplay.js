@@ -58,8 +58,8 @@ const addTo = (map, key, value) => {
   map.get(key).push(value);
 };
 
-// The track of a player who died: nothing of his body, and an exact sample at
-// both ends of every absence.
+// The track of a player who died: nothing of the body, and an exact sample at both
+// ends of every absence.
 function trackOf(samples, { absences, death }) {
   const spans = absences.map(({ death: from, back }) => [from.t, back.t]);
   if (death) spans.push([death.t, Infinity]);

@@ -53,7 +53,7 @@ test("an analysis whose telemetry says neither region nor weather reports both a
 
 test("a warm analysis is served without another build", async () => {
   const first = await open("m1");
-  assert.deepEqual(await open("m1", { playerName: "ME" }), first, "the same player under his name");
+  assert.deepEqual(await open("m1", { playerName: "ME" }), first, "the same player by name");
   assert.deepEqual(await open("m1", { accountId: "account.me", playerName: "Foe" }), first, "the id decides");
   assert.equal(builds.length, 1);
 });

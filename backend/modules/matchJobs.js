@@ -41,7 +41,7 @@ function lose(lost, reason) {
   worker = null;
   const job = running;
   running = null;
-  console.log(`[MATCH] worker lost on ${job ? `${job.task.kind} of ${job.task.match.matchId}` : "nothing"}: ${reason}`);
+  console.log(`[MATCH] worker lost ${job ? `on ${job.task.kind} of ${job.task.match.matchId}` : "while idle"}: ${reason}`);
   if (job) {
     clearTimeout(job.timer);
     job.reject(failure("This match could not be prepared. Please try again in a minute.", { status: 503 }));
@@ -71,7 +71,7 @@ function dismiss() {
   idle?.terminate();
 }
 
-// A visitor who left before his turn gives up his place.
+// Whoever left before their turn gives up the place.
 function dropAbandoned() {
   const left = line.filter((job) => !job.wanted());
   line = line.filter((job) => job.wanted());

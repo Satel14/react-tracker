@@ -244,7 +244,7 @@ test("one long fight is flagged once and counts every team in it", () => {
   assert.deepEqual(thirdParties(fight), [{ t: 308, teamCount: 3 }, { t: 504, teamCount: 2 }]);
 });
 
-test("damage a player did to himself names no opponent", () => {
+test("damage done to oneself names no opponent", () => {
   const { events } = parseTimeline([hitBy(300, me, { damageCauserName: "ProjGrenade_C" }), hitBy(310, enemy(2))], { accountId: "account.me" });
   assert.deepEqual(events.map((e) => [e.kind, e.opponent, Boolean(e.self), e.weapon]), [
     ["taken", null, true, "Frag Grenade"],

@@ -237,7 +237,7 @@ module.exports.getPlayerCard = async (req, res) => {
   }
 };
 
-// Aborts when the visitor leaves before his answer is ready.
+// Aborts when the visitor leaves before the answer is ready.
 const departure = (res) => {
   const gone = new AbortController();
   res.on("close", () => { if (!res.writableEnded) gone.abort(); });

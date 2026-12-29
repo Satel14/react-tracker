@@ -141,8 +141,7 @@ function throwCountsFor(telemetry, { accountId = null, playerName = null } = {})
   const accountKey = typeof accountId === "string" && accountId.trim() ? accountId.trim() : null;
   const lowerName = typeof playerName === "string" && playerName.trim() ? playerName.trim().toLowerCase() : null;
 
-  // The tab quotes this against the damage dealt, which leaves out what a player
-  // did to himself.
+  // The tab quotes this against the damage dealt, which leaves out damage to oneself.
   const hits = indexHits(events, null, (ev) => !isFocalActor(ev.victim, accountKey, lowerName));
   const kinds = new Map();
   let totalThrown = 0;
