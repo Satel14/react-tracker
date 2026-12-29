@@ -16,11 +16,15 @@ function gtag() {
   window.dataLayer.push(arguments);
 }
 
+// "set" also gives this address to what the library reports by itself.
+const tellPage = (page) => gtag("set", {
+  ...page,
+  page_referrer: counted ? counted.page_location : reportedReferrer(document.referrer, window.location.origin) || undefined,
+});
+
 const countView = () => {
   if (!window.gtag || shown === counted) return;
-  const page_referrer = counted ? counted.page_location : reportedReferrer(document.referrer, window.location.origin) || undefined;
-  // "set" also gives this address to what the library reports by itself.
-  gtag("set", { ...shown, page_referrer });
+  tellPage(shown);
   gtag("event", "page_view");
   counted = shown;
 };
@@ -100,6 +104,8 @@ export const startCounting = () => {
     configured = true;
     window.dataLayer = window.dataLayer || [];
     gtag("js", new Date());
+    // Before "config", which reports a search if there is ?q= in the address.
+    tellPage(reportedPage(window.location));
     gtag("config", ID, { send_page_view: false });
   }
   countView();

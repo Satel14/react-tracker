@@ -71,6 +71,22 @@ test("the page on screen is counted once, and by its kind", () => {
   expect(library().src).toBe("https://www.googletagmanager.com/gtag/js?id=G-45MK19MZZS");
 });
 
+// For some words behind the question mark, ?q= is one, the library reports a
+// search while it is being set up, before it hears of any view.
+test("the clean address is there before the library is set up", () => {
+  // eslint-disable-next-line no-undef
+  jsdom.reconfigure({ url: `${ORIGIN}/player/steam/NickAlpha?q=1&tab=squad` });
+  vi.spyOn(document, "referrer", "get").mockReturnValue(`${ORIGIN}/player/steam/NickBeta`);
+  startCounting();
+  const commands = window.dataLayer.map((message) => [...message]);
+  const setUp = commands.findIndex(([command]) => command === "config");
+  expect(commands.slice(0, setUp).filter(([command]) => command === "set")).toEqual([["set", {
+    page_location: `${ORIGIN}/player/steam/:name?tab=squad`,
+    page_title: ":name - PUBG stats, ranked RP and match history",
+    page_referrer: `${ORIGIN}/player/steam/:name`,
+  }]]);
+});
+
 // 165 KB that would compete with the page for a phone's connection.
 test("the library waits until the page has loaded", () => {
   const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
