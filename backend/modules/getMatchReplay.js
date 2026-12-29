@@ -1,4 +1,4 @@
-const { getMapMeta } = require("./mapMeta");
+const { MAP_META, getMapMeta } = require("./mapMeta");
 const { readXY, isFocalActor, buildMatchClock } = require("./telemetryUtils");
 const { matchKey, getMatchRecord, telemetryOf, playerIn } = require("./matchRecord");
 const { matchAnswer } = require("./matchAnswers");
@@ -379,12 +379,16 @@ function replayFor({ bytes, flags, players }, { accountId = null, playerName = n
   return Buffer.concat(parts);
 }
 
+// An arcade arena has no map here: a dot in an empty square of eight kilometres.
+const isArena = ({ mapName, matchType }) => matchType === "arcade" && !MAP_META[mapName];
+
 async function getMatchReplay({ shard, matchId, accountId = null, playerName = null }, { signal = null, visitor = null } = {}) {
   if (!matchId) throw new Error("matchId is required");
   const who = { accountId, playerName };
   const packed = await matchAnswer(`replay:${REPLAY_FORMAT}:${matchKey({ shard, matchId })}`, signal, async (wanted) => {
     wakeWorker();
     const record = await getMatchRecord({ shard, matchId });
+    if (isArena(record.attributes)) throw Object.assign(new Error("No replay for this mode"), { status: 404 });
     return runMatchJob({ kind: "replay", match: telemetryOf(record), focal: playerIn(record, who) }, { wanted, visitor });
   });
   return replayFor(packed, who);

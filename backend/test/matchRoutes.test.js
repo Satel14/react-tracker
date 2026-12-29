@@ -37,7 +37,7 @@ const roster = (teamId, rank, ids) => ({
 });
 
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const [GONE, REFUSED, CUT_OFF, DAMAGED, HUGE] = [901, 902, 903, 904, 905].map(uuid);
+const [GONE, REFUSED, CUT_OFF, DAMAGED, HUGE, ARENA] = [901, 902, 903, 904, 905, 906].map(uuid);
 
 const realFetch = globalThis.fetch;
 let upstream;
@@ -59,7 +59,7 @@ before(async () => {
       calls.push(`record ${id}`);
       if (id === GONE) { res.writeHead(404); return res.end("{}"); }
       return json(JSON.stringify({
-        data: { id, attributes: { mapName: "Baltic_Main", duration: 700, createdAt: iso(0) }, relationships: { assets: { data: [{ id: "a" }] } } },
+        data: { id, attributes: { ...(id === ARENA ? { mapName: "Italy_TDM_Main", matchType: "arcade" } : { mapName: "Baltic_Main" }), duration: 700, createdAt: iso(0) }, relationships: { assets: { data: [{ id: "a" }] } } },
         included: [participant("p1", alice), participant("p2", mate), participant("p3", bob), roster(1, 1, ["p1", "p2"]), roster(2, 2, ["p3"]),
           { type: "asset", id: "a", attributes: { URL: `${addressOf(upstream)}/telemetry/${id}` } }],
       }));
@@ -147,6 +147,8 @@ test("a failure is named, never kept by the browser, and logged only when it is 
   };
   assert.equal(await failure(GONE), "not_found");
   assert.equal(await failure(GONE, "scoreboard"), "not_found");
+  assert.equal(await failure(ARENA), "not_found");
+  assert.equal((await get(`/api/match/${ARENA}/scoreboard`)).body.data.scoreboard.totalPlayers, 3, "an arena has a result all the same");
   assert.equal(log.mock.callCount(), 0);
   assert.equal(await failure(REFUSED), "unavailable");
   assert.equal(await failure(CUT_OFF), "unavailable");

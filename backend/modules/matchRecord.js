@@ -90,11 +90,11 @@ async function readRecord({ shard, matchId }) {
     if (e.status === 404) unknown.set(matchKey({ shard, matchId }), Date.now() + UNKNOWN_MS);
     throw e;
   }
-  const { mapName = "", duration, createdAt = null } = payload?.data?.attributes || {};
+  const { mapName = "", matchType = null, duration, createdAt = null } = payload?.data?.attributes || {};
   return {
     key: matchKey({ shard, matchId }),
     matchId,
-    attributes: { mapName, duration: Number(duration) || 0, createdAt },
+    attributes: { mapName, matchType, duration: Number(duration) || 0, createdAt },
     telemetryUrl: findTelemetryUrl(payload),
     teams: readTeams(payload),
   };

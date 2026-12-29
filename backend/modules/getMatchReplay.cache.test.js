@@ -22,8 +22,10 @@ matchJobs.runMatchJob = async (task) => {
 delete require.cache[require.resolve("./getMatchReplay")];
 const { getMatchReplay, parseReplayTelemetry, packReplay, replayFor } = require("./getMatchReplay");
 const { __clearAnswers } = require("./matchAnswers");
+const { failureCode } = require("./failure");
 
-const attributes = { mapName: "Baltic_Main", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
+const ORDINARY = { mapName: "Baltic_Main", matchType: "official", duration: 100, createdAt: "2026-01-01T00:00:00.000Z" };
+let attributes = ORDINARY;
 const seat = (accountId, name, teamId) => ({ character: { accountId, name, teamId } });
 const position = (accountId, name, teamId, x) => ({
   _T: "LogPlayerPosition", common: { isGame: 1 }, elapsedTime: 10,
@@ -42,6 +44,7 @@ const highlighted = (replay) => replay.players.filter((p) => p.isFocal).map((p) 
 
 beforeEach(() => {
   __clearAnswers();
+  attributes = ORDINARY;
   builds = [];
   failNext = false;
 });
@@ -90,6 +93,17 @@ test("a warm replay is served without another build, a failed one is tried again
 test("every console link of a match shares one build", async () => {
   for (const shard of ["psn", "xbox", "xbl"]) await open("m2", { accountId: "account.alpha" }, shard);
   assert.equal(builds.length, 1);
+});
+
+test("an arena without a map of its own has no replay, and nothing is downloaded for it", async () => {
+  attributes = { ...ORDINARY, mapName: "Italy_TDM_Main", matchType: "arcade" };
+  await assert.rejects(open("m1", {}), (e) => failureCode(e) === "not_found" && e.message === "No replay for this mode");
+  assert.equal(builds.length, 0);
+
+  attributes = { ...ORDINARY, matchType: "arcade" };
+  assert.equal((await open("m2", {})).mapName, "Erangel", "arcade on a known map");
+  attributes = { ...ORDINARY, mapName: "Future_Main" };
+  assert.equal((await open("m3", {})).mapName, "Future", "a new battle royale map");
 });
 
 test("the worker is told whose own events the next tabs will need", async () => {
