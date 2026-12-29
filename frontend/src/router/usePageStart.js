@@ -11,7 +11,12 @@ export const usePageStart = () => {
   useLayoutEffect(() => {
     if (navigationType === "POP" || hash) return;
     window.scrollTo(0, 0);
-    mainRef.current?.focus({ preventScroll: true });
+    const main = mainRef.current;
+    if (!main) return;
+    // The phone menu may still be closing, and until then the page behind it
+    // takes no focus.
+    main.inert = false;
+    main.focus({ preventScroll: true });
     // The path alone: filters and tabs live in the query string and must not
     // move the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
