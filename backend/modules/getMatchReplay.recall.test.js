@@ -117,10 +117,12 @@ test("the redeploy event marks the return before the first position arrives", ()
 });
 
 test("somebody who comes back without a connection is seen landing", () => {
-  const exit = { _T: "LogVehicleLeave", _D: iso(710), character: me(5000, 5000), vehicle: { vehicleId: "RedeployAircraft_Tiger_C" } };
-  const { player } = play(firstLife, exit, landing(760, me(5100, 5100)), kill(1300, me(5100, 5100, 0)));
-  assert.deepEqual(player.out, [[400, 710]]);
-  assert.equal(player.deathTime, 1300);
+  for (const vehicleId of ["RedeployAircraft_Tiger_C", "TransportAircraft_Tiger_C"]) {
+    const exit = { _T: "LogVehicleLeave", _D: iso(710), character: me(5000, 5000), vehicle: { vehicleId } };
+    const { player } = play(firstLife, exit, landing(760, me(5100, 5100)), kill(1300, me(5100, 5100, 0)));
+    assert.deepEqual(player.out, [[400, 710]], vehicleId);
+    assert.equal(player.deathTime, 1300);
+  }
 });
 
 test("a last step that the two clocks put after the death is not a return", () => {

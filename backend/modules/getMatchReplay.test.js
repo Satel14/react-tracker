@@ -139,6 +139,13 @@ test("ignores the Recall helicopter when setting dropTime", () => {
   assert.equal(r.players.find((p) => p.accountId === "account.me").dropTime, 42);
 });
 
+test("a drop from the helicopters of Paramo has a time but no one flight line", () => {
+  const exit = (...who) => ({ ...aircraftExit(...who), vehicle: { vehicleId: "TransportAircraft_Chimera_C", velocity: 4000, location: { x: 100000, y: 100000, z: 30000 } } });
+  const r = parseReplayTelemetry([...telemetry, exit("account.me", "Me", 1, 42), exit("account.foe", "Foe", 2, 47)], { matchAttributes, accountId: "account.me" });
+  assert.deepEqual(r.players.map((p) => p.dropTime), [42, null, 47]);
+  assert.equal(r.flight, null);
+});
+
 test("keeps the earliest aircraft exit if the event repeats", () => {
   const r = parseReplayTelemetry(
     [...telemetry, aircraftExit("account.me", "Me", 1, 55), aircraftExit("account.me", "Me", 1, 42)],

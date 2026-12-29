@@ -23,6 +23,10 @@ const { readMatchContext } = require("./matchContext");
 // 6 = region and weather. 7 = thrown items. 8 = players who came back (`out`).
 const REPLAY_FORMAT = 8;
 
+// What a match starts from. The helicopters of Paramo fly in a group, so the drop
+// has a time there but no one flight line, see replay/flight.js.
+const START_AIRCRAFT = new Set(["DummyTransportAircraft_C", "TransportAircraft_Chimera_C"]);
+
 // The map draws six vehicle shapes, and LogPlayerPosition names the vehicle it
 // carries. Measured across 8 real matches, 54 distinct vehicleIds appear on
 // position samples; these are the groupings worth telling apart at marker
@@ -148,7 +152,7 @@ function parseReplayTelemetry(telemetry, { matchAttributes = {}, accountId = nul
     }
 
     if (type === "LogVehicleLeave") {
-      if (ev?.vehicle?.vehicleId !== "DummyTransportAircraft_C") continue;
+      if (!START_AIRCRAFT.has(ev?.vehicle?.vehicleId)) continue;
       const id = ev?.character?.accountId;
       const t = clock.timeOf(ev);
       if (!id || t === null) continue;

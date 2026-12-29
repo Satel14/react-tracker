@@ -11,7 +11,7 @@ const isReturn = (ev) =>
   ev._T === "LogPlayerRedeploy" ||
   (hasHealth(ev.character?.health) &&
     (ev._T === "LogParachuteLanding" ||
-      (ev._T === "LogVehicleLeave" && /^RedeployAircraft/i.test(ev.vehicle?.vehicleId || ""))));
+      (ev._T === "LogVehicleLeave" && /^(RedeployAircraft|TransportAircraft_Tiger)/i.test(ev.vehicle?.vehicleId || ""))));
 
 const isBack = (sign, death) =>
   sign.t >= death.t + SETTLE_SECONDS &&
