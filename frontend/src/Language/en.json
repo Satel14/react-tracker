@@ -384,8 +384,18 @@
       },
       "network": {
         "title": "Connection problem",
-        "description": "Could not reach the tracker backend. Check your internet and try again.",
-        "tips": "Check your internet connection.|Try a different network if you are on VPN.|If problem persists, our service may be temporarily down."
+        "description": "The site's server did not answer. Check your internet connection and try again.",
+        "tips": "Check that other sites open.|If you use a VPN, try without it.|If everything else opens, wait a minute and try again: then the problem is on our side."
+      },
+      "unavailable": {
+        "title": "PUBG is not answering",
+        "description": "Your internet is fine: the PUBG servers did not answer us. Try again in a few minutes.",
+        "tips": "This happens during PUBG maintenance and right after big updates.|If it lasts for hours, send us a bug report."
+      },
+      "busy": {
+        "title": "The site is busy",
+        "description": "Too many matches are being prepared at once. Try again in a minute.",
+        "tips": "Try again in a minute."
       },
       "generic": {
         "title": "Could not load player",

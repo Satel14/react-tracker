@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import en from "../Language/en.json";
 import ua from "../Language/ua.json";
 import { matchFailureKind } from "./matchError";
+import { classifyPlayerError } from "./playerError";
 
 const failed = (message, extra) => Object.assign(new Error(message), extra);
 
@@ -50,5 +51,13 @@ it("has a text for every kind in both languages", () => {
     expect(Object.keys(dictionary.pages.match.failure).sort()).toEqual(
       ["busy", "network", "no_replay", "not_found", "rate_limit", "unavailable"]
     );
+  }
+});
+
+// They print pages.playerError.<code> for whatever the shared helper returns.
+it.each(["unavailable", "busy"])("has the texts the profile and Compare show for %s", (code) => {
+  expect(classifyPlayerError({ status: 200, message: "", code }).code).toBe(code);
+  for (const dictionary of [en, ua]) {
+    expect(Object.keys(dictionary.pages.playerError[code] || {})).toEqual(["title", "description", "tips"]);
   }
 });
