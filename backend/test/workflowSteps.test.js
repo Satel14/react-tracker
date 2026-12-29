@@ -41,7 +41,8 @@ headers=""; url=""; fail=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -D) headers="$2"; shift 2 ;;
-    -m|-X|-H|-o) shift 2 ;;
+    -H) echo "$2" >> "$STUBS/sent"; shift 2 ;;
+    -m|-X|-o) shift 2 ;;
     -*f*) fail=1; shift ;;
     -*) shift ;;
     *) url="$1"; shift ;;
@@ -127,9 +128,11 @@ const runStep = (file, step, { answers = {}, env = {}, files = {}, temp = {}, gi
     log: run.stdout + run.stderr,
     outputs: Object.fromEntries(fs.readFileSync(output, "utf8").trim().split("\n").filter(Boolean).map((line) => line.split(/=(.*)/s))),
     asked: lines("asked"),
+    sent: lines("sent"),
     slept: lines("slept"),
     git: lines("git-calls"),
     read: (name) => fs.readFileSync(path.join(work, name), "utf8"),
+    kept: (name) => fs.readFileSync(path.join(room, name), "utf8"),
   };
 };
 
@@ -323,6 +326,7 @@ describe("the nightly job keeps a copy of the day", { skip }, () => {
     const run = save({ body: { status: 200, data: { windowDate: "2026-12-27", lobbies: [{ gold: 9, silver: 6 }] } } });
     assert.equal(run.code, 0, run.log);
     assert.match(run.asked[0], /day=2026-12-27&season=division\.bro\.official\.pc-2018-44$/);
+    assert.deepEqual(run.sent, ["Authorization: Bearer t"]);
     const file = JSON.parse(fs.readFileSync(run.outputs.file, "utf8"));
     assert.deepEqual(file, { windowDate: "2026-12-27", lobbies: [{ gold: 9, silver: 6 }] });
   });
@@ -349,6 +353,13 @@ describe("the health watch reads /healthz", { skip }, () => {
     const run = watch({ body: { status: 200, uptime: 900, db: { status: "ok", scope: "census", at: "2026-12-28T10:00:00Z" } } });
     assert.equal(run.code, 0, run.log);
     assert.doesNotMatch(run.log, /::/);
+  });
+
+  test("the answer is kept for the next step, a bad one too", () => {
+    const health = { uptime: 900, memory: { heapUsedMb: 240, heapLimitMb: 259 }, db: { status: "failing", error: "timeout" } };
+    const run = watch({ body: health });
+    assert.equal(run.code, 1);
+    assert.deepEqual(JSON.parse(run.kept("healthz.json")), health);
   });
 
   // It used to end the retries and report "an old build".
@@ -584,6 +595,50 @@ describe("the health watch reads the season dates", { skip }, () => {
 });
 
 // Read as text: there is no YAML parser among the dependencies.
+const jobsOf = (file) => Object.fromEntries(
+  workflow(file).split(/^jobs:\n/m)[1].split(/^(?= {2}[a-z]+:\n)/m).filter((job) => /^ {2}[a-z]+:\n/.test(job)).map((job) => [job.match(/[a-z]+/)[0], job]),
+);
+const stepsOf = (job) => job.split(/^(?= {6}- )/m).slice(1);
+const all = (text, pattern) => [...text.matchAll(pattern)].map(([, ...found]) => found);
+
+// Actions gives an empty string for a name nobody sets, so a link that breaks
+// here is no error anywhere: a check, a backup or a whole job just stops running.
+describe("the parts of the workflows hold together", () => {
+  const every = ["tier-census.yml", "healthz-watch.yml"].flatMap((file) =>
+    Object.values(jobsOf(file)).flatMap((job) => stepsOf(job).map((step) => ({ file, job, step }))));
+
+  test("an output that is read is written by the step it names", () => {
+    const read = Object.values(jobsOf("tier-census.yml")).flatMap((job) =>
+      all(job, /steps\.(\w+)\.outputs\.(\w+)/g).map(([id, name]) => ({ job, id, name })));
+    assert.ok(read.length > 0);
+    for (const { job, id, name } of read) {
+      const step = stepsOf(job).find((candidate) => candidate.includes(`\n        id: ${id}\n`));
+      assert.ok(step?.includes(`echo "${name}=`), `steps.${id}.outputs.${name}`);
+    }
+  });
+
+  test("a variable that a script uses is given to it", () => {
+    for (const { file, job, step } of every) {
+      const given = [...all(job, /^ {6}([A-Z_]+): /gm), ...all(step, /^ {10}([A-Z_]+): /gm)].flat();
+      for (const [name] of all(step, /\$\{?([A-Z_]{2,})/g)) {
+        assert.ok(given.includes(name) || /^(GITHUB|RUNNER)_/.test(name), `${file}: ${name}`);
+      }
+    }
+  });
+
+  test("a failed check in the health watch does not hide the ones after it", () => {
+    const { check, census } = jobsOf("healthz-watch.yml");
+    for (const step of [...stepsOf(check).slice(1), ...stepsOf(census).slice(2)]) {
+      assert.match(step, /^ {8}if: always\(\)$/m);
+    }
+  });
+
+  // In a shallow clone git names the one commit it has, whatever that touched.
+  test("the restart check has the whole history to ask", () => {
+    assert.match(jobsOf("healthz-watch.yml").check, /uses: actions\/checkout@.*\n(?: {8}.*\n)* {10}fetch-depth: 0\n/);
+  });
+});
+
 test("the health watch cannot write to the repository", () => {
   assert.match(workflow("healthz-watch.yml"), /^permissions:\n {2}contents: read\n/m);
   assert.doesNotMatch(workflow("healthz-watch.yml"), /: write/);
@@ -591,9 +646,7 @@ test("the health watch cannot write to the repository", () => {
 
 describe("the shape of the census workflow", () => {
   const text = workflow("tier-census.yml");
-  const jobs = Object.fromEntries(
-    text.split(/^jobs:\n/m)[1].split(/^(?= {2}[a-z]+:\n)/m).filter((job) => /^ {2}[a-z]+:\n/.test(job)).map((job) => [job.match(/[a-z]+/)[0], job]),
-  );
+  const jobs = jobsOf("tier-census.yml");
 
   test("a missed or broken run gets a second chance the same day", () => {
     assert.equal(text.match(/^ {4}- cron: /gm).length, 2);
@@ -608,5 +661,12 @@ describe("the shape of the census workflow", () => {
       assert.match(job, /persist-credentials: false/);
       assert.doesNotMatch(job, /contents: write|secrets\./);
     }
+  });
+
+  // The commit the run started from is the one before the new reading.
+  test("a pushed reading is proved on the branch that holds it", () => {
+    assert.match(jobs.collect, /^ {4}outputs:\n {6}committed: \$\{\{ steps\.commit\.outputs\.committed \}\}\n/m);
+    assert.match(jobs.prove, /^ {4}needs: collect\n {4}if: needs\.collect\.outputs\.committed == 'true'\n/m);
+    assert.match(jobs.prove, /uses: actions\/checkout@.*\n {8}with:\n {10}ref: \$\{\{ github\.ref_name \}\}\n/);
   });
 });
